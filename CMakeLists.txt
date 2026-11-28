@@ -3,7 +3,8 @@ set(DP8382X_PORTABLE_SOURCES
   src/DP8382x.cpp src/DP8382xConfiguration.cpp src/DP8382xLink.cpp
   src/DP8382xDiagnostics.cpp src/DP8382xCable.cpp src/DP8382xInterrupts.cpp
   src/DP8382xPower.cpp src/DP8382xEee.cpp src/DP8382xWake.cpp src/DP8382xPins.cpp
-  src/DP8382xInterface.cpp src/DP8382xQuality.cpp src/DP8382xAnalog.cpp src/DP8382xElectrical.cpp)
+  src/DP8382xInterface.cpp src/DP83822ClockOutput.cpp src/DP83822InterfaceMode.cpp
+  src/DP8382xQuality.cpp src/DP8382xAnalog.cpp src/DP8382xElectrical.cpp)
 if(ESP_PLATFORM)
   idf_component_register(SRCS ${DP8382X_PORTABLE_SOURCES} src/esp_idf/Phy.cpp src/esp_idf/PhyControl.cpp
     INCLUDE_DIRS include REQUIRES esp_eth esp_timer freertos)
@@ -137,6 +138,8 @@ if(DP8382X_BUILD_TESTS)
       set_tests_properties(p22_identity_${grade}_${interface} PROPERTIES TIMEOUT 30)
     endforeach()
   endforeach()
+  add_test(NAME p22_clock COMMAND dp8382x_interrupt_tests p22_clock)
+  set_tests_properties(p22_clock PROPERTIES TIMEOUT 30)
   add_test(NAME p22_collector COMMAND dp8382x_interrupt_tests p22_collector)
   add_test(NAME p22_startup COMMAND dp8382x_reset_tests p22_startup)
   add_test(NAME p22_link COMMAND dp8382x_link_tests p22_link)

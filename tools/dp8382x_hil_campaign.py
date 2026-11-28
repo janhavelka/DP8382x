@@ -151,6 +151,7 @@ FIXTURE_ACTIONS = {
 }
 DECLARATION_FIELDS = {"case", "board", "authorization", "mode", "polling", "peer", "peer_profile", "cable",
                       "power_record", "previous_boot", "intervention_timeout_ms", "reinitialize"}
+P22_CLOCK_CASES = {"interface-mii", "interface-rgmii", "interface-rmii25", "interface-rmii50"}
 
 
 @cache
@@ -176,8 +177,9 @@ def all_cases():
 
 def validate_declaration(values):
     """Check admission inputs before I/O and again during evidence replay."""
-    if (type(values) is not dict or values.keys() != DECLARATION_FIELDS or
+    if (type(values) is not dict or values.keys() not in (DECLARATION_FIELDS, DECLARATION_FIELDS | {"clock_profile"}) or
             type(values["case"]) is not str or values["case"] not in all_cases() or
+            ("clock_profile" in values and (values["clock_profile"] != "dp83822" or values["case"] not in P22_CLOCK_CASES)) or
             values["mode"] not in ("basic", "enhanced", "none") or values["polling"] not in ("exclusive", "concurrent") or
             not all(fixture_identifier(values[key]) for key in ("board", "authorization")) or
             any(values[key] != "" and not fixture_identifier(values[key])
@@ -296,6 +298,8 @@ class Campaign:
         self.expected = expected
         self.backend = expected["backend"]
         self.p22 = expected["variant"] in DP83822
+        if "clock_profile" in declaration and not self.p22:
+            raise ProtocolError("DP83822 clock profile requires an exact-part declaration")
         self.p25 = expected["variant"] == "DP83825I"
         if self.p25 and self.spec.id not in getattr(self.feature, "P25_CASES", ()):
             self.baseline = ()
@@ -309,6 +313,10 @@ class Campaign:
             self.part_control = self.feature.a_control(self.spec.id, declaration["mode"])
         elif self.p25 and self.spec.group == "controls" and self.spec.id in self.feature.P25_CASES:
             self.part_control = self.feature.p25_control(self.spec.id, expected["rmii_role"])
+        elif self.p22 and declaration.get("clock_profile") == "dp83822":
+            self.part_control = self.feature.p22_control(self.spec.id)
+        elif self.p22:
+            self.baseline = ()
         if self.part_control:
             self.baseline = (self.part_control.baseline.command,)
         self.primary_record = None
@@ -327,8 +335,16 @@ class Campaign:
 
     def feature_gate(self):
         """Return the prerequisite that prevents the selected feature from running."""
-        if self.p22:
+        # Historical DP83822 feature sessions reported a source gate directly
+        # after the handshake. Replay those receipts under their original plan.
+        if self.p22 and self.declaration.get("clock_profile") != "dp83822":
             return "DP83822 feature campaign needs its exact-part baseline and verifier"
+        if self.spec.id == "interface-rgmii" and (not self.p22 or self.expected["interface"] != "RGMII"):
+            return "case requires the DP83822 RGMII fixture"
+        if self.p22 and self.spec.id in ("interface-rmii25", "interface-rmii50"):
+            role = "leader" if self.spec.id == "interface-rmii25" else "follower"
+            if self.expected.get("rmii_role") != role:
+                return f"DP83822 clock campaign requires the declared RMII {role} role"
         if self.p25 and self.spec.id not in getattr(self.feature, "P25_CASES", ()):
             return "No DP83825I campaign baseline and verifier for this procedure"
         if (self.expected["target"], self.backend) != ("host", "sim-mdio"):
@@ -339,7 +355,7 @@ class Campaign:
         if self.spec.id in getattr(self.feature, "RMII_CASES", ()) and self.expected["interface"] != "RMII":
             return "case requires the RMII fixture"
         mode = getattr(self.feature, "MODES", {}).get(self.spec.id, self.declaration["mode"])
-        if not self.p25 and self.declaration["mode"] != mode:
+        if not (self.p25 or self.p22) and self.declaration["mode"] != mode:
             return f"case requires {mode} operating mode"
         return None
 

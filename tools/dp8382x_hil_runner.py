@@ -21,7 +21,7 @@ from dp8382x_hil_artifacts import (
     MAX_TRANSCRIPT_BYTES, SERIAL_SCOPE, EvidenceError, EvidenceFiles, soak_plan, validate_destination, verify_artifacts,
 )
 from dp8382x_hil_campaign import (
-    FIXTURE_ACTIONS, MAX_COMMANDS, MAX_INTERVENTIONS, AssertionFailed, Campaign, Command, Intervention,
+    FIXTURE_ACTIONS, MAX_COMMANDS, MAX_INTERVENTIONS, P22_CLOCK_CASES, AssertionFailed, Campaign, Command, Intervention,
     all_cases, bits, clean, exact_fields, link_changed, payload, validate_declaration, validate_intervention,
 )
 from dp8382x_hil_fixture import FixtureError, FixtureProcess
@@ -869,9 +869,11 @@ def capture(args, suite, nonce, expected, declaration=None, recorded=None):
                 argv += ["--identity", args.fixture_identity]
             if args.fixture_variant:
                 argv += ["--variant", args.fixture_variant]
-            if (args.fixture_variant == "DP83825I") != bool(args.fixture_rmii_role):
+            if args.fixture_variant == "DP83825I" and not args.fixture_rmii_role:
                 raise FixtureError("DP83825I fixture requires an explicit --fixture-rmii-role")
             if args.fixture_rmii_role:
+                if args.fixture_variant != "DP83825I" and not (args.fixture_variant in DP83822 and expected["interface"] == "RMII"):
+                    raise FixtureError("selected fixture has no declared RMII clock role")
                 argv += ["--rmii-role", args.fixture_rmii_role]
             if args.fixture_variant in DP83822 and expected["interface"] in ("MII", "RGMII"):
                 argv.append("--mii" if expected["interface"] == "MII" else "--rgmii")
@@ -886,7 +888,8 @@ def capture(args, suite, nonce, expected, declaration=None, recorded=None):
                     # A mismatched simulated declaration may only establish the
                     # failed session identity. Keep pre-nonce feature setup idle.
                     grade_matches = (args.fixture_variant or "DP83826I") == expected["variant"]
-                    if grade_matches and declaration["polling"] == "exclusive" and session.campaign.feature_gate() is None:
+                    role_matches = args.fixture_rmii_role == expected.get("rmii_role")
+                    if grade_matches and role_matches and declaration["polling"] == "exclusive" and session.campaign.feature_gate() is None:
                         argv.append("--attest-features")
                         if not args.fixture_deny_maintenance:
                             baseline = session.campaign.baseline
@@ -1535,7 +1538,7 @@ def parser():
             command.add_argument("--fixture-variant", choices=sorted(VARIANTS),
                                  help="part bound by the compiled fixture (default DP83826I); --variant checks its output")
             command.add_argument("--fixture-rmii-role", choices=("leader", "follower"),
-                                 help="declared and simulated DP83825I board role, checked against --rmii-role")
+                                 help="simulated DP83825I or DP83822 RMII board role, checked against --rmii-role")
             command.add_argument("--fixture-deny-maintenance", action="store_true",
                                  help="exercise the compiled fixture's denied mutation route")
         elif name == "verify-transcript":
@@ -1576,6 +1579,8 @@ def campaign_arguments(args):
                 "authorization": args.authorization, "peer": args.peer, "peer_profile": args.peer_profile,
                 "cable": args.cable, "power_record": args.power_record, "previous_boot": args.previous_boot,
                 "intervention_timeout_ms": args.intervention_timeout_ms, "reinitialize": args.reinitialize}
+    if args.variant in DP83822 and args.case in P22_CLOCK_CASES:
+        declared["clock_profile"] = "dp83822"
     validate_declaration(declared)
     if repeat:
         args.soak = soak_plan(args.soak_count, args.soak_duration_ms,

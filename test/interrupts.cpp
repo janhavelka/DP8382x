@@ -1,4 +1,5 @@
 #include "support/PartSelection.h"
+#include "../examples/portable/Interface.h"
 #include <DP8382x/DP8382x.h>
 #include <array>
 #include <cstdint>
@@ -40,7 +41,9 @@ struct Controller {
     ext[0x030E]=test::aGrade()?0x4A40:0x8400;ext[0x04A1]=0x1000;
     if (id2==0xA240) {
       ext[0x0467]=p22Interface==MacInterface::MII?0x0FC3:p22Interface==MacInterface::RMII?0x0FE3:0x0DC3;
-      if (p22Interface==MacInterface::RGMII) words[23]=0x0241;
+      words[23]=p22Interface==MacInterface::RGMII ? 0x0241 :
+                p22Interface==MacInterface::MII ? 0x0041 : 0x0061;
+      ext[0x0456]=8; // GENCFG[3] resets to 120 ns.
       ext[0x04A1]=0;
     }
   }
@@ -69,6 +72,7 @@ struct Controller {
     if(reg==14 && (selector==0x001F || selector==3 || selector==7)) { address=value;return; }
     const uint16_t target=reg==14?address:uint16_t{reg};++mutations;
     if(target==31 && value==0x8000) { ++hard;defaults();return; }
+    if(target==0x42 && id2==0xA240) { ext[target]=value&0x000FU; return; }
     if(target==23 && id2==0xA240) {
       // Table 8-23. Retain hardware-owned RO and FIFO status bits on writes.
       words[23]=static_cast<uint16_t>((words[23]&0xE00CU)|(value&0x1FF3U));return;
@@ -1119,9 +1123,16 @@ void p22RgmiiShifts() {
   CHECK(driver.evidenceSnapshot().samples[fifo].eventBits==0x000C);
 }
 
+#include "p22_clock_output.inc"
+#include "p22_interface_mode.inc"
+#include "p22_phase.inc"
+
 void p22Collector() {
+  p22ClockOutputs();
   for (const auto variant : {Variant::DP83822I, Variant::DP83822H, Variant::DP83822IF, Variant::DP83822HF}) {
     test::declaredVariant=variant;
+    p22Interface = MacInterface::MII;
+    p22InterfaceTransitions();
     p22Interface = MacInterface::MII;
     p22InterfaceObservation();
     p22Interface = MacInterface::RGMII;
@@ -1250,7 +1261,7 @@ void p22Collector() {
 }
 } // namespace
 int main(int argc,char** argv) {
-  const test::Suite suites[]={{"p22_collector",p22Collector},{"a_routes",aRoutes},{"policy",policy},{"service",service},{"attribution",attribution},
+  const test::Suite suites[]={{"p22_clock",p22PhaseAndCompatibility},{"p22_collector",p22Collector},{"a_routes",aRoutes},{"policy",policy},{"service",service},{"attribution",attribution},
     {"service_failures",serviceFailures},{"failures",failures},{"pins",pins},{"stimulus",stimulus},{"replay",replay},{"ownership",ownership}};
   return test::runVariantSuites(argc,argv,suites);
 }

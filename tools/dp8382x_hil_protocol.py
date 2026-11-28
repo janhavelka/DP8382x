@@ -147,14 +147,17 @@ def _rmii_declaration(fields):
     if fields.get("variant") == "DP83825I":
         if fields.get("interface") != "RMII" or fields.get("rmii_role") not in ("leader", "follower"):
             raise ProtocolError("DP83825I requires RMII and an explicit leader or follower role")
+    elif fields.get("variant") in DP83822 and "rmii_role" in fields:
+        if fields.get("interface") != "RMII" or fields["rmii_role"] not in ("leader", "follower"):
+            raise ProtocolError("DP83822 clock role requires RMII and a leader or follower declaration")
     elif "rmii_role" in fields:
-        raise ProtocolError("explicit fixture role is defined only for DP83825I")
+        raise ProtocolError("part has no explicit fixture clock role")
 
 
 def _wire_identity(fields: dict[str, str]) -> None:
     has_console = bool(fields.keys() & _CONSOLE_FIELDS)
     required = _IDENTITY_FIELDS | _CONSOLE_FIELDS if has_console else _IDENTITY_FIELDS
-    if fields.get("variant") == "DP83825I":
+    if fields.get("variant") == "DP83825I" or (fields.get("variant") in DP83822 and "rmii_role" in fields):
         required = required | {"rmii_role"}
     if fields.get("variant") in DP83822:
         required = required | {"medium"}

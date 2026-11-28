@@ -723,7 +723,8 @@ void Processor::identity(const Command& command, const Args& args, std::size_t, 
                variantName(_identity.variant),
                interfaceName(_identity.interface), _identity.phyAddress, _identity.console, _identity.baud);
   if (isDp83822(_identity.variant)) reply.appendFields(" medium=copper");
-  if (_identity.variant == Variant::DP83825I)
+  if (_identity.variant == Variant::DP83825I || (isDp83822(_identity.variant) && _identity.interface == MacInterface::RMII &&
+      _identity.rmiiClock != RmiiClock::UNSPECIFIED))
     reply.appendFields(" rmii_role=%s", _identity.rmiiClock == RmiiClock::LEADER_25MHZ ? "leader" : "follower");
 }
 

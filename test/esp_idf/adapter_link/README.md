@@ -1,6 +1,9 @@
 # ESP32-P4 adapter link fixture
 
-The default build declares DP83826E. For the DP83825I build, pass
+The default build declares DP83826E. Set
+`-D DP8382X_FIXTURE_VARIANT=DP83822IF` to link a revision-0 copper RMII
+leader fixture with LED_1 strap mode 1. Each DP83822 ordering grade can be
+selected separately. For the DP83825I build, pass
 `-D DP8382X_FIXTURE_VARIANT=DP83825I`. That configuration declares an RMII
 leader supplying the MAC reference clock. Physical clock/reset timing, MDC idle
 and the strapped ordering part require an identified board. Add `-D DP8382X_FIXTURE_VARIANT=DP83826AI`

@@ -4,7 +4,7 @@
 
 namespace DP8382x {
 namespace {
-constexpr uint8_t INTERFACE_ROWS=8;
+constexpr uint8_t INTERFACE_ROWS=11;
 Status interfaceConfig(const char* message) noexcept {
   return Status::Error(Err::INVALID_CONFIG,message,static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
 }
@@ -16,14 +16,32 @@ Status interfaceTimeout(TimeoutDetail detail) noexcept {
 }
 Status interfaceSyntax(const InterfaceSettings& settings) noexcept {
   if (settings.interface>MacInterface::RGMII || settings.rmiiClock>RmiiClock::FOLLOWER_50MHZ ||
-      settings.clockOutput>ClockOutput::RECOVERED || settings.elasticityCode>3U) {
+      settings.clockOutput>ClockOutput::RECOVERED || settings.elasticityCode>3U || settings.miiPhaseCode>15U) {
     return Status::Error(Err::INVALID_PARAM,"Invalid interface encoding",static_cast<int32_t>(ParamDetail::ENUM_VALUE));
   }
   return Status::Ok();
 }
+bool recoveredClock(const InterfaceSettings& settings) noexcept {
+  for (auto source : settings.gpioClock) {
+    if (source == Dp83822ClockSource::RECOVERED_125MHZ) { return true; }
+  }
+  return settings.bypassRecoveredFifo;
+}
+bool needsP22Preflight(const InterfaceSettings& s) noexcept {
+  return s.interface != MacInterface::RGMII || s.dp83822CompatibilityOwned || s.isolationOwned ||
+         s.clockPinGrants != 0;
+}
+uint16_t modeMask(MacInterface mode) noexcept {
+  return mode == MacInterface::RGMII ? 0x0200U : mode == MacInterface::RMII ? 0x02A0U : 0x0220U;
+}
+uint16_t modeBits(const InterfaceSettings& s) noexcept {
+  if (s.interface == MacInterface::RGMII) { return 0x0200; }
+  if (s.interface == MacInterface::MII) { return 0; }
+  return s.rmiiClock == RmiiClock::FOLLOWER_50MHZ ? 0x00A0U : 0x0020U;
+}
 int interfaceWord(uint16_t address) noexcept {
-  constexpr uint16_t addresses[]={0x0009,0x000A,0x0011,0x0456,0x0302,0x0017,0x0000,0x0308,0x0303};
-  for (unsigned i=0;i<9U;++i) { if (addresses[i]==address) { return static_cast<int>(i); } }
+  constexpr uint16_t addresses[]={0x0009,0x000A,0x0011,0x0456,0x0302,0x0017,0x0000,0x0308,0x0303,0x0042,0x0462,0x0463};
+  for (unsigned i=0;i<12U;++i) { if (addresses[i]==address) { return static_cast<int>(i); } }
   return -1;
 }
 // SNLS783A fig. 8-13 and tables 8-13/89. Compare the sampled interface
@@ -56,7 +74,13 @@ bool interfacePrefix(const MdioBatch& batch,const BatchResult& receipt,uint8_t l
 Status DP8382x::_validateInterface(const InterfaceSettings& settings) const noexcept {
   const auto syntax=interfaceSyntax(settings); if (!syntax.ok()) { return syntax; }
   const bool p22 = isDp83822(_config.variant);
-  if (p22 && settings.interface != MacInterface::RGMII) { return _dp83822FeatureGate(); }
+  const auto clocks = _validateDp83822Clocks(settings);
+  if (!clocks.ok()) { return clocks; }
+  if (!p22 && (settings.clockPinGrants || settings.dp83822CompatibilityOwned || settings.miiPhaseOwned ||
+      settings.miiPhaseCode || settings.rgmiiSyncOwned || settings.rgmiiTxSynced || settings.sharedClockReference ||
+      settings.bypassRecoveredFifo || settings.enhancedRmii || settings.isolateMiiWhenLinked || settings.idleRxError || settings.rmiiRxClk)) {
+    return interfaceConfig("Extended interface settings require DP83822");
+  }
   if (!p22 && (settings.rgmiiRxShift || settings.rgmiiTxShift)) {
     return interfaceConfig("Fixed RGMII shifts require a DP83822 RGMII profile");
   }
@@ -70,13 +94,44 @@ Status DP8382x::_validateInterface(const InterfaceSettings& settings) const noex
   }
   if (settings.isolate && !settings.isolationOwned) { return interfaceConfig("Isolation requires explicit ownership"); }
   if (p22) {
-    if (settings.referenceClockMHz != 25U || settings.rmiiClock != RmiiClock::LEADER_25MHZ ||
-        settings.txClockShift || settings.revision10 || settings.elasticityCode != 0U ||
-        settings.maxFrameBytes != 1518U || settings.clockTolerancePpm != 50U ||
-        settings.rxDv || settings.repeater || settings.repeaterWiringAdmitted || settings.fastRxDv ||
-        settings.oddNibbleDisable || settings.collisionFullDuplex || settings.shortIpg ||
-        settings.clockOutput != ClockOutput::UNOWNED || settings.isolationOwned || settings.observePin31) {
-      return interfaceConfig("DP83822 fixed shifts require a 25 MHz RGMII shift-only profile");
+    const bool mii = settings.interface == MacInterface::MII;
+    const bool rmii = settings.interface == MacInterface::RMII;
+    const bool rgmii = settings.interface == MacInterface::RGMII;
+    const bool follower = settings.rmiiClock == RmiiClock::FOLLOWER_50MHZ;
+    if ((!rmii && settings.rmiiClock != RmiiClock::LEADER_25MHZ) ||
+        (rmii && (_config.rmiiClock == RmiiClock::UNSPECIFIED || settings.rmiiClock != _config.rmiiClock)) ||
+        settings.referenceClockMHz != (follower ? 50U : 25U)) {
+      return interfaceConfig("Clock role and XI must match the DP83822 board");
+    }
+    if ((!rgmii && (settings.rgmiiRxShift || settings.rgmiiTxShift || settings.rgmiiSyncOwned)) ||
+        (settings.rgmiiTxSynced && (!settings.rgmiiSyncOwned || !settings.sharedClockReference)) ||
+        (!mii && (settings.miiPhaseOwned || settings.shortIpg || settings.isolateMiiWhenLinked || settings.collisionFullDuplex)) ||
+        (!settings.miiPhaseOwned && settings.miiPhaseCode) ||
+        (!rmii && (settings.txClockShift || settings.revision10 || settings.elasticityCode ||
+                   settings.enhancedRmii || settings.rmiiRxClk || settings.bypassRecoveredFifo)) ||
+        (settings.bypassRecoveredFifo && !settings.rmiiRxClk)) {
+      return interfaceConfig("Requested DP83822 field conflicts with its interface or clock source");
+    }
+    if (settings.clockOutput != ClockOutput::UNOWNED || settings.rxDv || settings.observePin31 ||
+        settings.repeater || settings.repeaterWiringAdmitted) {
+      return interfaceConfig("Requested output is outside the DP83822 profile");
+    }
+    if (!settings.dp83822CompatibilityOwned && (settings.enhancedRmii || settings.fastRxDv ||
+        settings.isolateMiiWhenLinked || settings.idleRxError || settings.oddNibbleDisable ||
+        settings.collisionFullDuplex || settings.shortIpg || settings.rmiiRxClk)) {
+      return interfaceConfig("Compatibility fields require explicit ownership");
+    }
+    if (rmii) {
+      constexpr uint32_t bytes[] = {16800,2400,7200,12000};
+      if ((settings.clockTolerancePpm != 50 && settings.clockTolerancePpm != 100) ||
+          !settings.maxFrameBytes || settings.maxFrameBytes > bytes[settings.elasticityCode] / (settings.clockTolerancePpm == 100 ? 2U : 1U)) {
+        return interfaceConfig("RMII packet exceeds the tolerance of its elasticity setting");
+      }
+    } else if (settings.clockTolerancePpm != 50 || settings.maxFrameBytes != 1518) {
+      return interfaceConfig("Elasticity and tolerance apply only to RMII");
+    }
+    if (_interface.miiPhaseAction == PhaseAction::UNCERTAIN) {
+      return interfaceConfig("An uncertain TXCPSR action requires confirmed HARD reset");
     }
     return _dp83822BoardStatus();
   }
@@ -179,13 +234,34 @@ Status DP8382x::_validateInterface(const InterfaceSettings& settings) const noex
 bool DP8382x::_interfaceRowValue(uint8_t row,uint16_t& address,uint16_t& mask,uint16_t& value) const noexcept {
   const auto& settings=_interface.desired; mask=value=0;
   if (isDp83822(_config.variant)) {
-    if (row != 5U) { return false; }
-    // SNLS505H table 8-23. Verification includes the required live RGMII mode.
-    address = 0x0017;
-    mask = 0x1A00;
-    value = static_cast<uint16_t>(0x0200U | (settings.rgmiiRxShift ? 0x1000U : 0U) |
-                                  (settings.rgmiiTxShift ? 0U : 0x0800U));
-    return true;
+    const bool rmii = settings.interface == MacInterface::RMII;
+    switch (row) {
+      case 0: address=0x09; mask=rmii ? 0x0202 : 2;
+        value=(settings.enhancedRmii ? 0x0200 : 0) | (settings.fastRxDv ? 2 : 0); break;
+      case 1: address=0x0A; mask=static_cast<uint16_t>(6U | (rmii ? 1U : 0U) | (settings.interface==MacInterface::MII ? 8U : 0U));
+        value=(settings.isolateMiiWhenLinked ? 8 : 0) | (settings.idleRxError ? 4 : 0) |
+              (settings.oddNibbleDisable ? 2 : 0) | (settings.rmiiRxClk ? 1 : 0); break;
+      case 2: address=0x11; mask=0x10; value=settings.collisionFullDuplex ? 0x10 : 0;
+        if (settings.interface != MacInterface::MII) { return false; } break;
+      case 3: address=0x0456; mask=8; value=settings.shortIpg ? 8 : 0; break;
+      case 5:
+        address=0x17; mask=modeMask(settings.interface); value=modeBits(settings);
+        if (settings.interface == MacInterface::RGMII) {
+          mask |= 0x1800U | (settings.rgmiiSyncOwned ? 0x0400U : 0U);
+          value |= (settings.rgmiiRxShift ? 0x1000U : 0U) | (settings.rgmiiTxShift ? 0U : 0x0800U) |
+                   (settings.rgmiiTxSynced ? 0x0400U : 0U);
+        } else if (rmii) {
+          mask |= 0x0153;
+          value |= (settings.txClockShift ? 0x0100U : 0U) | (settings.bypassRecoveredFifo ? 0U : 0x40U) |
+                   (settings.revision10 ? 0x10U : 0U) | settings.elasticityCode;
+        }
+        return true;
+      case 6: address=0; mask=0x0400; value=settings.isolate ? mask : 0; return settings.isolationOwned;
+      case 8: address=0x42; mask=0xF; value=settings.miiPhaseCode; return settings.miiPhaseOwned;
+      case 9: case 10: address=row==9 ? 0x0462 : 0x0463; return _dp83822ClockRow(address,mask,value);
+      default: return false;
+    }
+    return settings.dp83822CompatibilityOwned;
   }
   // SNLS647I 8-19/28/29/35/41/73/84. Fields are owned independently of
   // power, link routing, IRQ, and LED masks in the same registers.
@@ -235,6 +311,10 @@ void DP8382x::_nextInterfaceRow() noexcept {
   while (_interfaceRow<INTERFACE_ROWS && !_interfaceRowValue(_interfaceRow,address,mask,value)) { ++_interfaceRow; }
   if (_interfaceRow<INTERFACE_ROWS) {
     _interfaceStep=_interfaceVerifyOnly?InterfaceStep::VERIFY:InterfaceStep::APPLY;
+    if (isDp83822(_config.variant)) {
+      if (_interfaceRow == 5 && _interface.desired.interface == MacInterface::MII) { _interfaceStep=InterfaceStep::VERIFY; }
+      if (_interfaceRow == 8 && !_interfaceVerifyOnly) { _interfaceStep=InterfaceStep::PHASE_READ; }
+    }
   } else if (_interface.desired.observePin31 && _interfaceStep!=InterfaceStep::CLOCK_STATUS) {
     _interfaceStep=InterfaceStep::CLOCK_STATUS;
   } else {
@@ -246,14 +326,24 @@ void DP8382x::_beginInterface(bool verifyOnly) noexcept {
   _cableWorking=_bistWorking=_loopWorking=_configuring=false;
   _qualityWorking=false;
   _interfaceWorking=true; _interfaceVerifyOnly=verifyOnly; _interfaceResult={}; _interfaceRow=0;
+  _interface.variant=_config.variant;
   _interface.observedStale=true;
   const auto valid=_validateInterface(_interface.desired);
   if (!valid.ok()) { _finishInterface(valid); return; }
   _interfaceStep=InterfaceStep::PREFLIGHT;
-  if (isDp83822(_config.variant)) { _nextInterfaceRow(); }
+  if (isDp83822(_config.variant) && !needsP22Preflight(_interface.desired)) { _nextInterfaceRow(); }
 }
 MdioBatch DP8382x::_interfaceBatch() const noexcept {
   if (_interfaceStep==InterfaceStep::PREFLIGHT) {
+    if (isDp83822(_config.variant)) {
+      MdioBatch batch;
+      const auto add = [&batch](uint8_t reg) { batch.frames[batch.frameCount++]={FrameKind::READ,reg,0,0,NO_READ_INDEX}; };
+      add(0x17);
+      if (recoveredClock(_interface.desired)) { add(0x10); }
+      if (_interface.desired.isolationOwned) { add(0); }
+      if (_interface.desired.dp83822CompatibilityOwned) { add(0x11); }
+      return batch;
+    }
     MdioBatch batch; batch.frameCount=2;
     batch.frames[0]={FrameKind::READ,0,0,0,NO_READ_INDEX};
     batch.frames[1]={FrameKind::READ,0x11,0,0,NO_READ_INDEX};
@@ -262,6 +352,11 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
     }
     return batch;
   }
+  if (_interfaceStep==InterfaceStep::PHASE_READ) { return _mmdBatch(0x42,FrameKind::READ,0); }
+  if (_interfaceStep==InterfaceStep::PHASE_COMMAND) {
+    // Table 8-36 describes a W1S action and its four-bit operand in the same word.
+    return _mmdBatch(0x42,FrameKind::WRITE,static_cast<uint16_t>(0x10U | _interface.desired.miiPhaseCode));
+  }
   if (_interfaceStep==InterfaceStep::FOLLOWER_TIMING) {
     // SNLS638C 5.6 footnote 2 supplies this whole word only for shifted timing.
     return _mmdBatch(0x0042,FrameKind::WRITE,0x0014);
@@ -269,12 +364,12 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
   if (_interfaceStep==InterfaceStep::CLOCK_STATUS) { return _mmdBatch(0x0308,FrameKind::READ,0); }
   uint16_t address=0,mask=0,value=0; _interfaceRowValue(_interfaceRow,address,mask,value);
   MdioBatch batch;
-  if (isDp83822(_config.variant) && _interfaceStep == InterfaceStep::APPLY) {
-    // Sample the live mode and compose its two fixed shifts under one hold.
+  if (isDp83822(_config.variant) && address == 0x17 && _interfaceStep == InterfaceStep::APPLY) {
+    // Sample the live mode and compose only its owned timing fields under one hold.
     // Emit zero for the reserved read-only bits and read-clear FIFO flags.
     batch = _mmdBatch(address, FrameKind::READ, 0);
-    batch.frames[4] = {FrameKind::WRITE, 0x0E, static_cast<uint16_t>(value & 0x1800U),
-                       0x07F3, 3, 0x0200, 0x0200};
+    batch.frames[4] = {FrameKind::WRITE, 0x0E, value,
+                       static_cast<uint16_t>(0x1FF3U & ~mask), 3, modeMask(_interface.desired.interface), modeBits(_interface.desired)};
     batch.frameCount = 5;
     return batch;
   }
@@ -288,13 +383,21 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
     const auto read=static_cast<uint8_t>(batch.frameCount-1U);
     batch.frames[batch.frameCount++]={FrameKind::WRITE,address<=0x1FU?static_cast<uint8_t>(address):uint8_t{0x0E},
         value,static_cast<uint16_t>(~(mask|neutral)),read};
+    if (isDp83822(_config.variant)) {
+      // Recheck conditional writes under the same controller hold as their sample.
+      auto& target=batch.frames[batch.frameCount-1U];
+      if (address==0x0A) { target.requiredMask=0x4000; } // Live CR2 still selects copper.
+      if (address==0) { target.requiredMask=0x8A00; }
+      if (address==0x11) { target.requiredMask=4; }
+    }
   }
   return batch;
 }
 
 void DP8382x::_retainInterfaceWord(uint16_t address,uint16_t value) noexcept {
   const int index=interfaceWord(address);
-  if (index<0 || (index==8 && !isA(_config.variant))) { return; }
+  if (index<0 || (index==8 && !isA(_config.variant)) || (index>=9 && !isDp83822(_config.variant))) { return; }
+  _interface.variant=_config.variant;
   _interface.raw[index]=value; _interface.validMask|=static_cast<uint16_t>(1U<<index);
   if (address==0x0017U) {
     // SNLS505H table 8-23 gives RGMII priority even when RMII_EN is set.
@@ -327,8 +430,8 @@ void DP8382x::_retainInterfaceWord(uint16_t address,uint16_t value) noexcept {
     mask=1; expected=_interface.desired.clockOutput==ClockOutput::LED1?1:0;
     proved|=_interfaceRow>4U;
   } else {
-    const uint8_t row=index==8?7:static_cast<uint8_t>(index);
-    if (!_interfaceRowValue(row,target,mask,expected)) { return; }
+    const uint8_t row=index>=8 ? static_cast<uint8_t>(index-1) : static_cast<uint8_t>(index);
+    if (!_interfaceRowValue(row,target,mask,expected) || target != address) { return; }
     proved|=_interfaceVerifyOnly || row<_interfaceRow || (row==_interfaceRow && _interfaceStep==InterfaceStep::VERIFY);
   }
   if ((value&mask)==expected) { return; }
@@ -357,13 +460,22 @@ Status DP8382x::_finishInterface(Status status) noexcept {
 Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& batch) noexcept {
   const auto& receipt=_transport.lastBatch;
   const auto last=static_cast<uint8_t>(batch.frameCount-1U);
-  const auto readIndex=static_cast<uint8_t>(batch.frameCount>=4U?3U:0U);
-  const auto address=batch.frameCount>=4U?batch.frames[1].value:uint16_t{batch.frames[0].registerAddress};
+  const bool indirect=batch.frames[0].kind==FrameKind::WRITE && batch.frames[0].registerAddress==0x0D;
+  const auto readIndex=static_cast<uint8_t>(indirect?3U:0U);
+  const auto address=indirect?batch.frames[1].value:uint16_t{batch.frames[0].registerAddress};
   const bool readValid=called && interfacePrefix(batch,receipt,readIndex);
   const int index=interfaceWord(address);
   if (index>=0 && !readValid) { _interface.validMask&=static_cast<uint16_t>(~(1U<<index)); }
   if (address==0x0017U && !readValid) { _interface.modeValid=false; }
-  if (_interfaceStep==InterfaceStep::PREFLIGHT && (!called || !interfacePrefix(batch,receipt,1))) {
+  if (isDp83822(_config.variant) && _interfaceStep==InterfaceStep::PREFLIGHT) {
+    for (uint8_t i=1; i<batch.frameCount; ++i) {
+      const int word=interfaceWord(batch.frames[i].registerAddress);
+      if (word>=0 && (!called || !interfacePrefix(batch,receipt,i))) {
+        _interface.validMask &= static_cast<uint16_t>(~(1U << word));
+      }
+    }
+  }
+  if (!isDp83822(_config.variant) && _interfaceStep==InterfaceStep::PREFLIGHT && (!called || !interfacePrefix(batch,receipt,1))) {
     _interface.validMask&=static_cast<uint16_t>(~0x04U);
   }
   if (called) {
@@ -381,8 +493,21 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
       _interfaceResult.mutationAttempted|=target.attempted;
       _interfaceResult.mutationCompleted|=guardPassed && interfacePrefix(batch,receipt,last);
       _interfaceResult.mutationPossible|=target.completed || target.effectPossible || target.valueValid || _transport.violation!=TransportViolation::NONE;
+      if (isDp83822(_config.variant) && index>=0 &&
+          (target.completed || target.effectPossible || target.valueValid || _transport.violation!=TransportViolation::NONE)) {
+        // Keep the sampled word as history until the masked post-write readback arrives.
+        _interface.validMask &= static_cast<uint16_t>(~(1U << index));
+      }
+      if (_interfaceStep == InterfaceStep::PHASE_COMMAND) {
+        if (_transport.violation == TransportViolation::NONE && interfacePrefix(batch,receipt,last)) {
+          _interface.miiPhaseAction=PhaseAction::ACCEPTED;
+          _interface.acceptedPhaseCode=_interface.desired.miiPhaseCode;
+        } else if (target.effectPossible || target.completed || target.valueValid || _transport.violation!=TransportViolation::NONE) {
+          _interface.miiPhaseAction=PhaseAction::UNCERTAIN;
+        }
+      }
       if (!guardPassed && isDp83822(_config.variant)) {
-        _interfaceResult.mismatch = {true, true, 31, address, 0x0200, 0x0200, receipt.frames[readIndex].value};
+        _interfaceResult.mismatch = {true, indirect, static_cast<uint8_t>(indirect ? 31 : 0), address, batch.frames[last].requiredMask, batch.frames[last].requiredValue, receipt.frames[readIndex].value};
       }
     }
   }
@@ -393,6 +518,25 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
   if (_interfaceResult.mismatch.valid) { return _finishInterface(Status::Error(Err::CONFIG_MISMATCH,"Interface readback mismatch")); }
   switch (_interfaceStep) {
     case InterfaceStep::PREFLIGHT: {
+      if (isDp83822(_config.variant)) {
+        const auto& s=_interface.desired;
+        const uint16_t mask=modeMask(s.interface), expected=modeBits(s);
+        if ((receipt.frames[0].value & mask)!=expected) {
+          _interfaceResult.mismatch={true,false,0,0x17,mask,expected,receipt.frames[0].value};
+          return _finishInterface(Status::Error(Err::CONFIG_MISMATCH,"Live RCSR mode or role differs from board"));
+        }
+        unsigned i=1;
+        if (recoveredClock(s) && !(receipt.frames[i++].value & 1U)) {
+          return _finishInterface(interfaceConfig("Recovered clock requires an active partner"));
+        }
+        if (s.isolationOwned && (receipt.frames[i++].value & 0x8A00U)) {
+          return _finishInterface(interfaceConfig("Active reset, restart or power-down precludes isolation changes"));
+        }
+        if (s.dp83822CompatibilityOwned && (receipt.frames[i].value & 4U)) {
+          return _finishInterface(interfaceConfig("Release interrupt stimulus before compatibility changes"));
+        }
+        _nextInterfaceRow(); break;
+      }
       const auto bmcr=receipt.frames[0].value,physcr=receipt.frames[1].value;
       if (_interface.desired.clockOutput==ClockOutput::RECOVERED && (receipt.frames[2].value&1U)==0U) {
         return _finishInterface(interfaceConfig("Recovered 125 MHz clock requires an observed active partner link"));
@@ -409,6 +553,14 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
         _interfaceStep=InterfaceStep::FOLLOWER_TIMING;
       } else { _interfaceStep=InterfaceStep::VERIFY; }
       break;
+    case InterfaceStep::PHASE_READ:
+      if (_interface.miiPhaseAction == PhaseAction::ACCEPTED &&
+          _interface.acceptedPhaseCode == _interface.desired.miiPhaseCode &&
+          (receipt.frames[3].value & 0xFU) == _interface.desired.miiPhaseCode) {
+        ++_interfaceRow; _nextInterfaceRow();
+      } else { _interfaceStep=InterfaceStep::PHASE_COMMAND; }
+      break;
+    case InterfaceStep::PHASE_COMMAND: _interfaceStep=InterfaceStep::VERIFY; break;
     case InterfaceStep::FOLLOWER_TIMING:
       _p25TimingApplied=true;
       _interfaceStep=InterfaceStep::VERIFY; break;
@@ -416,6 +568,9 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
       uint16_t target=0,mask=0,expected=0; _interfaceRowValue(_interfaceRow,target,mask,expected);
       if (_config.variant==Variant::DP83825I && target==0x0017 && _interface.desired.txClockShift && !_p25TimingApplied) {
         return _finishInterface(interfaceConfig("Follower setup-time companion write is unproved"));
+      }
+      if (target==0x42 && (_interface.miiPhaseAction!=PhaseAction::ACCEPTED || _interface.acceptedPhaseCode!=expected)) {
+        return _finishInterface(interfaceConfig("TXCPSR operand alone cannot prove the apply action"));
       }
       if ((receipt.frames[readIndex].value&mask)!=expected) {
         _interfaceResult.mismatch={true,target>0x1FU,static_cast<uint8_t>(target>0x1FU?31:0),target,mask,expected,receipt.frames[readIndex].value};
@@ -441,8 +596,21 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
 
 void DP8382x::_interfacePassCost(bool verifyOnly,uint32_t& frames,uint32_t& callbacks) const noexcept {
   if (isDp83822(_config.variant)) {
-    frames = verifyOnly ? 1U : 6U;
-    callbacks = verifyOnly ? 1U : 2U;
+    const auto& s=_interface.desired;
+    frames=callbacks=0;
+    if (needsP22Preflight(s)) {
+      frames=1U + unsigned(recoveredClock(s)) + unsigned(s.isolationOwned) + unsigned(s.dp83822CompatibilityOwned);
+      callbacks=1;
+    }
+    for (uint8_t row=0; row<INTERFACE_ROWS; ++row) {
+      uint16_t addr,mask,value;
+      if (!_interfaceRowValue(row,addr,mask,value)) { continue; }
+      ++callbacks;
+      frames += addr<=0x1FU ? 1U : 4U;
+      if (verifyOnly || (row==5 && s.interface==MacInterface::MII)) { continue; }
+      if (row==8) { frames+=8; callbacks+=2; }
+      else { frames+=addr==0x17 || addr>0x1FU ? 5U : 2U; ++callbacks; }
+    }
     return;
   }
   const auto& settings=_interface.desired;

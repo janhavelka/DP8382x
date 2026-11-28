@@ -363,15 +363,18 @@ struct Config {
   OperatingMode requiredMode{OperatingMode::UNKNOWN}; ///< UNKNOWN accepts either valid mode.
   Transport transport{};            ///< Borrowed owner callback and bounds.
   uint32_t offlineThreshold{3};     ///< Passive count threshold; legal 1..UINT32_MAX.
-  RmiiClock rmiiClock{RmiiClock::UNSPECIFIED}; ///< Required DP83825I board role, observed at initialization.
+  RmiiClock rmiiClock{RmiiClock::UNSPECIFIED}; ///< DP83825I and programmable DP83822 RMII board role. Check against observed wiring.
   bool clockLossApproved{false}; ///< DP83825I leader owner permits an explicitly requested clock interruption.
   Medium medium{Medium::COPPER}; ///< Application-declared medium, validated before callbacks.
   uint32_t mdcHz{0}; ///< Optional declared controller rate in Hz. Zero uses the board's timing contract.
   uint8_t dp83822Led1Mode{0}; ///< Board-attested LED_1 strap level 1..4. Zero allows observation only.
   /// @brief Expected DP83822 strap row. An explicit row requires compatible fixed XI wiring
-  /// and an explicit role for an RMII target. Startup returns UNSUPPORTED when a change
-  /// from the observed boot interface to the intended wiring still needs programming.
+  /// and an explicit role for an RMII target. Changing the observed boot interface
+  /// requires the board's separate transition grant below.
   Dp83822BootInterface dp83822BootInterface{Dp83822BootInterface::AS_WIRED};
+  bool dp83822TransitionAdmitted{false}; ///< Board grants stopped MAC, stable XI/SMI and exclusive pins across restart, including transient leader output and LED outage.
+  uint16_t dp83822Ioctrl1OwnedMask{0}; ///< Board-owned fields in IOCTRL1 across an admitted transition.
+  uint16_t dp83822Ioctrl1OwnedValue{0}; ///< Required values under the owned mask.
   /// @brief Get the minimum SMI silence after a pin-equivalent reset.
   /// @return Microseconds from observed release; includes a declared DP83825I or DP83822 MDC period.
   /// @note With an undeclared rate the board supplies the idle MDC cycle itself.

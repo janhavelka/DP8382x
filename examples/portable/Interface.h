@@ -32,3 +32,14 @@ inline DP8382x::Status rejectLiveInterfaceChange(DP8382x::DP8382x& phy,
 // Check Status before trusting result. On accepted/uncertain failure retain the
 // result and keep MAC consumers stopped; separately admit startInitialize for
 // restoration. Readback does not qualify a clock waveform or a repeater pair.
+
+// Application-owned RGMII pin sample, SNLS505H table 7-5. The MAC captures
+// all four data pins with RX_DV low. Leave outputs untouched on invalid data.
+inline bool decodeDp83822InBand(bool rxDv, uint8_t nibble, bool& up,
+                                unsigned& speedMbps, bool& fullDuplex) noexcept {
+  if (rxDv || nibble > 15 || (nibble & 4U)) { return false; }
+  up = (nibble & 1U) != 0U;
+  speedMbps = (nibble & 2U) ? 100U : 10U;
+  fullDuplex = (nibble & 8U) != 0U;
+  return true;
+}

@@ -58,6 +58,21 @@ def session(**fields):
 
 
 class DecoderTests(unittest.TestCase):
+    def test_p22_rmii_clock_role_requires_matching_wiring_and_identity(self):
+        board = {**EXPECT, "variant": "DP83822IF", "medium": "copper"}
+        old = session(variant="DP83822IF", medium="copper")
+        self.assertNotIn("rmii_role", identity(old, board))
+        for role, other in (("leader", "follower"), ("follower", "leader")):
+            observed = session(variant="DP83822IF", medium="copper", rmii_role=role)
+            self.assertEqual(identity(observed, {**board, "rmii_role": role})["rmii_role"], role)
+            with self.assertRaises(ProtocolError):
+                identity(observed, {**board, "rmii_role": other})
+            with self.assertRaises(ProtocolError):
+                identity(old, {**board, "rmii_role": role})
+            for wiring in ("MII", "RGMII"):
+                with self.assertRaises(ProtocolError):
+                    session(variant="DP83822IF", medium="copper", interface=wiring, rmii_role=role)
+
     def test_every_split_and_one_byte_reads(self):
         wire = (b"echo session test.17\n\x1b[34m> @DP8382X no-candidate\x1b[0m\r\n" +
                 frame(**IDENTITY) + b"> \r\n" + frame(req="2", **HEALTH))

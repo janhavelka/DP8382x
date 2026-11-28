@@ -139,7 +139,10 @@ void runFixture() {
   PhyConfig config{};
   config.core.variant = Variant::DP8382X_FIXTURE_VARIANT;
   config.core.interface = MacInterface::RMII;
-  if (config.core.variant == Variant::DP83825I)
+  if (isDp83822(config.core.variant)) {
+    config.core.dp83822Led1Mode = 1;
+    config.core.rmiiClock = RmiiClock::LEADER_25MHZ;
+  } else if (config.core.variant == Variant::DP83825I)
     config.core.rmiiClock = RmiiClock::LEADER_25MHZ; // PHY supplies the MAC input clock.
   else
     config.core.requiredMode = OperatingMode::ENHANCED;

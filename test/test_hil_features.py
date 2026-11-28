@@ -122,6 +122,44 @@ class CompiledFeatureTests(unittest.TestCase):
                         result, data, raw = self.run_case(name, "-p25-" + role, args)
                         self.assertEqual((result, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
 
+    def test_p22_interface_clock_profiles_and_replay(self):
+        cases = (("interface-mii", "MII", None), ("interface-rgmii", "RGMII", None),
+                 ("interface-rmii25", "RMII", "leader"), ("interface-rmii50", "RMII", "follower"))
+        for grade in ("DP83822I", "DP83822H", "DP83822IF", "DP83822HF"):
+            for case, wiring, role in cases:
+                with self.subTest(grade=grade, case=case):
+                    args = ["--fixture-variant", grade, "--variant", grade, "--interface", wiring,
+                            "--operating-mode", "none", "--medium", "copper"]
+                    if role:
+                        args += ["--rmii-role", role, "--fixture-rmii-role", role]
+                    code, data, raw = self.run_case(case, "-" + grade, args)
+                    self.assertEqual((code, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
+                    self.assertEqual(data["cases"][0]["restoration"]["verdict"], "PASS")
+                    self.assertEqual(replay(data, decoded(raw)), "PASS")
+                    if grade == "DP83822I":
+                        self.assertGreater(assert_required_fields(self, case, data, raw), 0)
+                        field = {"MII": "txcpsr", "RMII": "ioctrl1", "RGMII": "rcsr"}[wiring]
+                        rows = row_lines(raw)
+                        start = next(i for i, row in enumerate(rows) if b"nonce=" in row)
+                        response = next(row for row in rows[start:] if b"cmd=controls.interface " in row)
+                        for key in (field, "observed_mode", "valid_mask"):
+                            old = re.search(rb"\b" + key.encode() + rb"=(\d+)\b", response)
+                            new = f"{key}={int(old[1]) ^ 1}".encode()
+                            changed = raw.replace(response, response.replace(old[0], new), 1)
+                            self.assertNotEqual(replay(data, decoded(changed)), "PASS")
+
+    def test_p22_clock_campaign_blocks_mismatched_wiring_before_setup(self):
+        args = ["--fixture-variant", "DP83822I", "--variant", "DP83822I", "--interface", "MII",
+                "--operating-mode", "none", "--medium", "copper"]
+        for case in ("interface-rgmii", "interface-rmii25", "interface-rmii50", "pins", "quality", "eee"):
+            code, data, raw = self.run_case(case, "-p22-wrong-mode", args)
+            self.assertEqual((code, data["cases"][0]["verdict"]), (2, "BLOCKED"))
+            self.assertEqual([r.cmd for r in decoded(raw)], ["session"])
+        args += ["--interface", "RMII", "--rmii-role", "leader", "--fixture-rmii-role", "follower"]
+        code, data, raw = self.run_case("interface-rmii25", "-p22-role-mismatch", args)
+        self.assertEqual((code, data["verdict"]), (2, "INCONCLUSIVE"))
+        self.assertEqual([r.cmd for r in decoded(raw)], ["session"])
+
     def test_complete_cases_and_every_required_field(self):
         mutations = 0
         for name, (_, module) in feature_modules().items():

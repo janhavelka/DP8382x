@@ -788,3 +788,10 @@ mode uses `Phy::startInitialize` and its HARD-reset admission. Select
 declared RMII role, reference continuity, consumer permissions and recovery
 route before requesting clock or power changes. The examples' board grants
 remain application inputs. [Exact-part operations](feature-coverage.md#dp83825i-procedures)
+
+The adapter link project accepts an exact DP83822I/H/IF/HF declaration on
+copper RMII leader wiring. The default-closed fixture leaves board operation
+under application control. A native startup that opts into a software interface
+transition must supply the same exclusive pin, stopped-MAC and stable clock
+grants as the portable owner. [Fixture build](../test/esp_idf/adapter_link/README.md)
+and [interface prerequisites](interface-clock.md)

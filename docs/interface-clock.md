@@ -14,8 +14,10 @@ frequencies fail at bind before any clock or MDIO callback.
 
 Startup checks the observed strap row, address, medium and LED modes before
 issuing a software reset. An unexpected row returns `CONFIG_MISMATCH`.
-When the observed row is correct but the target requires programming, startup
-returns `UNSUPPORTED` and leaves the driver uninitialized. The owner can
+When the observed row is correct but the target requires programming, set
+`dp83822TransitionAdmitted` only if the MAC is stopped, XI and SMI stay
+available, and the application owns the affected pins through restart and
+restoration. Without this grant startup returns `UNSUPPORTED`. The owner can
 still inspect the captured words with `strapSnapshot()` and
 `decodeDp83822Straps`. Those words describe the boot configuration.
 [SNLS505H table 7-13](reference/source/TI-DP83822-SNLS505H.pdf)
@@ -35,7 +37,7 @@ require separate evidence. [SNLS505H §7.4.2.1 and table 8-23](reference/source/
 
 ### Fixed RGMII shifts
 
-On an initialized copper board wired and strapped for RGMII, set
+On an initialized copper board running on declared RGMII wiring, set
 `InterfaceSettings::interface` to `RGMII` and `referenceClockMHz` to 25.
 Set `rgmiiRxShift` and `rgmiiTxShift` independently. True requests a
 3.5 ns delay on that path. False requests aligned clock and data. Keep
@@ -54,6 +56,101 @@ available for recovery. Inspect `InterfaceResult::mutationPossible` and
 the operation's cleanup status. A separately admitted initialization
 reapplies the owned shifts after rechecking the board. Physical timing on
 each grade awaits measurement. [SNLS505H table 8-23](reference/source/TI-DP83822-SNLS505H.pdf)
+
+### Software interface transition
+
+`startInitialize` runs the transition cooperatively on a board with an explicit
+boot declaration and grant. It checks live RCSR and IOCTRL1 before a mode
+write. Each RCSR RMW checks the original mode and role under the controller
+lock. Both reads feed the FIFO collector. A software 0-to-1 edge of RCSR[5]
+requires the whole word `0462=4300`, followed by `001F=4000`. A strap-selected
+RMII interface takes no such action. The literal drives the leader clock on
+RX_D3 and temporarily tri-states LED_1. A software follower entry has an open
+electrical question about that leader output. The fixed-XI board declaration
+rejects a 25-to-50 MHz crossover.
+
+Declare other owners' required IOCTRL1 fields in `dp83822Ioctrl1OwnedMask` and
+`dp83822Ioctrl1OwnedValue`. Conflicting upper-field owners prevent entry.
+After restart the driver reapplies the saved lower function and clock fields, including a zero strap-loaded LED_1 selection,
+under a mask and verifies the mux and interface. On leaving RMII it returns
+RX_D3 to its data function by masked write and restarts. TI documents the
+entry literal and restart. Lower-field restoration and the exit procedure
+are inferred from tables 5-1, 8-23 and 8-81. Keep consumers stopped across
+these steps. `modeRecipePending`, `savedIoctrl1` and the restart receipt in
+the interface snapshot carry interrupted work into a separately budgeted
+initialization. An uncertain restart requires an accepted HARD reset.
+[SNLS505H sections 7.4.1.2 and 7.4.2.1](reference/source/TI-DP83822-SNLS505H.pdf)
+
+### MII TX_CLK phase
+
+Set `miiPhaseOwned` and choose `miiPhaseCode` from 0 through 15. The register
+resets to zero. Table 8-36 gives the stable operand as [3:0], although the
+enable prose calls it [4:0]. The owner reads 0042, writes one word containing
+the four-bit code and a separate bit 4 W1S action, then verifies only the low
+nibble. Combining operand and trigger in that target write is an inference
+from the two field rows. The datasheet gives 4 ns per count of change relative
+to XI. Its example changes 2 to 9 for +28 ns. Physical trigger ordering and
+phase still require a scope.
+
+The phase-only pass reserves 14 frames in five holds. If the same accepted
+code reads back, replay can finish without another trigger. Inspect
+`miiPhaseAction` alongside `raw[9]` and validity bit 9. A read-only verify
+needs a retained accepted action. A possibly executed write with uncertain
+completion requires HARD recovery. HARD replay establishes the new baseline
+and reapplies the desired code. [SNLS505H table 8-36](reference/source/TI-DP83822-SNLS505H.pdf)
+
+### RMII, compatibility and clock pins
+
+For RMII declare the board role explicitly, including an external 50 MHz
+CMOS input for follower or 25 MHz XI for leader. RCSR supplies TX shift,
+revision and elasticity. The four elasticity codes 0/1/2/3 allow
+16800/2400/7200/12000 bytes respectively at 50 ppm. At 100 ppm each
+limit halves. The corresponding tolerance is 14/2/6/10 bits. With
+`bypassRecoveredFifo` the value of RCSR[6] is zero, and 50 MHz appears
+on RX_CLK. Declare recovered RX_CLK wiring and an active partner. In RGMII
+`rgmiiSyncOwned` controls bit 10 independently of the fixed shifts.
+Enabling TX sync requires the common reference attestation.
+
+Set `dp83822CompatibilityOwned` to apply the applicable CR1 enhanced RMII
+and fast RX_DV fields, CR2 conditional MII isolation, idle RX_ER, odd-nibble
+disable and RMII RX clock selection, PHYSCR full-duplex MII COL, and
+GENCFG minimum IPG. CR2 conditional isolation applies at 100BASE-TX half duplex
+or either 10BASE-Te duplex. GENCFG[3] resets to 1 for 120 ns. An owned
+profile clears it for 200 ns unless shorter MII IPG is requested. The mode
+transition preserves unowned GENCFG. Before resuming non-MII traffic, the
+application must ensure gaps of at least 200 ns or apply the 200 ns profile
+while the MAC is stopped.
+`isolationOwned` separately grants BMCR[10]. Board wiring owns RX_DV in
+RMII and both sides of the repeater diagrams in section 7.4.1.3.
+
+Set `gpioClock[0..2]` for GPIO1 (LED_1), GPIO2 (COL) and GPIO3 (RX_D3).
+Each bit in `clockPinGrants` attests that its pin's data, LED, wake, SFD and
+external consumers are released and that any wired RMII reference remains
+available. MII requires unused COL on a full-duplex-only board to repurpose
+GPIO2. MII and RGMII require RX_D3 for data. Pin 24 also supplies FX signal
+detect on fiber-capable parts. The source and function share a single RMW
+per mux word, 0462 for GPIO1/3 or 0463 for GPIO2. Function 3 enables the
+source. Setting a pin to `UNOWNED` relinquishes replay responsibility and
+leaves the current mux in place for the next pin owner. Codes 0, 1, 2, 4, 6, 7 select MAC interface clock, XI, internal
+25 MHz, RMII leader 50 MHz, free-running 125 MHz or recovered 125 MHz.
+Codes 3 and 5 are reserved. The recovered source requires a live partner.
+Each owned mux adds nine frames and a readback. The application retains
+responsibility for the physical load and reference direction.
+[SNLS505H tables 5-1, 7-3, 8-10/11/17/23/78/81/82](reference/source/TI-DP83822-SNLS505H.pdf)
+
+### MAC samples and latency qualification
+
+The portable example decodes a MAC-supplied RGMII inter-frame nibble with
+RX_DV low. Nibbles 9 and 3 report 10/full/up and 100/half/up. RX_D[2:1]
+codes 2 and 3 are reserved. RX_CLK can stretch on either edge during
+recovery or a speed change. Physical measurements must identify the grade,
+clock source, interface, direction and pin timing. For 100BASE-TX latency,
+sections 6.20 and 6.21 specify separate test conditions. The RGMII footnotes
+require both 0009=0002 and the opaque 0457=0410. Its inverse is undocumented.
+Normal profiles leave 0457 alone. IF/HF optical MII/RMII and the unqualified
+FX+RGMII encoding stay with the optical procedure.
+[Application example](../examples/portable/Interface.h) and
+[SNLS505H sections 6.20/21 and 7.4.1.4](reference/source/TI-DP83822-SNLS505H.pdf)
 
 ## DP83825 and DP83826 clocks
 

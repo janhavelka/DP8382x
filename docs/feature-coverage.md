@@ -14,6 +14,13 @@ interrupt service across the same twelve declarations. An IRQ policy
 installation writes its masks after readback while delivery is disabled.
 A consuming read withdraws confidence in the installed enable byte. [DP83822 implementation record](reports/implementation/63-p22-copper-core.md)
 
+The DP83822 `mac-interface` and `clock-phase` procedures use the cooperative
+boot transition and synchronous interface owner on all four copper grades.
+`p22_clock` and `p22_collector` cover W1S phase actions, shift polarity,
+clock muxes, RMII recipe ordering and replay. The interface campaigns run on
+the compiled host fixture. Pin timing and optical qualification remain open.
+[Procedure and physical limits](interface-clock.md)
+
 The DP83826AI/AE software covers the 21 procedures assigned to prompt 58.
 The exact IDs, grade-specific executing tests and limits are in the
 [implementation record](reports/implementation/58-a-core-link.md). Prompt 59

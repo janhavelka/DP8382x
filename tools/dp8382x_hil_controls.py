@@ -1,4 +1,4 @@
-"""DP83826 opt-in control procedures and evidence for the compiled fixture."""
+"""Exact-part control procedures and clock evidence for the compiled fixture."""
 
 from dataclasses import dataclass, replace
 
@@ -19,6 +19,7 @@ CASES = {
     "pins": ("ENHANCED pin loads and probes with exclusive GPIO/clock ownership", True),
     "pins-basic": ("BASIC LED loads and probes with released pin consumers", True),
     "interface-mii": ("wired 25 MHz MII, independent management reference and timing analyzer", True),
+    "interface-rgmii": ("DP83822 four-bit RGMII fixture with independent RX/TX clock and data probes", True),
     "interface-rmii25": ("wired RMII leader and scope for the 25 MHz input and 50 MHz reference", True),
     "interface-rmii50": ("qualified 50 MHz RMII reference, frame source and timing analyzer", True),
     "repeater-leader": ("leader owner in crossed two-PHY RMII fixture with one driven reference", True),
@@ -41,7 +42,8 @@ MII_CASES = {"interface-mii", "quality"}
 RMII_CASES = {"pins", "interface-rmii25", "interface-rmii50", "repeater-leader", "repeater-follower"}
 MODES = {"pins": "enhanced", "pins-basic": "basic", "interface-mii": "enhanced"}
 PEERS = dict.fromkeys(("eee", "lpi", "mse", "irq"), "an-100-full")
-BLOCKED_CASES = {"power-deep"}
+# These cases are unavailable on the original DP83826I campaign fixture.
+BLOCKED_CASES = {"power-deep", "interface-rgmii"}
 
 IRQ_BASE = "irq configure 0 0 polarity intr 0"
 EEE_BASE = "eee configure off 0 0"
@@ -199,6 +201,34 @@ CONTROLS = {
 
 P25_POWER = {**POWER, "power_state": (0, 5), "deep_word": WORD,
              **bits("deep_valid deep_attempt deep_complete deep_possible")}
+
+
+def p22_control(name):
+    """Independent SNLS505H RCSR, TXCPSR and IOCTRL1/2 words for the host profiles."""
+    # Link setup seeds CR1/CR2 and BMCR. Registers absent from a profile
+    # retain the words observed by that setup, with explicit validity.
+    common = dict(cr1=0x20, cr2=0x40, physcr=0, gencfg=0, bmcr=0x1000)
+    schema = {**STABLE, **bits("mode_valid"), **word_fields("cr1 cr2 physcr gencfg rcsr bmcr"),
+              "valid_mask": (0, 4095), "observed_mode": (1, 3)}
+    if name == "interface-mii":
+        common.update(observed_mode=1, rcsr=0x0041, phase_action=1)
+        schema.update(txcpsr=WORD, phase_action=(0, 2))
+        base = interface("mii 0 0 1518 50 0 phase,2 keep", 0x263, txcpsr=2, **common)
+        target = interface("mii 0 0 1518 50 0 phase,9 keep", 0x263, txcpsr=9, **common)
+    elif name == "interface-rgmii":
+        common.update(observed_mode=3)
+        base = interface("rgmii 0 0 1518 50 0 keep keep", 0x63, rcsr=0x0A41, **common)
+        target = interface("rgmii 3 0 1518 50 0 keep keep", 0x63, rcsr=0x1241, **common)
+    else:
+        leader = name == "interface-rmii25"
+        mode = "rmii25" if leader else "rmii50"
+        common.update(observed_mode=2)
+        schema.update(ioctrl1=WORD, ioctrl2=WORD)
+        base = interface(f"{mode} 0 0 1518 50 0 gpio,1,2,keep keep", 0xC63,
+                         rcsr=0x60 if leader else 0xE0, ioctrl1=(0x4313 if leader else 0x13), ioctrl2=0x23, **common)
+        target = interface(f"{mode} 2 3 1518 50 0 gpio,6,1,keep keep", 0xC63,
+                           rcsr=0x73 if leader else 0xF3, ioctrl1=(0x4363 if leader else 0x63), ioctrl2=0x13, **common)
+    return Control(schema, "controls interface-status", base, target, "terminal")
 
 
 def p25_control(name, role):
@@ -360,6 +390,13 @@ def direct(row, schema, expected):
              f"{row.cmd} lacks verified effects or independent release")
     require(0 < int(row.fields["transactions"]) <= int(row.fields["completed"]) == int(row.fields["attempted"]),
             row, f"{row.cmd} has incomplete frame accounting")
+    if "observed_mode" in expected:
+        # These three DP83822 fixture profiles have fixed paths. MII samples
+        # mode, performs the phase RMW/apply and verifies the stable operand.
+        # RMII also configures two GPIO words. RGMII uses one RMW + direct read.
+        frames, calls = {1: (14, 5), 2: (25, 7), 3: (6, 2)}[expected["observed_mode"]]
+        evidence(row, dict(attempted=frames, completed=frames, transactions=calls),
+                 "DP83822 clock profile has the wrong wire or transaction count")
 
 
 def cleanup_error(c, error):

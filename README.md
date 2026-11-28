@@ -19,11 +19,13 @@ suffix. After a successful probe, the owner can capture both strap latches
 in one bounded MDIO batch and read CR2 to observe the active medium.
 Copper startup requires a board declaration for LED_1 strap mode 1 or 4.
 Boards can declare the expected boot interface separately from the intended
-MAC wiring. Startup reports when the target still needs a software transition.
+MAC wiring. With a transition grant, startup applies and verifies the target interface across a digital restart when required.
 On initialized copper, `readDp83822Interface` samples the live MAC interface
 and retains the FIFO flags consumed by the same read. On a strapped RGMII
 board, `configureInterface` programs and verifies independent fixed 3.5 ns
-RX and TX shifts.
+RX and TX shifts. On MII it applies a four-bit TX clock phase code. The
+same owner configures RMII elasticity and clocks, compatibility fields,
+isolation and the three GPIO clock outputs under explicit pin grants.
 [DP83822 boot declaration](docs/interface-clock.md#dp83822-boot-interface)
 The portable and native paths support copper reset, 10/100 configuration,
 link observation and interrupt service. The portable PHY supports MII, RMII

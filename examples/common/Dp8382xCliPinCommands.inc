@@ -1,6 +1,6 @@
 FEATURE(PINS, "controls pins", 8, 8, WRITE, "<led0> <led1> <led2> <led3> <blink> <stretch> <swap0> <clock1>", "keep, led,SOURCE,POLARITY,DRIVE, wake, irq, col3/5/6, crs3/5/6, low3/5/6, high, tx-error or clock")
 FEATURE(PINS_STATUS, "controls pins-status", 0, 0, CACHED, "", "Cached LED and GPIO profile readback")
-FEATURE(INTERFACE, "controls interface", 8, 8, WRITE, "<mii|rmii25|rmii50> <rmii-flags> <elasticity> <bytes> <ppm> <compat-flags> <clock> <isolate>", "Apply clock, MII/RMII, one repeater side and compatibility controls")
+FEATURE(INTERFACE, "controls interface", 8, 8, WRITE, "<mode> <flags> <elasticity> <bytes> <ppm> <compat> <clock> <isolate>", "Apply clock, MII/RMII, one repeater side and compatibility controls")
 FEATURE(INTERFACE_STATUS, "controls interface-status", 0, 0, CACHED, "", "Cached interface, clock and isolation evidence")
 FEATURE(QUALITY, "controls quality", 4, 4, START, "<fld> <tx100> <tx10> <recovery>", "Apply owned link-loss, FLD and 100M/10M controls")
 FEATURE(QUALITY_STATUS, "controls quality-status", 0, 0, CACHED, "", "Cached quality policy and raw stable readback")

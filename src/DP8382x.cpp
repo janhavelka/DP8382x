@@ -560,6 +560,7 @@ Status DP8382x::bind(const Config& config) noexcept {
       transport.bounds.frameUs == 0U || transport.bounds.fixedUs == 0U ||
       transport.bounds.clockLagUs == 0U) { return configError(ConfigDetail::TRANSPORT); }
   if (config.offlineThreshold == 0U) { return configError(ConfigDetail::HEALTH_THRESHOLD); }
+  if (config.interface > MacInterface::RGMII) { return configError(ConfigDetail::ENUM_VALUE); }
   if (config.interface == MacInterface::UNKNOWN) { return configError(ConfigDetail::INTERFACE_REQUIRED); }
   if (config.rmiiClock != RmiiClock::UNSPECIFIED && config.rmiiClock != RmiiClock::LEADER_25MHZ &&
       config.rmiiClock != RmiiClock::FOLLOWER_50MHZ) { return configError(ConfigDetail::ENUM_VALUE); }
@@ -574,6 +575,25 @@ Status DP8382x::bind(const Config& config) noexcept {
     const bool targetXi50 = bootRow(config.interface, config.rmiiClock) == Dp83822BootInterface::RMII_FOLLOWER_50MHZ;
     if (bootXi50 != targetXi50) {
       return Status::Error(Err::INVALID_CONFIG, "DP83822 boot and target require different XI frequencies");
+    }
+  }
+  if (config.dp83822TransitionAdmitted || config.dp83822Ioctrl1OwnedMask || config.dp83822Ioctrl1OwnedValue) {
+    if (!isDp83822(config.variant) ||
+        (config.dp83822TransitionAdmitted && config.dp83822BootInterface == Dp83822BootInterface::AS_WIRED)) {
+      return Status::Error(Err::INVALID_CONFIG, "Declare the DP83822 boot row before admitting mode changes");
+    }
+    const auto owned = config.dp83822Ioctrl1OwnedMask;
+    const auto value = config.dp83822Ioctrl1OwnedValue;
+    if ((owned & ~0x7777U) != 0U || (value & ~owned) != 0U) {
+      return Status::Error(Err::INVALID_CONFIG, "Invalid GPIO owner mask or value");
+    }
+    const bool targetRmii = config.interface == MacInterface::RMII;
+    const bool bootRmii = config.dp83822BootInterface == Dp83822BootInterface::RMII_LEADER_25MHZ ||
+                          config.dp83822BootInterface == Dp83822BootInterface::RMII_FOLLOWER_50MHZ;
+    if (config.dp83822TransitionAdmitted &&
+        ((targetRmii && !bootRmii && ((value ^ 0x4300U) & owned & 0x7700U) != 0U) ||
+         (!targetRmii && (value & owned & 0x0700U) != 0U))) {
+      return Status::Error(Err::INVALID_CONFIG, "DP83822 target conflicts with declared RX_D3 owner");
     }
   }
   if (config.variant == Variant::DP83825I && config.rmiiClock == RmiiClock::UNSPECIFIED) {
@@ -600,6 +620,9 @@ Status DP8382x::bind(const Config& config) noexcept {
   _identityRejection = {};
   _straps = {};
   _dp83822Medium = {};
+  _p22ModeVerified = _p22RecipePending = _p22MuxValid = false;
+  _p22RestartUncertain = _p22RestartAccepted = _p22Entering = false;
+  _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
   _link = {};
   _configuring = false;
@@ -655,6 +678,9 @@ Status DP8382x::end() noexcept {
   _identityRejection = {};
   _straps = {};
   _dp83822Medium = {};
+  _p22ModeVerified = _p22RecipePending = _p22MuxValid = false;
+  _p22RestartUncertain = _p22RestartAccepted = _p22Entering = false;
+  _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
   _link = {};
   _configuring = false;
@@ -905,7 +931,7 @@ Status DP8382x::_dp83822BoardStatus() const noexcept {
   if (pins.led0TestMode || pins.medium != _config.medium || pins.phyAddress != _config.phyAddress || !matchesBoot) {
     return Status::Error(Err::CONFIG_MISMATCH, "DP83822 straps or active medium disagree with board");
   }
-  if (!matchesWiring) {
+  if (!matchesWiring && !_config.dp83822TransitionAdmitted) {
     return Status::Error(Err::UNSUPPORTED, "DP83822 boot interface requires a software transition",
                          static_cast<int32_t>(UnsupportedDetail::FEATURE));
   }
@@ -1039,6 +1065,7 @@ void DP8382x::_invalidateEvidence() noexcept {
   _functionalMode.established = false; _eee.pcsControlValid = false;
   _vodTrimAccepted = false;
   _p25TimingApplied = false;
+  if (_interface.miiPhaseAction == PhaseAction::ACCEPTED) { _interface.miiPhaseAction = PhaseAction::NONE; }
   if (_config.variant == Variant::DP83825I) { _straps.stale = true; _straps.timeValid = false; }
   _analog.observedStale = true;
   if (_analog.desiredValid) { _analog.trust = ConfigurationTrust::DIRTY; }
@@ -1124,7 +1151,13 @@ Status DP8382x::invalidateDeviceState(InvalidationReason reason) noexcept {
     _electrical.complianceSession = _electrical.collisionSession = false;
     _interruptTestSession = false;
     _interrupts.testMayBeActive = false;
-    if (isDp83822(_config.variant)) { _interrupts.selector = InterruptSharedSource::POLARITY; }
+    if (isDp83822(_config.variant)) {
+      _interrupts.selector = InterruptSharedSource::POLARITY;
+      _interface.miiPhaseAction = PhaseAction::NONE;
+      if (!_p22RecipePending) { _p22MuxValid = false; }
+      _p22RecipePending = _p22ModeVerified = _p22RestartAccepted = _p22RestartUncertain = false;
+      _interface.modeRecipePending = _interface.modeRestartAccepted = _interface.modeRestartUncertain = false;
+    }
   }
   return Status::Ok();
 }
@@ -1484,6 +1517,17 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       }
       _retainPinWord(address, receipt.value);
       _retainInterfaceWord(address, receipt.value);
+      if (_p22ModeVerified && address == cmd::REG_RCSR &&
+          (_interface.observedInterface != _config.interface ||
+           (_config.interface == MacInterface::RMII &&
+            ((receipt.value & 0x0080U) != 0U) != (_config.rmiiClock == RmiiClock::FOLLOWER_50MHZ)))) {
+        // Later live evidence can disprove the completed boot transition.
+        _p22ModeVerified = false;
+        _initialized = false;
+        _invalidateLink();
+        _interface.observedStale = true;
+        if (_interface.desiredValid) { _interface.trust = ConfigurationTrust::DIRTY; }
+      }
       _retainQualityWord(address, receipt.value);
       _retainAnalogWord(address, receipt.value);
     }
@@ -1632,6 +1676,12 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         _electrical.controlsVerified = false;
       } else if (_qualityWorking) {
         _quality.trust = ConfigurationTrust::DIRTY; _quality.observedStale = true; _quality.fldMaximumApplicable = false;
+      } else if (_polling && _initStep == InitStep::P22_INTERFACE_MODE &&
+                 (address == cmd::REG_RCSR || address == 0x0462 || address == cmd::REG_PHYRCR)) {
+        // Typed interface writes retain the checked identity, straps and medium.
+        // The transition owner accounts for uncertain effects and restart epochs.
+        _interface.observedStale = true;
+        if (_interface.desiredValid) { _interface.trust = ConfigurationTrust::DIRTY; }
       } else if (_interfaceWorking) {
         _interface.trust = ConfigurationTrust::DIRTY; _interface.observedStale = true;
         _invalidateLink();
@@ -1774,7 +1824,7 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
       _operation.kind == OperationKind::QUALITY_CONFIGURE || _operation.kind == OperationKind::INTERRUPT_CONFIGURE ||
       _operation.kind == OperationKind::INTERRUPT_TEST_START || _operation.kind == OperationKind::INTERRUPT_TEST_STOP);
   if (isDp83822(_config.variant) && operation &&
-      (_configuring || _qualityWorking || _interruptWorking || _interfaceWorking || _initStep == InitStep::COMMAND)) {
+      (_configuring || _qualityWorking || _interruptWorking || _interfaceWorking || _initStep == InitStep::COMMAND || _initStep == InitStep::P22_INTERFACE_MODE)) {
     const auto board = _dp83822BoardStatus();
     if (!board.ok()) { return board; }
   }
@@ -1927,6 +1977,14 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
     if (_config.dp83822Led1Mode != 1U && _config.dp83822Led1Mode != 4U) {
       return Status::Error(Err::INVALID_CONFIG, "Board must attest functional LED_1 strap mode");
     }
+  }
+  if (_interface.miiPhaseAction == PhaseAction::UNCERTAIN && options.reset != ResetKind::HARD) {
+    return Status::Error(Err::BUSY, "Uncertain MII phase action requires an admitted HARD reset",
+                         static_cast<int32_t>(BusyDetail::CLEANUP_REQUIRED));
+  }
+  if (_p22RestartUncertain && options.reset != ResetKind::HARD) {
+    return Status::Error(Err::BUSY, "Uncertain interface restart requires an admitted HARD reset",
+                         static_cast<int32_t>(BusyDetail::CLEANUP_REQUIRED));
   }
   if (options.reset > ResetKind::EEE_PCS) { return paramError(ParamDetail::ENUM_VALUE); }
   if (budget.pollIntervalUs == 0U || budget.maxStalledPolls == 0U) { return paramError(ParamDetail::BUDGET_RANGE); }
@@ -2384,7 +2442,8 @@ void DP8382x::_setInitStep(InitStep step) noexcept {
   }
   if ((step == InitStep::APPLY || step == InitStep::VERIFY) &&
       _part->map != detail::RegisterMap::DP83826 && _part->map != detail::RegisterMap::DP83826A) {
-    _finishInitSettings();
+    if (_config.dp83822TransitionAdmitted) { _beginP22Mode(); }
+    else { _finishInitSettings(); }
     return;
   }
   _initStep = step;
@@ -2398,7 +2457,7 @@ void DP8382x::_setInitStep(InitStep step) noexcept {
     case InitStep::COMMAND: _operation.phase = OperationPhase::COMMAND; break;
     case InitStep::WAIT_EXISTING: case InitStep::WAIT_PHYRCR: case InitStep::WAIT_COMMAND: case InitStep::WAIT_MMD3:
       _operation.phase = OperationPhase::WAIT; break;
-    case InitStep::APPLY: _operation.phase = OperationPhase::RESTORE; break;
+    case InitStep::P22_INTERFACE_MODE: case InitStep::APPLY: _operation.phase = OperationPhase::RESTORE; break;
     case InitStep::VERIFY: _operation.phase = OperationPhase::VERIFY; break;
   }
 }
@@ -2451,6 +2510,9 @@ uint32_t DP8382x::_commandWaitUs() const noexcept {
 Status DP8382x::_admitProfilePass(const IoBudget& budget, uint64_t upper) const noexcept {
   if (!isA(_config.variant) && _config.variant != Variant::DP83825I && !isDp83822(_config.variant)) { return Status::Ok(); }
   uint32_t frames = 0, callbacks = 0;
+  if (_initStep == InitStep::P22_INTERFACE_MODE && !_configuring && !_featureProcedureActive()) {
+    return _admitP22Mode(budget, upper);
+  }
   if (_qualityWorking && _qualityStep == QualityStep::PREFLIGHT) {
     _qualityPassCost(_qualityVerifyOnly, frames, callbacks);
   } else if (_interfaceWorking && _interfaceResult.transactions == 0U) {
@@ -2694,6 +2756,7 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       batch = _result.reset == ResetKind::EEE_PCS ? _mmdBatch(0,FrameKind::WRITE,0x8000,3) :
               directBatch(_result.reset == ResetKind::PCS ? 0 : 0x1F, FrameKind::WRITE,
                           _result.reset == ResetKind::RESTART ? 0x4000 : 0x8000); break;
+    case InitStep::P22_INTERFACE_MODE: batch = _p22ModeBatch(); break;
     case InitStep::APPLY: batch = _mmdBatch(0x030E, FrameKind::WRITE, 0x4A40); break;
     case InitStep::VERIFY: batch = _mmdBatch(0x030E, FrameKind::READ, 0); break;
   }
@@ -2887,7 +2950,7 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       _initialized = false;
     }
   }
-  if (!status.ok()) { return _finishOperation(status); }
+  if (!status.ok() && _initStep != InitStep::P22_INTERFACE_MODE) { return _finishOperation(status); }
   const uint16_t value = _transport.lastBatch.frames[batch.frameCount - 1U].value;
   switch (_initStep) {
     case InitStep::IDENTIFY:
@@ -2974,13 +3037,21 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       _result.protocolComplete = true;
       if (_result.reset == ResetKind::HARD && _result.commandAccepted) {
         _electrical.hardResetOwed = false; _cableCalibration = false;
-        if (isDp83822(_config.variant)) { _interrupts.selector = InterruptSharedSource::POLARITY; }
+        _interface.miiPhaseAction = PhaseAction::NONE;
+        if (isDp83822(_config.variant)) {
+          _interrupts.selector = InterruptSharedSource::POLARITY;
+          _p22RestartUncertain = _p22RestartAccepted = false;
+          if (!_p22RecipePending) { _p22MuxValid = false; }
+          _p22RecipePending = _p22ModeVerified = false;
+          _interface.modeRecipePending = _interface.modeRestartAccepted = _interface.modeRestartUncertain = false;
+        }
       }
       if (_electricalRestart) {
         _electricalRestart = false;
         _setElectricalStep(ElectricalStep::STIMULUS_VERIFY);
       } else { _setInitStep(InitStep::REIDENTIFY); }
       break;
+    case InitStep::P22_INTERFACE_MODE: return _advanceP22Mode(status, called, batch);
     case InitStep::APPLY: _setInitStep(InitStep::VERIFY); break;
     case InitStep::VERIFY:
       return _finishInitSettings();

@@ -95,25 +95,75 @@ inline bool decodePins(const FeatureArgs& args, PinSettings& settings) {
   return true;
 }
 
+/// @brief Decode GPIO1/2/3 source selectors in board pin order.
+/// @param[in] token Three comma-separated selectors or keep for an unowned pin.
+/// @param[out] settings Parsed source requests; the caller must obtain matching board grants.
+/// @return True for documented source encodings.
+inline bool decodeClockPins(std::string_view token, InterfaceSettings& settings) {
+  std::array<std::string_view,3> pins{};
+  if (!split(token,pins)) return false;
+  for (unsigned i=0;i<3;++i) {
+    if (pins[i]=="keep") continue;
+    uint32_t source=0;
+    if (!featureNumber(pins[i],7,source) || source==3 || source==5) return false;
+    settings.gpioClock[i]=static_cast<Dp83822ClockSource>(source);
+    settings.clockPinGrants |= static_cast<uint8_t>(1U << i);
+  }
+  return true;
+}
+
 /// @brief Decode a complete interface profile, including an optional repeater side.
 /// @param[in] args Eight command arguments. Packet length is bytes and tolerance is ppm.
+/// @param[in] p22 Select the exact-part interface grammar.
 /// @param[out] settings Typed intent. The owner separately attests wiring and clock availability.
 /// @return True for valid field syntax. The core checks cross-field and current-owner constraints.
-inline bool decodeInterface(const FeatureArgs& args, InterfaceSettings& settings) {
-  const int wiring = featureChoice(args[0], "mii|rmii25|rmii50");
+inline bool decodeInterface(const FeatureArgs& args, bool p22, InterfaceSettings& settings) {
+  const int wiring = featureChoice(args[0], p22 ? "mii|rmii25|rmii50|rgmii" : "mii|rmii25|rmii50");
   uint32_t modeFlags = 0, elasticity = 0, bytes = 0, ppm = 0, controls = 0;
-  const int clock = featureChoice(args[6], "keep|clkout25|led1|pll|recovered");
+  auto clockToken=args[6];
+  if (p22 && clockToken.substr(0,6)=="phase,") {
+    if (wiring!=0) return false;
+    clockToken.remove_prefix(6);
+    const auto comma=clockToken.find(',');
+    uint32_t code=0;
+    if (!featureNumber(clockToken.substr(0,comma),15,code)) return false;
+    settings.miiPhaseOwned=true;
+    settings.miiPhaseCode=static_cast<uint8_t>(code);
+    if (comma!=std::string_view::npos && !decodeClockPins(clockToken.substr(comma+1),settings)) return false;
+    clockToken="keep";
+  } else if (p22 && clockToken.substr(0,5)=="gpio,") {
+    if (!decodeClockPins(clockToken.substr(5),settings)) return false;
+    clockToken="keep";
+  }
+  const int clock = featureChoice(clockToken, "keep|clkout25|led1|pll|recovered");
   const int isolate = featureChoice(args[7], "keep|off|on");
   if (wiring < 0 || clock < 0 || isolate < 0 || !featureNumber(args[1], 15, modeFlags) ||
       !featureNumber(args[2], 3, elasticity) || !featureNumber(args[3], UINT32_MAX, bytes) ||
-      !featureNumber(args[4], UINT16_MAX, ppm) || !featureNumber(args[5], 31, controls)) return false;
-  settings.interface = wiring == 0 ? MacInterface::MII : MacInterface::RMII;
+      !featureNumber(args[4], UINT16_MAX, ppm) || !featureNumber(args[5], p22 ? 255U : 31U, controls)) return false;
+  settings.interface = wiring == 0 ? MacInterface::MII : wiring == 3 ? MacInterface::RGMII : MacInterface::RMII;
   settings.rmiiClock = wiring == 2 ? RmiiClock::FOLLOWER_50MHZ : RmiiClock::LEADER_25MHZ;
   settings.referenceClockMHz = wiring == 2 ? 50 : 25;
   settings.txClockShift = (modeFlags & 1U) != 0;
   settings.revision10 = (modeFlags & 2U) != 0;
   settings.rxDv = (modeFlags & 4U) != 0;
   settings.repeater = (modeFlags & 8U) != 0;
+  if (p22) {
+    if (wiring==3) {
+      settings.rgmiiRxShift=settings.txClockShift;
+      settings.rgmiiTxShift=settings.revision10;
+      settings.rgmiiTxSynced=(modeFlags & 4U)!=0;
+      settings.rgmiiSyncOwned=(modeFlags & 12U)!=0;
+      settings.txClockShift=settings.revision10=false;
+    } else if (wiring!=0) {
+      settings.bypassRecoveredFifo=(modeFlags & 4U)!=0;
+      settings.rmiiRxClk=(modeFlags & 8U)!=0;
+    } else if (modeFlags) { return false; }
+    settings.repeater=settings.rxDv=false;
+    settings.enhancedRmii=(controls & 16U)!=0;
+    settings.isolateMiiWhenLinked=(controls & 32U)!=0;
+    settings.idleRxError=(controls & 64U)!=0;
+    settings.dp83822CompatibilityOwned=controls!=0 || settings.rmiiRxClk;
+  }
   settings.elasticityCode = static_cast<uint8_t>(elasticity);
   settings.maxFrameBytes = bytes;
   settings.clockTolerancePpm = static_cast<uint16_t>(ppm);
@@ -122,7 +172,7 @@ inline bool decodeInterface(const FeatureArgs& args, InterfaceSettings& settings
   settings.oddNibbleDisable = (controls & 2U) != 0;
   settings.collisionFullDuplex = (controls & 4U) != 0;
   settings.shortIpg = (controls & 8U) != 0;
-  settings.observePin31 = (controls & 16U) != 0;
+  settings.observePin31 = !p22 && (controls & 16U) != 0;
   settings.clockOutput = static_cast<ClockOutput>(clock);
   settings.isolationOwned = isolate != 0;
   settings.isolate = isolate == 2;
@@ -264,6 +314,22 @@ inline void fields(const PinSnapshot& s, FeatureFields& out) {
 /// @param[in] s Cached or direct-operation proof.
 /// @param[out] out Machine fields with validity independent of mode and clock evidence.
 inline void fields(const InterfaceSnapshot& s, FeatureFields& out) {
+  if (isDp83822(s.variant) && s.desiredValid) {
+    out.set(" desired=1 trust=%u stale=%u valid_mask=%u mode_valid=%u observed_mode=%u cr1=%u cr2=%u physcr=%u gencfg=%u rcsr=%u bmcr=%u",
+            unsigned(s.trust), unsigned(s.observedStale), unsigned(s.validMask), unsigned(s.modeValid),
+            unsigned(s.observedInterface), unsigned(s.raw[0]), unsigned(s.raw[1]), unsigned(s.raw[2]),
+            unsigned(s.raw[3]), unsigned(s.raw[5]), unsigned(s.raw[6]));
+    const auto append=[&out](const char* name,unsigned value) {
+      const auto previous=out;
+      out.set("%s %s=%u",previous.text.data(),name,value);
+      out.valid=out.valid && previous.valid;
+    };
+    if (s.desired.miiPhaseOwned) { append("phase_action",unsigned(s.miiPhaseAction)); }
+    if (s.validMask & 0x200U) { append("txcpsr",s.raw[9]); }
+    if (s.validMask & 0x400U) { append("ioctrl1",s.raw[10]); }
+    if (s.validMask & 0x800U) { append("ioctrl2",s.raw[11]); }
+    return;
+  }
   char clockWord[24]{};
   if ((s.validMask & 0x100U) != 0U) {
     std::snprintf(clockWord, sizeof(clockWord), " pin30_mux=%u", unsigned(s.raw[8]));
@@ -375,14 +441,17 @@ Status pinFeature(Access& io, Feature feature, const FeatureArgs& args, FeatureF
     }
     case Feature::INTERFACE: {
       InterfaceSettings settings{};
-      if (!decodeInterface(args, settings)) return featureInvalid();
+      if (!decodeInterface(args, isDp83822(io.variant()), settings)) return featureInvalid();
       // Bits 0..3 attest pins, reference, SMI and clock changes. Bit 4 adds repeater wiring.
       const uint32_t admission = 0x0FU | (settings.repeater ? 0x10U : 0U) |
-          (static_cast<uint32_t>(settings.referenceClockMHz) << 8U);
+          (static_cast<uint32_t>(settings.referenceClockMHz) << 8U) |
+          (static_cast<uint32_t>(settings.clockPinGrants) << 16U) |
+          (settings.rgmiiTxSynced ? 1U << 19U : 0U);
       if (!io.attest(admission)) return boardDenied(out);
       settings.maintenanceAdmitted = settings.macStopped = settings.pinsAvailable = true;
       settings.referenceClockStable = settings.managementClockAvailable = settings.clockChangeApproved = true;
       settings.repeaterWiringAdmitted = settings.repeater;
+      settings.sharedClockReference = settings.rgmiiTxSynced;
       InterfaceResult result{};
       const auto status = io.template direct<&Core::configureInterface>(settings, result);
       if (result.status.code != Err::RESULT_NOT_AVAILABLE) directFields(result.interfaceState, result, out);

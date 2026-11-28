@@ -804,3 +804,20 @@ fast parallel detection. Observed flags report the effective CR2[6] bit,
 which robust or fast MDIX also sets. The peer declaration remains in desired
 settings. For forced 100 Mbit/s the TX100 token in `controls quality` accepts
 `far-drop` or `far-keep-link`. See the [copper matrix](feature-coverage.md).
+
+### DP83822 interface profiles
+
+Use `controls interface MODE FLAGS ELASTICITY BYTES PPM COMPAT CLOCK ISOLATE`
+under the stopped owner. For MII, `mii 0 0 1518 50 0 phase,9 keep` programs
+phase code 9. For RGMII select `rgmii` and use flag 1 for RX delay, 2 for TX
+delay, 4 for synchronized TX on a shared reference, or 8 to own sync and leave
+it off. For RMII use `rmii25` or `rmii50` and flags 1 for TX shift, 2 for
+revision 1.0, 4 for recovered FIFO bypass and 8 for RX_CLK wiring.
+Compatibility bits 1/2/4/8 select fast RX_DV, odd-nibble disable, full-duplex
+COL and short IPG. Bits 16/32/64 select enhanced RMII, conditional MII isolation
+and idle RX_ER. Bit 128 explicitly owns a zero compatibility selection.
+For GPIO clocks give `gpio,GPIO1,GPIO2,GPIO3`, or append those three selectors
+to `phase,N` for MII. Supply a documented source code or `keep` per pin.
+Pin grant bits 16..18 and common-reference bit 19 in the application attestation
+are separate from the request. Cached evidence includes observed mode, valid
+registers and the phase action receipt. [Interface guide](interface-clock.md)

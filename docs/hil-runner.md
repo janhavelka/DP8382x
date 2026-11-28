@@ -443,8 +443,10 @@ specify `--medium copper`, and select MII, RMII or RGMII. For campaigns use
 `--operating-mode none`. The fixture sets LED_1 mode 1 and uses the matching
 strap literals at address 1. The runner can replay the correlated session
 and grade-specific PHYIDR2, initialization and link evidence with
-`verify-artifacts`. Optional feature campaigns require their own DP83822
-baseline and verifier.
+`verify-artifacts`. The simulated interface campaigns are `interface-mii`,
+`interface-rgmii`, `interface-rmii25` and `interface-rmii50`. RMII campaigns
+also require the matching leader or follower role. The cases restore their
+baseline and check the saved field and frame receipts during offline replay.
 
 DP83822 reset replay checks the returned strap words for functional LED_0,
 copper mode, PHY address and MAC interface. A campaign that may change

@@ -13,7 +13,10 @@
   needs interface programming. Add a one-frame live interface read and decode
   RGMII precedence for both direct and vendor-31 RCSR observations.
   Add fixed RX and TX shift programming, readback and reset replay on
-  strapped copper RGMII boards.
+  copper RGMII boards. Add opt-in boot-to-runtime interface transitions, MII
+  phase commands, RMII elasticity, GPIO clock routing and compatibility controls.
+  The shared CLI and simulated interface campaigns check stable readback.
+  A possible unconfirmed phase or restart action requires HARD recovery.
   The shared CLI and offline runner distinguish each declared grade. Copper
   operations withdraw readiness on contradictory board observations and
   reinstall owned interrupt enables after a link-profile change.

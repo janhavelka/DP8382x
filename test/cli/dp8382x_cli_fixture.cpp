@@ -121,7 +121,7 @@ bool parseOptions(int argc, char** argv, Options& options) {
     return options.interface == MacInterface::RMII && options.rmiiClock != RmiiClock::UNSPECIFIED &&
            (options.campaignMode.empty() || options.campaignMode == "none");
   if (isDp83822(options.variant))
-    return options.medium == Medium::COPPER && options.rmiiClock == RmiiClock::UNSPECIFIED &&
+    return options.medium == Medium::COPPER && (options.interface == MacInterface::RMII || options.rmiiClock == RmiiClock::UNSPECIFIED) &&
            !options.sorFollower && !options.rcsrFollower && (options.campaignMode.empty() || options.campaignMode == "none");
   return options.interface != MacInterface::RGMII && options.rmiiClock == RmiiClock::UNSPECIFIED && !options.sorFollower && !options.rcsrFollower &&
          options.campaignMode != "none";
@@ -229,7 +229,11 @@ struct Bus {
     }
     if (p22) {
       vendor[0x0467] = options.interface == MacInterface::MII ? 0x0FC3 :
-                       options.interface == MacInterface::RMII ? 0x0FE3 : 0x0DC3;
+                       options.interface == MacInterface::RMII ? (options.rmiiClock==RmiiClock::FOLLOWER_50MHZ ? 0x0FF3 : 0x0FE3) : 0x0DC3;
+      rcsrReset=options.interface==MacInterface::MII ? 0x0041 : options.interface==MacInterface::RGMII ? 0x0241 :
+                options.rmiiClock==RmiiClock::FOLLOWER_50MHZ ? 0x00E1 : 0x0061;
+      words[23]=rcsrReset;
+      vendor[0x0462]=rcsrReset==0x0061 ? 0x4300 : 0; // Strapped RMII leader routes its reference on GPIO3.
       vendor[0x0468] = 0;
     }
     if (aGrade) {
@@ -358,6 +362,10 @@ struct Bus {
           words[0] = 0x3100;
           words[17] = 0;
           if (p22) {
+            words[23]=rcsrReset;
+            vendor[0x42]=vendor[0x463]=0;
+            vendor[0x462]=rcsrReset==0x0061 ? 0x4300 : 0;
+            vendor[0x456]=8;
             words[9] = words[10] = words[11] = words[18] = words[19] = 0;
             words[25] = 0x8001;
             vendor[0x04A1] = 0;
@@ -398,6 +406,7 @@ struct Bus {
         value = static_cast<uint16_t>((value & 0xF7FFU) | (value & vendor[target] & 0x0800U));
         if ((value & 0x0080U) != 0U) vendor[0x04A1] |= 0x1000U;
       }
+      if (p22 && target == 0x0042U) value &= 0x000FU; // Model W1S acceptance separately from stable operand readback.
       if (p22 && target == 0x04A1U) value = (value & 0x1000U) | ((value | vendor[target]) & 0x00E3U);
       vendor[target] = value;
       return;

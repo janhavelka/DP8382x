@@ -351,3 +351,102 @@ Continue phase (b) with the independent MII TXCPSR phase control in table
 8-36, including the distinct apply action, all 16 codes and interrupted
 write handling. RMII mode transitions and companion controls, GPIO clock
 routing, CLI/runner coverage and SDK linking remain open.
+
+## Phase (b) interface and clock implementation
+
+On 2026-11-29 the wrapper admitted prompt 64 on clean `main` at
+`ad30b986ca424ace5fcc093a039bf2b8f0dc5e5c`. Its log confirms the prior
+fixed-shift checkpoint equals `origin/main`. Prompt 62 supplies the field
+tables and prompt 63 the copper/reset owner. This implementation completes
+the software work for `mac-interface` and `clock-phase` on revision-0 I, H,
+IF and HF copper. Prompt 64 remains in progress for independent review and
+final verification.
+
+The lead integrated the public declarations, shared interface state machine,
+CLI, test registration, SDK fixture and guides. Two parallel implementers
+used the session model for silicon sequences and interrupted operations.
+One implemented the cooperative mode transition in `src/DP83822InterfaceMode.cpp`
+and its initialization dispatch. One implemented the GPIO source and owner
+checks in `src/DP83822ClockOutput.cpp` and the Python campaign/replay changes.
+Both supplied separate literal test matrices and finished before handoff.
+The header, implementation, tests, CLI, runner and AGENTS paths in the
+[phase (a) sibling audit](#read-only-sibling-audit) were reopened at the same
+three clean commits. The implementation uses the peers' explicit declarations,
+pre-I/O validation and adverse tests with complete MDIO ownership here.
+
+### Wire behavior and independent evidence
+
+| Procedure | Implementation and tested boundary |
+| --- | --- |
+| Software mode | An explicit boot row, compatible fixed XI and board grant admit the cooperative transition. A guarded vendor-31 RCSR RMW precedes the full 0462=4300 literal and C22 001F=4000 on a bit-5 rising edge. The poll releases the bus during restart. Lower GPIO1 fields, including a zero strap-loaded LED_1 selection, are restored and read back. Both RMII exits restore the RX_D3 data mux under a mask. A board already strapped for RMII skips the recipe. The FIFO collector retains both RCSR samples. |
+| Interruption and recovery | `test/p22_interface_mode.inc` covers all 26 frames of entry, target errors with and without effect, retained 0063 across the literal, cancellation, frozen wait, release failure, mode drift and corrupt verification. Accepted restart and uncertain restart have different recovery paths. The latter requires HARD. Read-only verification cannot discharge incomplete recipe debt. HARD relatches straps and replays persistent owners. |
+| MII, RMII and RGMII | `src/DP8382xInterface.cpp` verifies the active mode and role. TXCPSR has a four-bit operand and independent W1S action, issued together in one target write. Stable readback compares only the operand. An uncertain action survives ordinary reinitialization admission and requires a confirmed HARD reset. The shared pass handles both RGMII polarities, optional common-reference TX synchronization, RMII shift/revision/FIFO/elasticity and separately owned compatibility and isolation fields. `test/p22_phase.inc` covers all 16 commands, applied and declined frame failures, failed release, silent caches, verify/HARD replay, all four elasticity codes at both packet limits and one byte over, mixed-word preservation and the application-side pin decoder. |
+| GPIO clocks | A grant for GPIO1/2/3 names the affected pin. The six documented source codes pair with function 3 in 0462 or 0463. A recovered source requires PHYSTS link, the 50 MHz leader output requires the corresponding mode, and both four-bit interfaces reserve RX_D3. `test/p22_clock_output.inc` exercises every code and each physical pin, reserved codes, owner conflicts, complete indirect RMWs, cut prefixes and restore. |
+| CLI and runner | The same stopped owner serves the shared CLI. The four exact-part simulated MII/RGMII/RMII-leader/RMII-follower campaigns exercise 16 grade/interface profiles and restore the baseline. The runner checks observed mode, applicable fields, frame counts, release and action receipts. Tests mutate saved evidence and reject wrong wiring before setup. Prior-checkpoint artifacts in `build/p64-gpio-check/legacy/receipts` retain their original HARD PASS and feature-gate BLOCKED verdicts on replay. |
+
+The source decisions follow SNLS505H tables 5-1, 7-3/5/10/13 and
+8-10/11/17/23/36/78/81/82. The TI RTOS and Linux comparisons and archive
+hash at phase (a) apply. Lower-field restoration, the reverse mux sequence,
+the pin-24 FX conflict and the combined phase operand/action are identified
+inferences. Unowned GENCFG is preserved across a mode edge. The stopped owner
+can apply the 200 ns profile before resuming non-MII traffic. The timing
+footnotes' opaque 0457=0410 has no documented inverse. Physical trigger order,
+waveforms, actual short-gap traffic and the software follower transient remain
+unmeasured. IF/HF optical operation belongs to prompt 65. [Application contracts](../../interface-clock.md)
+
+### Reproduction
+
+Run these commands on the Windows x86-64 host with GCC 15.1.0, Ninja,
+CMake 4.0.1 and Python 3.12.10. `build/p63-baseline` is configured for
+Release with portable tests ON. The tests-OFF consumer and the independent
+source-package consumer use their own build directories.
+
+```powershell
+cmake --build build/p63-baseline --parallel 6
+ctest --test-dir build/p63-baseline -R '^(p22_|p25_core|interface_|interrupt_|reset_|cli_(pin_transcript|control_transcript|hil_campaign|hil_features|hil_runner))' -j 4 --output-on-failure --no-tests=error
+cmake --build build/p63-consumer --parallel 3
+ctest --test-dir build/p63-consumer --output-on-failure --no-tests=error
+ctest --test-dir build/p64-clock-export/out --output-on-failure --no-tests=error
+cmake --build build/p60-tests --parallel 4 --target dp8382x_native_host_tests dp8382x_native_cli_tests
+ctest --test-dir build/p60-tests -R '^(native_factory|e_native_factory|native_cli_.*)$' -j 3 --output-on-failure --no-tests=error
+ctest --test-dir build/p64-ubsan -R '^p22_(collector|clock)$' --output-on-failure --no-tests=error
+python -m unittest discover -s test -p "test_*.py" -v
+python tools/check_doxygen.py
+python tools/verify_ledger.py
+python tools/verify_references.py
+python scripts/generate_version.py check
+git diff --check
+```
+
+For the real SDK link, use the repository IDF wrapper, the process-local
+SDK and project safe directories, `build/p53-baseline/sdk-tools/esp-clangd/bin`
+on the process PATH and `C:/esp/build/dp8382x-loop/53cache` as CCACHE_DIR.
+The stock activation probe could not find the installed clangd executable.
+Using the previously verified local copy from the pinned SDK archive fixed
+activation. Build output stays under the assigned short path.
+
+```powershell
+scripts/idf.cmd -C test/esp_idf/adapter_link -B C:/esp/build/dp8382x-loop/64l -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-loop/64l/sdkconfig -D DP8382X_FIXTURE_VARIANT=DP83822IF build
+```
+
+| Layer | Phase (b) local receipt |
+| --- | --- |
+| Host | PASS. Full Release build and 58/58 focused CTests in 71.21 s, including the actual CLI, campaign and artifact checks. See `build/p64-final-host.log`. The separate GCC UBSan trap build passed `p22_clock` and `p22_collector` (2/2). |
+| Native host | PASS. Both native targets verified 45 pinned SDK sources and headers at `fff9895c82d744c7237be8847347bdd1b07c6643`. Native factory and CLI passed 15/15. The factory exercises P4 RGMII rejection independently from portable capabilities. |
+| Portable / package consumers | PASS. Tests-OFF consumer passed 2/2. A separate tests-OFF application compiled and linked against 31 byte-checked files in `build/p64-clock-export/package` and passed 1/1. It uses the public transition grant, MII phase and GPIO fields. |
+| ESP-IDF firmware | PASS. Final ESP32-P4 DP83822IF RMII leader adapter image is 432272 bytes, SHA-256 `1ab4a3d8725ebbd42b777d6da9e7e3e92e45c64b932d1e1bc28ad30d33e1d268`. The embedded application identity records `ad30b986ca424ace5fcc093a039bf2b8f0dc5e5c`, dirty. This was a link-only build. |
+| Python / documentation | PASS. Standalone discovery ran 302 tests, 239 passed and 63 skipped. Compiled-only interface cases ran through CTest. Doxygen passed 300 pages and both negative fixtures. Reference integrity passed for 29 payloads, 27 extracts and 2557 local links. Ledger, generated version, and whitespace checks passed. |
+| Remote CI / physical | NOT RUN. Prompt 71 owns remote CI. The owner has not authorized an identified electrical fixture for these measurements. No flash, serial or bench traffic occurred. |
+
+Integration caught and corrected missing enum documentation, a clipped CLI
+help signature, the modeled MII reset RCSR and the receipt dispatch for a
+managed mode RMW. The reference scan initially included the partial historical
+checkout used for replay. Its source was retained under the external run log
+as `p64-legacy-source-ad30b98`. Historical receipts and both firmware and
+host build artifacts remain in their respective build directories.
+
+Phase (c) starts from the wrapper's verified checkpoint for this change.
+Review the live driver and wire traces against the original tables, with
+particular attention to independent GPIO ownership across the restart
+literal, possible W1S effects, HARD restoration and the fixed-XI boundary.
+No repository or hardware blocker prevents that review.

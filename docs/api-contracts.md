@@ -972,3 +972,9 @@ owned fields. Masked writes preserve adjacent settings under the same
 controller lock. In `AnalogSnapshot::validMask` bits 5 through 11 qualify
 `raw[5..11]` in group order. The VOD fine word at 030E has a write
 receipt only. No readback bit certifies it.
+
+On DP83822 copper, the interface owner retains mode-transition debt, MII
+phase-action acceptance and stable register readback independently. The
+board grants clock and pin ownership before the first transfer. Transition
+startup yields between restart polls. The direct profile reserves its full
+frame and time allowance. [Field masks, replay and API examples](interface-clock.md)

@@ -1171,11 +1171,27 @@ struct SignalQualitySnapshot {
   Status lastStatus{Err::RESULT_NOT_AVAILABLE,0,"No MSE acquisition"}; ///< Last read/invalidation status.
   MseQuality quality{MseQuality::UNCLASSIFIED}; ///< DP83825I thresholds, meaningful only for a valid sample.
 };
+/// @brief SNLS505H tables 8-81/82 clock-output selectors on GPIO1..3.
+enum class Dp83822ClockSource : uint8_t {
+  MAC_IF=0, ///< MAC interface clock, nominally 25 MHz in MII/RGMII or 50 MHz in RMII.
+  XI=1, ///< Buffered XI reference.
+  INTERNAL_25MHZ=2, ///< Internal 25 MHz clock.
+  RMII_LEADER_50MHZ=4, ///< RMII leader 50 MHz reference output.
+  FREE_RUNNING_125MHZ=6, ///< Free-running 125 MHz clock.
+  RECOVERED_125MHZ=7, ///< Recovered 125 MHz clock. Requires an active partner.
+  UNOWNED=255 ///< Leave the pin outside this profile; no change to its current hardware mux.
+};
+/// @brief Transport evidence for the latest MII TXCPSR W1S action.
+enum class PhaseAction : uint8_t {
+  NONE, ///< No retained acceptance in this hardware epoch.
+  ACCEPTED, ///< Target write completed with an attributable operand.
+  UNCERTAIN ///< The target may have executed. A confirmed HARD reset resolves the ambiguity.
+};
 /// @brief Complete interface/compatibility intent; board declarations are not measurements.
 struct InterfaceSettings {
   MacInterface interface{MacInterface::UNKNOWN}; ///< Must equal the binding's declared MAC wiring.
   RmiiClock rmiiClock{RmiiClock::LEADER_25MHZ}; ///< RMII reference direction; dormant default in MII.
-  bool txClockShift{false}; ///< RCSR[8], admitted only in RMII follower mode.
+  bool txClockShift{false}; ///< RCSR[8]. DP83822 supports RMII TX shift; earlier parts admit follower mode only.
   bool revision10{false}; ///< True selects RMII 1.0; false selects RMII 1.2.
   uint8_t elasticityCode{0}; ///< Codes 0/1/2/3 mean 14/2/6/10 bits, not increasing depth.
   uint32_t maxFrameBytes{1518}; ///< Declared maximum packet bytes for the elasticity bound.
@@ -1202,6 +1218,20 @@ struct InterfaceSettings {
   bool observePin31{false}; ///< Request ENHANCED A pin 31 status (0308 bit 0) during interface verification.
   bool rgmiiRxShift{false}; ///< DP83822 RGMII only. Delay RX clock by 3.5 ns when true, align when false.
   bool rgmiiTxShift{false}; ///< DP83822 RGMII only. Delay TX clock by 3.5 ns when true, align when false.
+  bool miiPhaseOwned{false}; ///< Own the DP83822 MII TX_CLK phase operand and apply action.
+  uint8_t miiPhaseCode{0}; ///< TXCPSR[3:0], 0..15. A count changes TX_CLK relative to XI by 4 ns.
+  bool dp83822CompatibilityOwned{false}; ///< Own applicable CR1, CR2, PHYSCR and GENCFG compatibility fields.
+  bool enhancedRmii{false}; ///< CR1[9] disqualifies false carrier in RMII.
+  bool isolateMiiWhenLinked{false}; ///< CR2[3] enables the conditional MII isolation function.
+  bool idleRxError{false}; ///< CR2[2] detects receive symbol error during idle.
+  bool rmiiRxClk{false}; ///< CR2[0] references RMII RX data to RX_CLK instead of XI.
+  bool bypassRecoveredFifo{false}; ///< RCSR[6]=0. RMII recovered-clock mode requires RX_CLK wiring.
+  bool rgmiiSyncOwned{false}; ///< Own RCSR[10] independently of the two fixed shifts.
+  bool rgmiiTxSynced{false}; ///< Enable only when the board supplies a common MAC/PHY reference.
+  bool sharedClockReference{false}; ///< Application attests the common clock for RGMII TX synchronization.
+  Dp83822ClockSource gpioClock[3]{Dp83822ClockSource::UNOWNED, Dp83822ClockSource::UNOWNED,
+                                  Dp83822ClockSource::UNOWNED}; ///< GPIO1, GPIO2, GPIO3 source ownership.
+  uint8_t clockPinGrants{0}; ///< Bits 0..2 release each selected mux, including its LED/data/SD roles and clock consumers.
 };
 /// @brief Retained interface words and intent, distinct from observed working traffic.
 struct InterfaceSnapshot {
@@ -1210,12 +1240,19 @@ struct InterfaceSnapshot {
   MacInterface observedInterface{MacInterface::UNKNOWN}; ///< Decoded RCSR mode, independent of desired wiring.
   bool modeValid{false}; ///< RCSR mode word was successfully observed; stale still marks old context.
   ConfigurationTrust trust{ConfigurationTrust::UNKNOWN}; ///< Stable-owned-field verification only.
-  uint16_t raw[9]{}; ///< CR1,CR2,PHYSCR,GENCFG,IO_CFG1,RCSR,BMCR,pin 31 status,A pin 30 control.
+  uint16_t raw[12]{}; ///< CR1, CR2, PHYSCR, GENCFG, IO_CFG1, RCSR, BMCR, pin 31 status, A pin 30, TXCPSR, IOCTRL1, IOCTRL2.
   uint16_t validMask{0}; ///< Current-epoch words. Reset/invalidation clears the mask while retaining historical raw data.
   bool observedStale{true}; ///< Partial, failed or invalidated proof; old words remain historical.
   bool timeValid{false}; ///< Completion timestamp validity; zero can be valid.
   uint64_t observedAtUs{0}; ///< Conservative completion upper bound in microseconds.
   Status lastStatus{Err::RESULT_NOT_AVAILABLE,0,"No interface observation"}; ///< Last apply/replay status.
+  Variant variant{Variant::UNKNOWN}; ///< Part declaration associated with these register words.
+  uint16_t savedIoctrl1{0}; ///< Historical pre-transition IOCTRL1 used for lower mux restoration.
+  bool modeRecipePending{false}; ///< Preflight or a partial effect requires completing the retained transition.
+  bool modeRestartAccepted{false}; ///< The transition restart received a completed write receipt.
+  bool modeRestartUncertain{false}; ///< The restart may have executed. A confirmed HARD reset resolves it.
+  PhaseAction miiPhaseAction{PhaseAction::NONE}; ///< W1S target receipt. UNCERTAIN requires a confirmed HARD reset.
+  uint8_t acceptedPhaseCode{0}; ///< Last accepted operand, meaningful with ACCEPTED. Physical phase needs measurement.
 };
 /// @brief One finite interface application with partial evidence and no guessed rollback.
 struct InterfaceResult {
@@ -1767,8 +1804,10 @@ public:
   /// @note SNLS647I 8-19/28/29/35/41/73/84. RCSR reads consume RC through the
   /// single collector. Failed accepted writes leave OP-9 debt; restoration uses
   /// a separately admitted startInitialize. No clock-source switch or retry is automatic.
-  /// On DP83822, only a strapped copper RGMII board with a 25 MHz reference is
-  /// admitted. Own both fixed shifts. Allow six frames across two controller holds.
+  /// On initialized DP83822 copper, settings must match the board and its live RCSR mode.
+  /// Fixed RGMII shifts alone use six frames. An MII phase-only request reserves 14.
+  /// GPIO routing and compatibility fields add an atomic RMW and verification per owned word.
+  /// A possible unconfirmed W1S phase action requires a confirmed HARD reset before replay.
   Status configureInterface(const InterfaceSettings& settings, InterfaceResult& result, const IoBudget& budget) noexcept;
   /// @brief Copy retained interface intent/evidence without bus or clock callbacks.
   /// @return Stable-field trust, never proof of working clock, MAC or repeater traffic.
@@ -2243,7 +2282,7 @@ private:
                         bool readback = false) const noexcept;
   void _nextQualityRow() noexcept;
   Status _finishQuality(Status status) noexcept;
-  enum class InterfaceStep : uint8_t { PREFLIGHT, APPLY, VERIFY, FOLLOWER_TIMING, CLOCK_STATUS, COMPLETE };
+  enum class InterfaceStep : uint8_t { PREFLIGHT, APPLY, VERIFY, FOLLOWER_TIMING, CLOCK_STATUS, PHASE_READ, PHASE_COMMAND, COMPLETE };
   InterfaceSnapshot _interface{};
   InterfaceResult _interfaceResult{};
   InterfaceStep _interfaceStep{InterfaceStep::COMPLETE};
@@ -2254,6 +2293,8 @@ private:
   void _beginInterface(bool verifyOnly) noexcept;
   MdioBatch _interfaceBatch() const noexcept;
   Status _advanceInterface(Status status, bool called, const MdioBatch& batch) noexcept;
+  Status _validateDp83822Clocks(const InterfaceSettings& settings) const noexcept;
+  bool _dp83822ClockRow(uint16_t address, uint16_t& mask, uint16_t& value) const noexcept;
   void _retainInterfaceWord(uint16_t address, uint16_t value) noexcept;
   void _interfacePassCost(bool verifyOnly, uint32_t& frames, uint32_t& callbacks) const noexcept;
   bool _interfaceRowValue(uint8_t row, uint16_t& address, uint16_t& mask, uint16_t& value) const noexcept;
@@ -2439,11 +2480,20 @@ private:
   uint16_t _pageEventRaw{0};
   enum class InitStep : uint8_t {
     IDENTIFY, SOR1, SOR2, CHECK_RESET, CHECK_PHYRCR, COMMAND, WAIT_EXISTING, WAIT_PHYRCR, WAIT_COMMAND,
-    REIDENTIFY, RESOR1, RESOR2, APPLY, VERIFY, COPPER_MEDIUM, RECHECK_MEDIUM, CHECK_MMD3, WAIT_MMD3
+    REIDENTIFY, RESOR1, RESOR2, APPLY, VERIFY, COPPER_MEDIUM, RECHECK_MEDIUM, CHECK_MMD3, WAIT_MMD3, P22_INTERFACE_MODE
   };
   OperationSnapshot _operation{};
   OperationResult _result{};
   OperationBudget _operationBudget{};
+  enum class P22ModeStep : uint8_t { READ_MODE, READ_MUX, WRITE_MODE, WRITE_MUX, RESTART, WAIT_RESTART, RESTORE_MUX, VERIFY_MUX, VERIFY_MODE };
+  P22ModeStep _p22ModeStep{P22ModeStep::READ_MODE};
+  uint16_t _p22PriorMode{}, _p22SavedMux{};
+  bool _p22RecipePending{}, _p22Entering{}, _p22MuxValid{};
+  bool _p22RestartUncertain{}, _p22RestartAccepted{}, _p22ModeVerified{};
+  void _beginP22Mode() noexcept;
+  MdioBatch _p22ModeBatch() const noexcept;
+  Status _advanceP22Mode(Status status, bool called, const MdioBatch& batch) noexcept;
+  Status _admitP22Mode(const IoBudget& budget, uint64_t upper) const noexcept;
   InitStep _initStep{InitStep::IDENTIFY};
   uint64_t _tokenCounter{0};
   uint64_t _pollTimeUs{0};
