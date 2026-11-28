@@ -177,8 +177,9 @@ and stops watch/stress with the actual partial count.
 
 Select a single diagnostic or control case using `--suite campaign --case ID`.
 The executable cases below currently use the compiled `sim-mdio` fixture. The
-runner requires documented rev 1, the selected BASIC/ENHANCED ID and MII/RMII
-binding, an initialized owner and exclusive polling. It checks a clean slot
+runner checks the declared part, supported revision, interface, initialized
+owner and exclusive polling. DP83822 uses revision 0 with the declared copper
+interface and RMII role where applicable. It checks a clean slot
 and matches independently observed link settings to the owned entry profile
 before stimulus. The compiled fixture supplies explicit maintenance and
 feature grants. A stock P4 image has no such grants for these cases, and the
@@ -192,7 +193,11 @@ operator actions. Synchronize each relevant capture with the operation token
 or observed edge. Compare actual samples against the selected source/fixture
 limits. Missing wiring or a compatible peer leaves a measurement NOT RUN.
 Unavailable owner admission or unresolved source behavior leaves it BLOCKED.
-The feature ledger retains source-proved absent modes, such as RGMII, separately.
+For DP83822 RGMII, capture TX_CLK pin 2 across reset with the MAC driver
+released. Record reset release, verified RGMII selection and the first
+MAC-driven edge. The PHY drives low in hardware reset and takes TX_CLK as an
+input in RGMII. Record software reset and restart traces separately.
+[SNLS505H tables 5-1 and 5-2](reference/source/TI-DP83822-SNLS505H.pdf)
 
 The fixture profile must identify every changed owned setting and the typed
 command that restores it. Capture entry, target and restored readback. Preflight

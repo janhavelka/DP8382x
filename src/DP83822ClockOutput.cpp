@@ -34,6 +34,13 @@ Status DP8382x::_validateDp83822Clocks(const InterfaceSettings& settings) const 
   if (settings.clockPinGrants != 0U && !isDp83822(_config.variant)) {
     return invalidClockRoute("GPIO clock pin grants require DP83822");
   }
+  if (isDp83822(_config.variant) && _interface.desiredValid && _interface.trust == ConfigurationTrust::VERIFIED &&
+      settings.interface == MacInterface::MII &&
+      ((settings.collisionFullDuplex && _interface.desired.gpioClock[1] != Source::UNOWNED) ||
+       (settings.gpioClock[1] != Source::UNOWNED && !settings.dp83822CompatibilityOwned &&
+        _interface.desired.collisionFullDuplex))) {
+    return invalidClockRoute("Release the active COL or GPIO2 clock owner before changing the pin");
+  }
   for (unsigned pin = 0; pin < 3; ++pin) {
     const auto source = settings.gpioClock[pin];
     switch (source) {
@@ -70,7 +77,7 @@ Status DP8382x::_validateDp83822Clocks(const InterfaceSettings& settings) const 
     if (pin == 2U && settings.interface != MacInterface::RMII) {
       return invalidClockRoute("RX_D3 carries MAC data in MII and RGMII");
     }
-    if (pin == 2U && _p22MuxValid && _p22Entering && source != Source::RMII_LEADER_50MHZ) {
+    if (pin == 2U && _p22MuxValid && _config.interface == MacInterface::RMII && source != Source::RMII_LEADER_50MHZ) {
       return invalidClockRoute("Software RMII entry owns the GPIO3 50 MHz clock selection");
     }
     const auto led = pin + 1U;

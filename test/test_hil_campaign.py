@@ -263,6 +263,18 @@ class CompiledCampaignTests(unittest.TestCase):
                         reset.fields[field] = str(value)
                         self.assertNotEqual(replay(data, records), "PASS", (field, value))
 
+    def test_p22_reset_replay_checks_declared_rmii_role(self):
+        for role, opposite in (("leader", 0x0FF3), ("follower", 0x0FE3)):
+            args = ("--fixture-variant", "DP83822IF", "--variant", "DP83822IF", "--medium", "copper",
+                    "--interface", "RMII", "--operating-mode", "none", "--rmii-role", role,
+                    "--fixture-rmii-role", role)
+            code, data, raw = self.run_case("hard", "-p22-" + role, args)
+            self.assertEqual((code, data["verdict"]), (0, "PASS"))
+            records = decoded(raw)
+            reset = next(row for row in records if row.cmd == "recovery.reset" and row.state == "terminal")
+            reset.fields["sor1"] = str(opposite)
+            self.assertNotEqual(replay(data, records), "PASS")
+
     def test_p25_roles_and_exact_part_replay(self):
         for role, other in (("leader", "follower"), ("follower", "leader")):
             args = ("--fixture-variant", "DP83825I", "--variant", "DP83825I", "--operating-mode", "none",

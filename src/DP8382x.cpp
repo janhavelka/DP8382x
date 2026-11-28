@@ -621,7 +621,7 @@ Status DP8382x::bind(const Config& config) noexcept {
   _straps = {};
   _dp83822Medium = {};
   _p22ModeVerified = _p22RecipePending = _p22MuxValid = false;
-  _p22RestartUncertain = _p22RestartAccepted = _p22Entering = false;
+  _p22RestartUncertain = _p22RestartAccepted = _p22KeepSavedMux = false;
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
   _link = {};
@@ -679,7 +679,7 @@ Status DP8382x::end() noexcept {
   _straps = {};
   _dp83822Medium = {};
   _p22ModeVerified = _p22RecipePending = _p22MuxValid = false;
-  _p22RestartUncertain = _p22RestartAccepted = _p22Entering = false;
+  _p22RestartUncertain = _p22RestartAccepted = _p22KeepSavedMux = false;
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
   _link = {};
@@ -1517,16 +1517,21 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       }
       _retainPinWord(address, receipt.value);
       _retainInterfaceWord(address, receipt.value);
-      if (_p22ModeVerified && address == cmd::REG_RCSR &&
+      const bool modeChanged = address == cmd::REG_RCSR &&
           (_interface.observedInterface != _config.interface ||
            (_config.interface == MacInterface::RMII &&
-            ((receipt.value & 0x0080U) != 0U) != (_config.rmiiClock == RmiiClock::FOLLOWER_50MHZ)))) {
+            ((receipt.value & 0x0080U) != 0U) != (_config.rmiiClock == RmiiClock::FOLLOWER_50MHZ)));
+      if (_p22ModeVerified && (modeChanged ||
+          (address == 0x0462 && _p22MuxValid && _checkP22Mux(receipt.value, false).valid))) {
         // Later live evidence can disprove the completed boot transition.
         _p22ModeVerified = false;
         _initialized = false;
         _invalidateLink();
         _interface.observedStale = true;
         if (_interface.desiredValid) { _interface.trust = ConfigurationTrust::DIRTY; }
+        if (address == 0x0462 && _interfaceWorking && !_interfaceResult.mismatch.valid) {
+          _interfaceResult.mismatch = _checkP22Mux(receipt.value, false);
+        }
       }
       _retainQualityWord(address, receipt.value);
       _retainAnalogWord(address, receipt.value);

@@ -445,6 +445,9 @@ bool Processor::setup(const Platform& platform, const Identity& identity) {
       !safeString(identity.sdk) || !safeString(identity.target) ||
       !safeString(identity.backend) || !safeString(identity.clock) || !safeString(identity.console) ||
       !isValidPhyAddress(identity.phyAddress) ||
+      (isDp83822(identity.variant) && identity.rmiiClock != RmiiClock::UNSPECIFIED &&
+       (identity.interface != MacInterface::RMII ||
+        (identity.rmiiClock != RmiiClock::LEADER_25MHZ && identity.rmiiClock != RmiiClock::FOLLOWER_50MHZ))) ||
       (identity.variant == Variant::DP83825I &&
        (identity.interface != MacInterface::RMII ||
         (identity.rmiiClock != RmiiClock::LEADER_25MHZ && identity.rmiiClock != RmiiClock::FOLLOWER_50MHZ))) ||

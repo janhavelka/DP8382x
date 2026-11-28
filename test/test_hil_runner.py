@@ -271,6 +271,20 @@ class RunnerTests(unittest.TestCase):
                         status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations",
                                                   "--nonce", NONCE, *options, "--out-dir", self.path, "--run", "fx")
                         self.assertEqual(status, 1, error)
+        role_options = ["--variant", "DP83822H", "--medium", "copper", "--interface", "RMII",
+                        "--backend", "sim-mdio", "--target", "host", "--address", 1, "--rmii-role", "follower"]
+        status, _, error = invoke("run-fixture", FIXTURE, "--suite", "fixture-operations", *role_options,
+                                  "--fixture-variant", "DP83822H", "--fixture-rmii-role", "follower",
+                                  "--run", "role", "--nonce", NONCE, "--out-dir", self.path)
+        self.assertEqual(status, 0, error)
+        raw = (self.path / "role.txt").read_bytes()
+        changed = raw.replace(b"sor1=4083 ", b"sor1=4067 ")  # RX_DV straps now encode leader.
+        self.assertNotEqual(raw, changed)
+        source = self.path / "wrong-role.input"
+        source.write_bytes(changed)
+        status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", *role_options,
+                                  "--nonce", NONCE, "--out-dir", self.path, "--run", "wrong-role")
+        self.assertEqual(status, 1, error)
         for variant, interface, medium in (("DP83822IF", "MII", "fiber"), ("DP83822H", "RMII", ""),
                                            ("DP83826I", "RGMII", ""), ("DP83822", "MII", "copper")):
             expected = {**EXPECTED_CONTEXT, "variant": variant, "interface": interface}

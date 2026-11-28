@@ -124,7 +124,7 @@ def _keys(fields: dict[str, str], payload: frozenset[str] = frozenset()) -> None
                             f"missing={sorted(missing)}, extra={sorted(extra)}")
 
 
-def copper_straps_match(sor1, sor2, interface, address):
+def copper_straps_match(sor1, sor2, interface, address, rmii_role=None):
     """Check a DP83822 strap pair against its functional copper board declaration."""
     # SNLS505H tables 7-10..13 and 8-84/85. Each field encodes pin mode minus one.
     col, rx_er, rx_dv = (sor1 >> 10) & 3, (sor1 >> 8) & 3, (sor1 >> 4) & 3
@@ -134,6 +134,9 @@ def copper_straps_match(sor1, sor2, interface, address):
         strapped_interface = "RGMII" if rx_dv in (0, 2) else None
     else:
         strapped_interface = ("MII", None, "RMII", "RMII")[rx_dv]
+    if rmii_role is not None and (strapped_interface != "RMII" or
+                                  rmii_role != ("follower" if rx_dv == 3 else "leader")):
+        return False
     return (col in (0, 3) and (sor1 & 3) in (0, 3) and
             address == strapped_address and interface == strapped_interface)
 

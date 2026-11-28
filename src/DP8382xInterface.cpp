@@ -31,6 +31,9 @@ bool needsP22Preflight(const InterfaceSettings& s) noexcept {
   return s.interface != MacInterface::RGMII || s.dp83822CompatibilityOwned || s.isolationOwned ||
          s.clockPinGrants != 0;
 }
+bool needsColWord(const InterfaceSettings& s) noexcept {
+  return s.dp83822CompatibilityOwned || (s.interface == MacInterface::MII && s.gpioClock[1] != Dp83822ClockSource::UNOWNED);
+}
 uint16_t modeMask(MacInterface mode) noexcept {
   return mode == MacInterface::RGMII ? 0x0200U : mode == MacInterface::RMII ? 0x02A0U : 0x0220U;
 }
@@ -341,7 +344,7 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
       add(0x17);
       if (recoveredClock(_interface.desired)) { add(0x10); }
       if (_interface.desired.isolationOwned) { add(0); }
-      if (_interface.desired.dp83822CompatibilityOwned) { add(0x11); }
+      if (needsColWord(_interface.desired)) { add(0x11); }
       return batch;
     }
     MdioBatch batch; batch.frameCount=2;
@@ -353,6 +356,7 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
     return batch;
   }
   if (_interfaceStep==InterfaceStep::PHASE_READ) { return _mmdBatch(0x42,FrameKind::READ,0); }
+  if (_interfaceStep==InterfaceStep::PREFLIGHT_COL_MUX) { return _mmdBatch(0x0463,FrameKind::READ,0); }
   if (_interfaceStep==InterfaceStep::PHASE_COMMAND) {
     // Table 8-36 describes a W1S action and its four-bit operand in the same word.
     return _mmdBatch(0x42,FrameKind::WRITE,static_cast<uint16_t>(0x10U | _interface.desired.miiPhaseCode));
@@ -389,6 +393,11 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
       if (address==0x0A) { target.requiredMask=0x4000; } // Live CR2 still selects copper.
       if (address==0) { target.requiredMask=0x8A00; }
       if (address==0x11) { target.requiredMask=4; }
+      if (address==0x0462 && _p22MuxValid) {
+        const auto route=_checkP22Mux(0, false);
+        target.requiredMask=route.mask;
+        target.requiredValue=route.expected;
+      }
     }
   }
   return batch;
@@ -535,6 +544,10 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
         if (s.dp83822CompatibilityOwned && (receipt.frames[i].value & 4U)) {
           return _finishInterface(interfaceConfig("Release interrupt stimulus before compatibility changes"));
         }
+        if (!s.dp83822CompatibilityOwned && needsColWord(s) && (receipt.frames[i].value & 0x10U)) {
+          return _finishInterface(interfaceConfig("Release full-duplex COL before driving GPIO2"));
+        }
+        if (s.collisionFullDuplex) { _interfaceStep=InterfaceStep::PREFLIGHT_COL_MUX; break; }
         _nextInterfaceRow(); break;
       }
       const auto bmcr=receipt.frames[0].value,physcr=receipt.frames[1].value;
@@ -547,6 +560,11 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
       if (!_interfaceVerifyOnly && (physcr&0x8000U)!=0U) { return _finishInterface(interfaceConfig("Restore PLL before interface/clock mutation")); }
       _nextInterfaceRow(); break;
     }
+    case InterfaceStep::PREFLIGHT_COL_MUX:
+      if (receipt.frames[3].value & 7U) {
+        return _finishInterface(interfaceConfig("Full-duplex COL requires the normal GPIO2 mux"));
+      }
+      _nextInterfaceRow(); break;
     case InterfaceStep::APPLY:
       if (_config.variant==Variant::DP83825I && address==0x0017 && _interface.desired.txClockShift) {
         _p25TimingApplied=false;
@@ -599,8 +617,9 @@ void DP8382x::_interfacePassCost(bool verifyOnly,uint32_t& frames,uint32_t& call
     const auto& s=_interface.desired;
     frames=callbacks=0;
     if (needsP22Preflight(s)) {
-      frames=1U + unsigned(recoveredClock(s)) + unsigned(s.isolationOwned) + unsigned(s.dp83822CompatibilityOwned);
+      frames=1U + unsigned(recoveredClock(s)) + unsigned(s.isolationOwned) + unsigned(needsColWord(s));
       callbacks=1;
+      if (s.collisionFullDuplex) { frames+=4; ++callbacks; }
     }
     for (uint8_t row=0; row<INTERFACE_ROWS; ++row) {
       uint16_t addr,mask,value;

@@ -71,6 +71,14 @@ void p22InterfaceTransitions() {
     const auto r=run(b,d,ResetKind::NONE);
     CHECK(r.status.is(Err::MDIO_TIMEOUT) && !r.persistentRestored && !d.isInitialized());
     CHECK(r.cleanupOwed == (cut>9 || (cut==9 && accepted)));
+    const auto view = d.interfaceSnapshot();
+    if (cut == 9 && accepted) {
+      CHECK(!(view.validMask & 0x0020) && !view.modeValid && view.raw[5] == 0x1E41);
+    }
+    if ((cut == 13 || cut == 20) && accepted) {
+      CHECK(!(view.validMask & 0x0400) && view.savedIoctrl1 == 0x0063);
+      CHECK(view.raw[10] == (cut == 13 ? 0x0063 : 0x4300));
+    }
     b.failFrame=-1;
     if (cut==14 && accepted) {
       OperationToken token{991}; const auto calls=b.calls, clocks=b.clocks;
@@ -94,6 +102,51 @@ void p22InterfaceTransitions() {
     MacInterface mode{};
     CHECK(d.readDp83822Interface(mode,{1000000,1}).ok() && mode==MacInterface::RMII);
     CHECK(!d.isInitialized() && d.interfaceSnapshot().modeValid);
+    const auto writes=b.mutations;
+    CHECK(run(b,d,ResetKind::NONE).status.ok() && b.mutations==writes+1);
+    OperationToken verify;
+    CHECK(d.startVerify(budget(),verify).inProgress() && drain(d,b,verify).ok());
+    CHECK(take(d,verify).persistentRestored && b.ext[0x0462]==0x4363);
+    // A fresh bit-5 edge saves the current external route, even after a
+    // previous edge and a separate correction that only changed the role.
+    b.words[23]=0x0241; b.ext[0x0462]=0x0013;
+    CHECK(d.invalidateDeviceState(InvalidationReason::AMBIGUOUS_MUTATION).ok());
+    CHECK(run(b,d,ResetKind::NONE).status.ok());
+    CHECK(b.ext[0x0462]==0x4313 && d.interfaceSnapshot().savedIoctrl1==0x0013);
+    // The last valid read disproves the route even if its lock release fails.
+    CHECK(d.startVerify(budget(),verify).inProgress());
+    b.ext[0x0462]=0x2113;
+    for (unsigned i=0;i<32;++i) {
+      const auto first=b.frames;
+      const auto status=poll(d,b,verify);
+      if (!status.inProgress()) { break; }
+      if (b.frames>first && b.trace[first].reg==23) { b.releaseCall=static_cast<int>(b.calls); }
+    }
+    const auto failed=take(d,verify);
+    CHECK(failed.status.is(Err::MDIO_ERROR) && failed.failingBatch.release.is(Err::MDIO_ERROR));
+    CHECK(failed.mismatch.valid && failed.mismatch.observed==0x2113 && !d.isInitialized());
+    b.ext[0x0462]=0x4313;
+    CHECK(run(b,d,ResetKind::NONE).status.ok());
+    auto gpio=clockProfile(MacInterface::RMII);
+    gpio.gpioClock[0]=Dp83822ClockSource::XI; gpio.clockPinGrants=1;
+    b.ext[0x0462]=0x2113;
+    InterfaceResult guarded;
+    CHECK(d.configureInterface(gpio,guarded,{1000000,100}).is(Err::CONFIG_MISMATCH));
+    CHECK(guarded.mismatch.registerAddress==0x0462 && guarded.mismatch.mask==0x7700);
+    CHECK(b.ext[0x0462]==0x2113 && !d.isInitialized());
+  }
+  {
+    Controller b; Driver d; entry(b,d);
+    b.failFrame=before+10;
+    CHECK(!run(b,d,ResetKind::NONE).status.ok() && d.interfaceSnapshot().modeRecipePending);
+    b.failFrame=-1;
+    OperationToken t;
+    const auto preflightEnd=b.frames+before+5;
+    CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    while (b.frames<preflightEnd) { CHECK(poll(d,b,t).inProgress()); }
+    b.now=1000000-48;
+    CHECK(drain(d,b,t).is(Err::OPERATION_TIMEOUT));
+    CHECK(take(d,t).cleanupOwed && b.frames==preflightEnd && b.ext[0x0462]==0x0063);
   }
   {
     Controller b; Driver d; entry(b,d);
@@ -210,6 +263,21 @@ void p22InterfaceTransitions() {
     CHECK(d.bind(c).ok() && run(b,d,ResetKind::NONE).status.ok());
     CHECK(d.interfaceSnapshot().observedInterface==target && b.mutations==1 && b.ext[0x0462]==0x0063);
   }
+  {
+    p22Interface=MacInterface::RMII;
+    Controller b; Driver d; auto c=b.config();
+    c.interface=MacInterface::MII; c.rmiiClock=RmiiClock::LEADER_25MHZ;
+    c.dp83822BootInterface=Boot::RMII_LEADER_25MHZ; c.dp83822TransitionAdmitted=true;
+    c.dp83822Ioctrl1OwnedMask=0x77; c.dp83822Ioctrl1OwnedValue=0x63;
+    b.words[23]=0x0061; b.ext[0x0462]=0x4363;
+    CHECK(d.bind(c).ok() && run(b,d,ResetKind::NONE).persistentRestored);
+    const auto failed=run(b,d,ResetKind::HARD);
+    CHECK(failed.status.is(Err::CONFIG_MISMATCH) && !failed.persistentRestored && !d.isInitialized());
+    CHECK(failed.mismatch.valid && failed.mismatch.mask==0x77 && failed.mismatch.expected==0x63);
+    CHECK((b.words[23]&0x0020) && b.ext[0x0462]==0);
+    b.ext[0x0462]=0x0063; // The external owner re-establishes its required fields.
+    CHECK(run(b,d,ResetKind::NONE).persistentRestored && b.ext[0x0462]==0x0063);
+  }
   // Strapped RMII runs without the enabling recipe. Leaving it via either
   // mode bit preserves both GPIO clock selectors and restores the data mux.
   for (auto target : {MacInterface::MII,MacInterface::RGMII,MacInterface::RMII}) {
@@ -227,6 +295,32 @@ void p22InterfaceTransitions() {
       c.dp83822Ioctrl1OwnedMask=0x0700; c.dp83822Ioctrl1OwnedValue=0x0300;
       const auto calls=b.calls, clocks=b.clocks;
       CHECK(!rejected.bind(c).ok() && b.calls==calls && b.clocks==clocks);
+    }
+  }
+  // Both exits use a five-frame mux RMW before restart. Interrupt each
+  // selector, data and verification frame on this distinct 22-frame path.
+  for (auto target : {MacInterface::MII, MacInterface::RGMII}) {
+    for (unsigned cut=0; cut<22; ++cut) for (bool accepted : {false,true}) {
+      p22Interface=MacInterface::RMII;
+      Controller b; Driver d; auto c=b.config();
+      c.dp83822BootInterface=Boot::RMII_LEADER_25MHZ; c.dp83822TransitionAdmitted=true;
+      c.interface=target; c.rmiiClock=RmiiClock::LEADER_25MHZ;
+      b.words[23]=0x0061; b.ext[0x0462]=0x4363;
+      CHECK(d.bind(c).ok());
+      b.failFrame=static_cast<int>(before+cut); b.acceptedFailure=accepted;
+      const auto failed=run(b,d,ResetKind::NONE);
+      CHECK(failed.status.is(Err::MDIO_TIMEOUT) && !failed.persistentRestored && !d.isInitialized());
+      CHECK(failed.cleanupOwed==(cut>9 || (cut==9 && accepted)) && !b.locked);
+      b.failFrame=-1;
+      const bool hard=cut==15 && accepted;
+      if (hard) {
+        OperationToken t{987};
+        const auto calls=b.calls;
+        CHECK(d.startInitialize({ResetKind::NONE},budget(),t).is(Err::BUSY));
+        CHECK(t.value==987 && b.calls==calls);
+      }
+      CHECK(run(b,d,hard ? ResetKind::HARD : ResetKind::NONE).persistentRestored);
+      CHECK(b.ext[0x0462]==(hard ? 0 : 0x4063) && d.interfaceSnapshot().observedInterface==target);
     }
   }
   p22Interface=MacInterface::MII;

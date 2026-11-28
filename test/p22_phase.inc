@@ -135,24 +135,24 @@ void p22CompatibilityFaults() {
   auto s=clockProfile(p22Interface);
   s.dp83822CompatibilityOwned=s.isolationOwned=s.isolate=true;
   s.fastRxDv=s.oddNibbleDisable=s.collisionFullDuplex=s.shortIpg=true;
-  // Three preflight samples, three C22 RMW/readbacks, vendor GENCFG RMW/readback,
+  // Three preflight samples, GPIO2 mux read, three C22 RMW/readbacks, vendor GENCFG RMW/readback,
   // MII mode confirmation, and the final BMCR RMW/readback.
-  constexpr unsigned cost=25;
+  constexpr unsigned cost=29;
   for (unsigned cut=0;cut<cost;++cut) for (bool accepted : {false,true}) {
     Controller b; Driver d; ready(d,b);
     b.failFrame=static_cast<int>(b.frames+cut); b.acceptedFailure=accepted;
     InterfaceResult r;
     CHECK(d.configureInterface(s,r,{1000000,cost}).is(Err::MDIO_TIMEOUT));
     CHECK(r.attemptedFrames==cut+1 && r.completedFrames==cut && !r.verified && b.calls==b.releases);
-    const bool effect=cut>4 || (cut==4 && accepted);
+    const bool effect=cut>8 || (cut==8 && accepted);
     CHECK(r.mutationPossible==effect && d.operationSnapshot().cleanupOwed==effect);
   }
-  for (unsigned hold=0;hold<12;++hold) {
+  for (unsigned hold=0;hold<13;++hold) {
     Controller b; Driver d; ready(d,b);
     b.releaseCall=static_cast<int>(b.calls+hold);
     InterfaceResult r;
     CHECK(d.configureInterface(s,r,{1000000,cost}).is(Err::MDIO_ERROR));
-    CHECK(r.primary.ok() && !r.release.ok() && !r.verified && r.mutationPossible==(hold>0));
+    CHECK(r.primary.ok() && !r.release.ok() && !r.verified && r.mutationPossible==(hold>1));
   }
 }
 void p22PhaseAndCompatibility() {

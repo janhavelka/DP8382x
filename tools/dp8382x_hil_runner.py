@@ -404,7 +404,7 @@ def cases_for(suite, results, pending_samples=()):
                 if not (fields.get("sor1_valid") == fields.get("sor2_valid") == "1" and
                         fields.get("straps_stale") == "0" and
                         copper_straps_match(int(fields["sor1"]), int(fields["sor2"]),
-                                            board["interface"], int(board["address"]))):
+                                            board["interface"], int(board["address"]), board.get("rmii_role"))):
                     passed, restore = False, "FAIL"
             if fields["cleanup"] not in ("none", "OK"):
                 restore = "FAIL"

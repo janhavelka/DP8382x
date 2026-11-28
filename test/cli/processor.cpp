@@ -159,6 +159,15 @@ void grammar() {
     Processor p22;
     identity.interface = MacInterface::RGMII;
     assert(p22.setup(platform, identity));
+    for (auto role : {RmiiClock::LEADER_25MHZ, RmiiClock::FOLLOWER_50MHZ, static_cast<RmiiClock>(255)}) {
+      identity.rmiiClock = role;
+      for (auto mode : {MacInterface::MII, MacInterface::RGMII, MacInterface::RMII}) {
+        identity.interface = mode;
+        Processor candidate;
+        assert(candidate.setup(platform, identity) == (mode == MacInterface::RMII && role != static_cast<RmiiClock>(255)));
+      }
+    }
+    identity.rmiiClock = RmiiClock::UNSPECIFIED;
     identity.medium = Medium::FIBER;
     assert(!s.cli.setup(platform, identity));
     identity.medium = Medium::COPPER;

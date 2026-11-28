@@ -79,7 +79,23 @@ are inferred from tables 5-1, 8-23 and 8-81. Keep consumers stopped across
 these steps. `modeRecipePending`, `savedIoctrl1` and the restart receipt in
 the interface snapshot carry interrupted work into a separately budgeted
 initialization. An uncertain restart requires an accepted HARD reset.
+Each new entry saves the current GPIO1 fields. Recovery of an interrupted
+entry keeps the fields saved before its literal write. A correction to the
+RMII role leaves the existing GPIO3 reference route under verification.
+On exit, a HARD relatch that contradicts an external pin owner's declaration
+returns `CONFIG_MISMATCH` before the mode write. That owner must re-establish
+its fields before retry. A completed read that contradicts the required route
+withdraws readiness even if controller release also fails. The result carries
+the sampled word and the release failure separately.
 [SNLS505H sections 7.4.1.2 and 7.4.2.1](reference/source/TI-DP83822-SNLS505H.pdf)
+
+For hardware reset, release the MAC's TX_CLK driver on pin 2 before asserting
+reset. The PHY drives the pin low in reset. For RGMII, enable the MAC clock
+driver only once reset is released and the PHY is configured as the input.
+The MAC supplies 2.5 MHz at 10 Mbit/s or 25 MHz at 100 Mbit/s. Keep the MAC
+driver released through a software transition into RGMII. Pin direction during
+a software reset or restart and the actual handover timing need measurement.
+[SNLS505H tables 5-1 and 5-2](reference/source/TI-DP83822-SNLS505H.pdf)
 
 ### MII TX_CLK phase
 
@@ -136,6 +152,12 @@ leaves the current mux in place for the next pin owner. Codes 0, 1, 2, 4, 6, 7 s
 Codes 3 and 5 are reserved. The recovered source requires a live partner.
 Each owned mux adds nine frames and a readback. The application retains
 responsibility for the physical load and reference direction.
+For full-duplex MII COL, preflight reads IOCTRL2 and requires normal pin
+function (bits 2:0 clear). To move from a clock to COL, release the clock
+profile and have the pin owner restore the normal mux. To move from COL to a
+clock, explicitly clear PHYSCR[4] first or let the new compatibility profile
+clear it before the clock write. Relinquishing software ownership alone
+leaves the existing hardware selection active.
 [SNLS505H tables 5-1, 7-3, 8-10/11/17/23/78/81/82](reference/source/TI-DP83822-SNLS505H.pdf)
 
 ### MAC samples and latency qualification

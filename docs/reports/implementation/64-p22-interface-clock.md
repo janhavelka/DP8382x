@@ -450,3 +450,80 @@ Review the live driver and wire traces against the original tables, with
 particular attention to independent GPIO ownership across the restart
 literal, possible W1S effects, HARD restoration and the fixed-XI boundary.
 No repository or hardware blocker prevents that review.
+
+## Phase (c) independent review
+
+On 2026-11-29 the wrapper confirmed clean `main` and `origin/main` at
+`d0c2469e0beeddf259b4981be028a78e34d7f392` (0 ahead, 0 behind). The
+review covered the five implementation commits after the phase (a) brief,
+including the P4 gate, strap checks, live collector and fixed shifts. The
+two assigned procedures remain `mac-interface` and `clock-phase`.
+
+Two read-only reviewers used the session model at high effort in parallel.
+One traced the cooperative transition through admission, interruption and
+HARD recovery. The other traced clock and pin ownership, action receipts
+and cache validity against SNLS505H. Both finished and supplied executable
+counterexamples under `build/p64-c-transition` and `build/p64-c-clock`.
+The lead checked CLI identity and runner replay, made the fixes and reviewed
+their integration. The source PDF matched the SHA-256 recorded in phase (a).
+The three sibling revisions were clean. Their headers, sources, profile
+tests, CLI, runners and AGENTS were reopened at the paths in the
+[sibling audit](#read-only-sibling-audit). Their pre-I/O declaration checks
+and separate observation tests apply here. The pinned P4 MAC still gates
+RGMII on unavailable gigabit support.
+
+| Reproduction at the implementation checkpoint | Correction and executing evidence |
+| --- | --- |
+| After a successful entry from `0462=0063`, a fresh edge from `0013` restored `4363`. Repairing just RCSR[7] also lost the RX_D3 route and the next verify failed. | Independent edges sample the current mux. Only unfinished entry retains displaced GPIO1 values through recovery. The fixed target interface determines the persistent RX_D3 route. Tests check `4313`, a one-write role repair and subsequent read-only verification. |
+| A valid contradictory IOCTRL1 read followed by failed release left the driver initialized. An interrupted write could also leave the pre-write RCSR or IOCTRL1 word marked current. | Verify records the masked mismatch and withdraws readiness while preserving the release failure. A later GPIO RMW guards the retained RX_D3/board fields. Accepted and possible mode/mux writes clear the affected validity bit until readback. Historical words and FIFO evidence survive. |
+| Recovery could submit the whole `4300` write after a scheduling jump left 48 µs, then reject the required restart. On exit after HARD, a board requiring lower fields `0063` could instead receive a successful restoration receipt for zero. | Mux writes reserve their remaining wait, restoration and verification at poll and callback admission. The exit preflight checks the actual external-owner fields before changing RCSR. A contradictory relatch requires the external owner to re-establish its fields. The tests exercise all 26 entry frames and all 22 frames of each exit, including both target-error outcomes. |
+| Changing between MII full-duplex COL and GPIO2 clock could report verified with both PHYSCR[4] set and `0463=0013`. Relinquishing the old software profile left the pin driving XI. | Retained conflicting owners reject before callbacks. A live PHYSCR or IOCTRL2 preflight catches the relinquished hardware selection before writes. The tests exercise both orders, live rejection and a successful retry after the pin owner restores the prerequisite. |
+| The CLI could label an invalid RMII role as follower. An altered reset receipt could substitute the opposite legal RMII strap while retaining the declared role and a PASS verdict. | Processor setup validates role and wiring. Campaign and fixture-operation replay compare SOR1 RX_DV straps with the session's actual declared role. Tests alter leader/follower words `0FE3/0FF3` and keep historical role-less records readable. |
+
+The interface and fixture guides now specify the TX_CLK pin 2 handover. In
+hardware reset the PHY drives low. In RGMII the MAC drives 2.5 or 25 MHz
+after reset release and mode selection. Software restart pin timing remains
+unmeasured. README, CHANGELOG, the API, adapter and coverage guides were
+reviewed. The changes to existing programming, pin ownership and replay
+instructions are in the [interface guide](../../interface-clock.md),
+[fixture guide](../../hardware-validation.md) and [runner guide](../../hil-runner.md).
+
+### Local review receipts
+
+Windows x86-64, GCC 15.1.0, CMake 4.0.1, Ninja and Python 3.12.10. These
+are phase (c) results on the working tree based on `d0c2469`.
+
+| Layer | Result |
+| --- | --- |
+| Host | PASS. Release build and 58/58 focused CTests in 79.44 s (`build/p64-c-host.log`). The final compiled CLI grammar and fixture-operation replay ran 2/2. After extending the exit fault matrix, Release and UBSan trap each passed `p22_clock` (55,340 checks) and `p22_collector` (473,420 checks). The first compile rejected signed mask narrowing, which was corrected before testing. |
+| Pinned native host | PASS. The native factory and CLI targets verified 45 real SDK inputs at `fff9895c82d744c7237be8847347bdd1b07c6643` and passed 15/15. |
+| Portable and package consumer | PASS. The ordinary tests-OFF consumer passed 2/2. A separate tests-OFF source package with 31 byte-checked inputs built, linked and passed 1/1 in `build/p64-c-export/out`. |
+| ESP-IDF link | PASS. The DP83822IF RMII leader adapter linked for ESP32-P4 with the pinned v6.1 wrapper and phase (b) settings in `C:/esp/build/dp8382x-loop/64l`. Image size 433488 bytes, SHA-256 `7b7299a8b5f4afbe8fc7ff75f4f42d7161dd76cb720a2c1d049443caffbf9517`. Generated identity is dirty `d0c2469e0beeddf259b4981be028a78e34d7f392`. |
+| Python and documentation | PASS. Standalone discovery ran 303 tests with 64 compiled-only skips. Doxygen checked 300 HTML pages and both negative fixtures. Reference, ledger, generated version and diff checks passed. |
+| Remote CI and physical | NOT RUN. Remote CI belongs to prompt 71. Electrical handover, actual 3.5 ns shifts, 4 ns phase increments, GPIO waveforms and the follower transient still need identified equipment. IF/HF FX applicability keeps the phase (a) gates. |
+
+Reproduce from the configured build directories using the WinLibs `bin`
+directory from `build/p63-baseline/CMakeCache.txt` on PATH. Use the same
+three process-local Git safe directories as phase (b) for the pinned SDK.
+
+```powershell
+cmake --build build/p63-baseline --parallel 5
+ctest --test-dir build/p63-baseline -R '^(p22_.*|p25_core|interface_.*|interrupt_.*|reset_.*|cli_(processor_grammar|pin_transcript|control_transcript|hil_campaign|hil_features|hil_runner))$' -j 3 --output-on-failure --no-tests=error
+cmake --build build/p64-ubsan --target dp8382x_interrupt_tests --parallel 3
+ctest --test-dir build/p64-ubsan -R '^p22_(collector|clock)$' -V --no-tests=error
+cmake --build build/p60-tests --parallel 4 --target dp8382x_native_host_tests dp8382x_native_cli_tests
+ctest --test-dir build/p60-tests -R '^(native_factory|e_native_factory|native_cli_.*)$' -j 3 --output-on-failure --no-tests=error
+cmake --build build/p63-consumer --parallel 3
+ctest --test-dir build/p63-consumer --output-on-failure --no-tests=error
+cmake --build build/p64-c-export/out --parallel 4
+ctest --test-dir build/p64-c-export/out --output-on-failure --no-tests=error
+python -m unittest discover -s test -p "test_*.py" -v
+python tools/check_doxygen.py
+python tools/verify_references.py
+python tools/verify_ledger.py
+python scripts/generate_version.py check
+git diff --check
+```
+
+Phase (c) is finished. After the wrapper verifies the review commit, phase
+(d) can run final local checks and record the prompt verdict.

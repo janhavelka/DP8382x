@@ -42,10 +42,22 @@ void DP8382x::_beginP22Mode() noexcept {
   _p22ModeStep = P22ModeStep::READ_MODE;
 }
 
+// A completed edge retains the RX_D3 route and explicit board owners.
+// During the recipe also verify every mux field across the destructive literal.
+ConfigurationMismatch DP8382x::_checkP22Mux(uint16_t word, bool completeRecipe) const noexcept {
+  const bool rmii = _config.interface == MacInterface::RMII;
+  const uint16_t mask = completeRecipe ? 0x7777U :
+      static_cast<uint16_t>((rmii ? UPPER_MUX : 0x0700U) | _config.dp83822Ioctrl1OwnedMask);
+  const uint16_t saved = completeRecipe ? _p22SavedMux : _config.dp83822Ioctrl1OwnedValue;
+  const auto expected = static_cast<uint16_t>((rmii ? RMII_LITERAL | (saved & LOWER_MUX) : saved & 0x7077U) & mask);
+  return {(word & mask) != expected, true, 31, 0x0462, mask, expected, word};
+}
+
 Status DP8382x::_admitP22Mode(const IoBudget& budget, uint64_t upper) const noexcept {
   // Reserve a full possible edge before the consuming RCSR read, and again
   // before its first target write. Hardware may need more than one status poll.
   uint32_t frames = 0, callbacks = 0, wait = 0;
+  const bool rmii = _config.interface == MacInterface::RMII;
   switch (_p22ModeStep) {
     case P22ModeStep::READ_MODE:
       if (_operation.kind == OperationKind::VERIFY) {
@@ -58,10 +70,17 @@ Status DP8382x::_admitP22Mode(const IoBudget& budget, uint64_t upper) const noex
     case P22ModeStep::WRITE_MODE:
       frames = 21; callbacks = 7; wait = _operationBudget.pollIntervalUs;
       break;
-    case P22ModeStep::RESTART:
-      frames = _p22Entering ? 12U : 7U;
-      callbacks = _p22Entering ? 5U : 4U;
+    case P22ModeStep::WRITE_MUX:
+      frames = rmii ? 16U : 12U; callbacks = rmii ? 6U : 5U;
       wait = _operationBudget.pollIntervalUs;
+      break;
+    case P22ModeStep::RESTART:
+      frames = rmii ? 12U : 7U;
+      callbacks = rmii ? 5U : 4U;
+      wait = _operationBudget.pollIntervalUs;
+      break;
+    case P22ModeStep::RESTORE_MUX:
+      frames = 10; callbacks = 3;
       break;
     default: return Status::Ok();
   }
@@ -97,7 +116,7 @@ MdioBatch DP8382x::_p22ModeBatch() const noexcept {
       return batch;
     }
     case P22ModeStep::WRITE_MUX:
-      if (_p22Entering) { return _mmdBatch(0x0462, FrameKind::WRITE, RMII_LITERAL); }
+      if (_config.interface == MacInterface::RMII) { return _mmdBatch(0x0462, FrameKind::WRITE, RMII_LITERAL); }
       [[fallthrough]];
     case P22ModeStep::RESTORE_MUX: {
       // Inferred exit restores RX_D3 data. Inferred entry restoration replaces
@@ -121,6 +140,9 @@ Status DP8382x::_advanceP22Mode(Status status, bool called, const MdioBatch& bat
   const auto& receipt = _transport.lastBatch;
   const auto& target = receipt.frames[last];
   const bool write = batch.frames[last].kind == FrameKind::WRITE;
+  const bool rmii = _config.interface == MacInterface::RMII;
+  const bool entering = rmii && !(_p22PriorMode & 0x0020U);
+  const bool leaving = !rmii && modeOf(_p22PriorMode) == MacInterface::RMII;
   if (called && write) {
     const bool complete = _result.failingBatch.completedFrames == batch.frameCount;
     const bool possible = complete || target.effectPossible || target.valueValid ||
@@ -133,10 +155,13 @@ Status DP8382x::_advanceP22Mode(Status status, bool called, const MdioBatch& bat
       _initialized = false;
       _p22ModeVerified = false;
       if (_p22ModeStep == P22ModeStep::WRITE_MODE) {
-        const bool leaving = modeOf(_p22PriorMode) == MacInterface::RMII && _config.interface != MacInterface::RMII;
-        _p22RecipePending |= _p22Entering || leaving;
+        _p22RecipePending |= entering || leaving;
+        _p22KeepSavedMux |= entering;
         _p22MuxValid |= _p22RecipePending;
         _interface.modeValid = false;
+        _interface.validMask &= static_cast<uint16_t>(~(1U << 5));
+      } else if (_p22ModeStep == P22ModeStep::WRITE_MUX || _p22ModeStep == P22ModeStep::RESTORE_MUX) {
+        _interface.validMask &= static_cast<uint16_t>(~(1U << 10));
       }
       if (_p22ModeStep == P22ModeStep::RESTART) {
         _p22RestartAccepted = complete && _transport.violation == TransportViolation::NONE;
@@ -154,7 +179,14 @@ Status DP8382x::_advanceP22Mode(Status status, bool called, const MdioBatch& bat
   _interface.modeRecipePending = _p22RecipePending;
   _interface.modeRestartAccepted = _p22RestartAccepted;
   _interface.modeRestartUncertain = _p22RestartUncertain;
-  if (!status.ok()) { return _finishOperation(status); }
+  if (called && !write && _result.failingBatch.completedFrames != batch.frameCount) {
+    if (_p22ModeStep == P22ModeStep::READ_MUX || _p22ModeStep == P22ModeStep::VERIFY_MUX) {
+      _interface.validMask &= static_cast<uint16_t>(~(1U << 10));
+    } else if (_p22ModeStep == P22ModeStep::READ_MODE || _p22ModeStep == P22ModeStep::VERIFY_MODE) {
+      _interface.validMask &= static_cast<uint16_t>(~(1U << 5));
+      _interface.modeValid = false;
+    }
+  }
   const uint16_t word = target.value;
   const uint16_t desired = requestedMode(_config);
   const uint16_t mask = modeMask(_config.interface);
@@ -163,11 +195,24 @@ Status DP8382x::_advanceP22Mode(Status status, bool called, const MdioBatch& bat
     _initialized = false;
     _result.mismatch = {true, address > 31, static_cast<uint8_t>(address > 31 ? 31 : 0),
                         address, field, expected, word};
-    return _finishOperation(Status::Error(Err::CONFIG_MISMATCH, "DP83822 interface readback mismatch"));
+    _invalidateLink();
+    _interface.observedStale = true;
+    if (_interface.desiredValid) { _interface.trust = ConfigurationTrust::DIRTY; }
+    return _finishOperation(status.ok() ? Status::Error(Err::CONFIG_MISMATCH, "DP83822 interface readback mismatch") : status);
   };
+  if (called && !write && _result.failingBatch.completedFrames == batch.frameCount) {
+    if ((_p22ModeStep == P22ModeStep::VERIFY_MODE ||
+         (_p22ModeStep == P22ModeStep::READ_MODE && _operation.kind == OperationKind::VERIFY)) &&
+        (word & mask) != desired) { return mismatch(0x17, mask, desired); }
+    if (_p22ModeStep == P22ModeStep::VERIFY_MUX) {
+      const auto check = _checkP22Mux(word, _p22RecipePending);
+      if (check.valid) { return mismatch(0x0462, check.mask, check.expected); }
+    }
+  }
+  if (!status.ok()) { return _finishOperation(status); }
   const auto finish = [&]() {
     _p22ModeVerified = true;
-    _p22RecipePending = _p22RestartAccepted = false;
+    _p22RecipePending = _p22RestartAccepted = _p22KeepSavedMux = false;
     _interface.modeRecipePending = _interface.modeRestartAccepted = false;
     // Subsequent profile tails use their own dispatcher and admission.
     _initStep = InitStep::VERIFY;
@@ -190,35 +235,40 @@ Status DP8382x::_advanceP22Mode(Status status, bool called, const MdioBatch& bat
           _p22ModeStep = P22ModeStep::READ_MUX;
         }
       } else {
-        if (_operation.kind == OperationKind::VERIFY) { return mismatch(0x17, mask, desired); }
-        _p22Entering = _config.interface == MacInterface::RMII && !(word & 0x0020U);
         _p22ModeStep = P22ModeStep::READ_MUX;
       }
       break;
     case P22ModeStep::READ_MUX: {
-      const bool exiting = modeOf(_p22PriorMode) == MacInterface::RMII && _config.interface != MacInterface::RMII;
       uint16_t clockMask = 0, clockValue = 0;
       if (_interface.desiredValid) { _dp83822ClockRow(0x0462, clockMask, clockValue); }
       const uint16_t ownerMask = _config.dp83822Ioctrl1OwnedMask | clockMask;
       const uint16_t ownerValue = _config.dp83822Ioctrl1OwnedValue | clockValue;
-      if ((_p22Entering && ((ownerValue ^ RMII_LITERAL) & ownerMask & UPPER_MUX)) ||
+      if ((entering && ((ownerValue ^ RMII_LITERAL) & ownerMask & UPPER_MUX)) ||
           (_config.interface != MacInterface::RMII && (ownerValue & ownerMask & 0x0700U))) {
         return _finishOperation(Status::Error(Err::INVALID_CONFIG, "DP83822 transition conflicts with GPIO3 owner"));
       }
-      if (!exiting && !_p22RecipePending && _config.interface != MacInterface::RMII && (word & 0x0700U)) {
+      // Exit changes only RX_D3. An external owner's other fields must
+      // already match its declaration, including after a strap relatch.
+      const uint16_t retainedMask = _config.dp83822Ioctrl1OwnedMask & 0x7077U;
+      if (!rmii && ((word ^ _config.dp83822Ioctrl1OwnedValue) & retainedMask)) {
+        return mismatch(0x0462, retainedMask, _config.dp83822Ioctrl1OwnedValue & retainedMask);
+      }
+      if (!leaving && !_p22RecipePending && !rmii && (word & 0x0700U)) {
         return mismatch(0x0462, 0x0700, 0);
       }
       // Guard against a live incompatible mux with an unknown external owner.
       // Normal RX_D3 and the exact required upper route are safe to take over.
-      if (exiting && (word & 0x0700U) != 0U && (word & 0x0700U) != 0x0300U) {
+      if (!rmii && (leaving || _p22RecipePending) && (word & 0x0700U) != 0U && (word & 0x0700U) != 0x0300U) {
         return mismatch(0x0462, 0x0700U, 0x0300U);
       }
-      if (_p22Entering && (word & 0x0700U) && (word & UPPER_MUX) != RMII_LITERAL) {
+      if (rmii && (entering || _p22RecipePending) && (word & 0x0700U) && (word & UPPER_MUX) != RMII_LITERAL) {
         return mismatch(0x0462, UPPER_MUX, RMII_LITERAL);
       }
-      if (!_p22MuxValid || (!_p22RecipePending && _p22ModeVerified)) {
+      // Re-read independent edges. Only interrupted restoration, including
+      // HARD recovery after an uncertain restart, keeps the pre-literal value.
+      if ((entering && !_p22KeepSavedMux) || (leaving && !_p22RecipePending)) {
         _interface.savedIoctrl1 = word;
-        _p22SavedMux = _p22Entering ? static_cast<uint16_t>((word & ~ownerMask) | (ownerValue & ownerMask)) : word;
+        _p22SavedMux = entering ? static_cast<uint16_t>((word & ~ownerMask) | (ownerValue & ownerMask)) : word;
       }
       _p22ModeStep = (_p22PriorMode & mask) == desired ? P22ModeStep::WRITE_MUX : P22ModeStep::WRITE_MODE;
       break;
@@ -238,25 +288,17 @@ Status DP8382x::_advanceP22Mode(Status status, bool called, const MdioBatch& bat
       _operation.nextPollValid = false;
       _operation.phase = OperationPhase::RESTORE;
       // Table 8-81 marks the lower LED_1 function RH; zero is also a latched selection.
-      _p22ModeStep = _p22Entering ? P22ModeStep::RESTORE_MUX : P22ModeStep::VERIFY_MUX;
+      _p22ModeStep = rmii ? P22ModeStep::RESTORE_MUX : P22ModeStep::VERIFY_MUX;
       break;
     case P22ModeStep::RESTORE_MUX:
       _p22ModeStep = P22ModeStep::VERIFY_MUX;
       break;
-    case P22ModeStep::VERIFY_MUX: {
-      // The literal temporarily owns the whole mux. After a completed replay
-      // ordinary GPIO configuration can legitimately change the lower fields.
-      const uint16_t muxMask = _p22RecipePending ? 0x7777U :
-          static_cast<uint16_t>((_p22Entering ? UPPER_MUX : 0x0700U) | _config.dp83822Ioctrl1OwnedMask);
-      const uint16_t expected = _p22Entering ? static_cast<uint16_t>(RMII_LITERAL | (_p22SavedMux & LOWER_MUX)) :
-                                               static_cast<uint16_t>(_p22SavedMux & 0x7077U);
-      if ((word & muxMask) != (expected & muxMask)) { return mismatch(0x0462, muxMask, expected & muxMask); }
+    case P22ModeStep::VERIFY_MUX:
       if (!_p22RecipePending) { return finish(); }
       _p22ModeStep = P22ModeStep::VERIFY_MODE;
       break;
-    }
     case P22ModeStep::VERIFY_MODE:
-      if ((word & mask) != desired) { return mismatch(0x17, mask, desired); }
+      if (!_p22RecipePending && _p22MuxValid) { _p22ModeStep = P22ModeStep::VERIFY_MUX; break; }
       return finish();
   }
   return _operation.status;

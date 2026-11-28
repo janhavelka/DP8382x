@@ -449,6 +449,8 @@ also require the matching leader or follower role. The cases restore their
 baseline and check the saved field and frame receipts during offline replay.
 
 DP83822 reset replay checks the returned strap words for functional LED_0,
-copper mode, PHY address and MAC interface. A campaign that may change
+copper mode, PHY address and MAC interface. When the session declares an
+RMII clock role, the RX_DV straps must also encode that role on replay.
+A campaign that may change
 configuration also requires a saved profile the CLI can restore, including
 valid fast-mode flags and peer confirmation.

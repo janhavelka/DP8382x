@@ -92,6 +92,30 @@ void p22ClockVectors() {
 
 void p22ClockAdmission() {
   using Source = Dp83822ClockSource;
+  p22Interface = MacInterface::MII;
+  for (bool clockFirst : {false,true}) {
+    Controller b; Driver d; initializeClockBoard(d,b);
+    auto col=clockProfile(MacInterface::MII);
+    col.dp83822CompatibilityOwned=col.collisionFullDuplex=true;
+    auto clock=clockProfile(MacInterface::MII);
+    clock.gpioClock[1]=Source::XI; clock.clockPinGrants=2;
+    const auto& first=clockFirst ? clock : col;
+    const auto& second=clockFirst ? col : clock;
+    InterfaceResult r;
+    CHECK(d.configureInterface(first,r,{1000000,100}).ok());
+    const auto calls=b.calls, times=b.clocks;
+    CHECK(d.configureInterface(second,r,{1000000,100}).is(Err::INVALID_CONFIG));
+    CHECK(b.calls==calls && b.clocks==times);
+    // Releasing ownership leaves the old hardware routing intact. Preflight
+    // must catch that conflict even without the prior desired profile.
+    CHECK(d.configureInterface(clockProfile(MacInterface::MII),r,{1000000,100}).ok());
+    const auto writes=b.mutations;
+    CHECK(d.configureInterface(second,r,{1000000,100}).is(Err::INVALID_CONFIG));
+    CHECK(!r.verified && !r.mutationPossible && b.mutations==writes);
+    if (clockFirst) { b.ext[0x0463] &= 0xFFF8U; }
+    else { b.words[17] &= 0xFFEFU; }
+    CHECK(d.configureInterface(second,r,{1000000,100}).ok() && r.verified);
+  }
   for (const auto mode : {MacInterface::MII, MacInterface::RMII, MacInterface::RGMII}) {
     p22Interface = mode;
     Controller bus;

@@ -1231,7 +1231,7 @@ struct InterfaceSettings {
   bool sharedClockReference{false}; ///< Application attests the common clock for RGMII TX synchronization.
   Dp83822ClockSource gpioClock[3]{Dp83822ClockSource::UNOWNED, Dp83822ClockSource::UNOWNED,
                                   Dp83822ClockSource::UNOWNED}; ///< GPIO1, GPIO2, GPIO3 source ownership.
-  uint8_t clockPinGrants{0}; ///< Bits 0..2 release each selected mux, including its LED/data/SD roles and clock consumers.
+  uint8_t clockPinGrants{0}; ///< Bits 0..2 release each selected mux, its LED/data/SD roles and clock consumers. MII GPIO2 needs unused COL on a full-duplex-only board.
 };
 /// @brief Retained interface words and intent, distinct from observed working traffic.
 struct InterfaceSnapshot {
@@ -1247,7 +1247,7 @@ struct InterfaceSnapshot {
   uint64_t observedAtUs{0}; ///< Conservative completion upper bound in microseconds.
   Status lastStatus{Err::RESULT_NOT_AVAILABLE,0,"No interface observation"}; ///< Last apply/replay status.
   Variant variant{Variant::UNKNOWN}; ///< Part declaration associated with these register words.
-  uint16_t savedIoctrl1{0}; ///< Historical pre-transition IOCTRL1 used for lower mux restoration.
+  uint16_t savedIoctrl1{0}; ///< IOCTRL1 sampled before the latest RMII edge. Interrupted entry retains this history through restoration.
   bool modeRecipePending{false}; ///< Preflight or a partial effect requires completing the retained transition.
   bool modeRestartAccepted{false}; ///< The transition restart received a completed write receipt.
   bool modeRestartUncertain{false}; ///< The restart may have executed. A confirmed HARD reset resolves it.
@@ -2282,7 +2282,7 @@ private:
                         bool readback = false) const noexcept;
   void _nextQualityRow() noexcept;
   Status _finishQuality(Status status) noexcept;
-  enum class InterfaceStep : uint8_t { PREFLIGHT, APPLY, VERIFY, FOLLOWER_TIMING, CLOCK_STATUS, PHASE_READ, PHASE_COMMAND, COMPLETE };
+  enum class InterfaceStep : uint8_t { PREFLIGHT, PREFLIGHT_COL_MUX, APPLY, VERIFY, FOLLOWER_TIMING, CLOCK_STATUS, PHASE_READ, PHASE_COMMAND, COMPLETE };
   InterfaceSnapshot _interface{};
   InterfaceResult _interfaceResult{};
   InterfaceStep _interfaceStep{InterfaceStep::COMPLETE};
@@ -2488,10 +2488,13 @@ private:
   enum class P22ModeStep : uint8_t { READ_MODE, READ_MUX, WRITE_MODE, WRITE_MUX, RESTART, WAIT_RESTART, RESTORE_MUX, VERIFY_MUX, VERIFY_MODE };
   P22ModeStep _p22ModeStep{P22ModeStep::READ_MODE};
   uint16_t _p22PriorMode{}, _p22SavedMux{};
-  bool _p22RecipePending{}, _p22Entering{}, _p22MuxValid{};
+  // HARD can end the old restart sequence while its displaced GPIO1
+  // settings still need restoring across the next boot-to-RMII edge.
+  bool _p22RecipePending{}, _p22KeepSavedMux{}, _p22MuxValid{};
   bool _p22RestartUncertain{}, _p22RestartAccepted{}, _p22ModeVerified{};
   void _beginP22Mode() noexcept;
   MdioBatch _p22ModeBatch() const noexcept;
+  ConfigurationMismatch _checkP22Mux(uint16_t word, bool completeRecipe) const noexcept;
   Status _advanceP22Mode(Status status, bool called, const MdioBatch& batch) noexcept;
   Status _admitP22Mode(const IoBudget& budget, uint64_t upper) const noexcept;
   InitStep _initStep{InitStep::IDENTIFY};

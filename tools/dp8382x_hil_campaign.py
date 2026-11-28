@@ -603,8 +603,9 @@ class Campaign:
             self.check_role(row)
         elif self.p22:
             require(copper_straps_match(int(row.fields["sor1"]), int(row.fields["sor2"]),
-                                        self.expected["interface"], self.expected["address"]),
-                    row, "latched straps disagree with functional copper, interface or PHY address")
+                                        self.expected["interface"], self.expected["address"],
+                                        self.session.fields.get("rmii_role")),
+                    row, "latched straps disagree with the declared copper board or RMII clock role")
 
     def vod(self):
         row = yield from self.read("registers read mmd 31 0x030E")
