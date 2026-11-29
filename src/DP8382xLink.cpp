@@ -57,7 +57,42 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   if (_stopped) {
     return fail(Status::Error(Err::BUSY, "Controller report fault", static_cast<int32_t>(BusyDetail::CONTROLLER_QUARANTINED)));
   }
-  if (_config.medium == Medium::FIBER) {
+  const bool fiber = _config.medium == Medium::FIBER;
+  if (budget.maxFrames < (fiber ? 4U : 10U)) { return fail(linkTimeout(TimeoutDetail::FRAME_BUDGET)); }
+  uint64_t raw = 0, upper = 0;
+  _active = true; // Clock callbacks also obey the no-reentry contract.
+  const auto clockStatus = _sampleTime(raw, upper);
+  _active = false;
+  if (!clockStatus.ok()) { return fail(clockStatus); }
+  if (raw >= budget.deadlineUs) { return fail(linkTimeout(TimeoutDetail::DEADLINE)); }
+  // A collector read can invalidate the old snapshot mid-pass. Count the
+  // completed observation against its entry state on both media.
+  const bool previouslyStale = _link.stale;
+  const uint32_t previousChanges = _link.changes;
+  const auto publish = [&](LinkSnapshot& next) {
+    next.valid = true;
+    next.stale = false;
+    next.timeValid = true;
+    next.observedSinceUs = raw;
+    next.observedAtUs = _lastTimeUs + _config.transport.bounds.clockLagUs;
+    next.lastRefreshStatus = Status::Ok();
+    next.change = !_link.valid ? LinkChange::FIRST_VALID : previouslyStale ? LinkChange::REGAINED :
+        sameLink(next, _link) ? LinkChange::REPEATED : LinkChange::CHANGED;
+    next.observations = _link.observations;
+    if (next.observations != std::numeric_limits<uint32_t>::max()) { ++next.observations; }
+    next.changes = previousChanges;
+    if (next.change != LinkChange::REPEATED && next.changes != std::numeric_limits<uint32_t>::max()) { ++next.changes; }
+    if (!next.linkUp || next.negotiation != NegotiationState::COMPLETE ||
+        !next.resolvedModeValid || next.speed != LinkSpeed::MBPS_100 || next.duplex != Duplex::FULL ||
+        next.change != LinkChange::REPEATED) {
+      _eee.stale = true; _eee.negotiatedValid = false;
+    }
+    if (next.change != LinkChange::REPEATED) { _signalQuality.stale = true; }
+    snapshot = _link = next;
+    _evidence.lastStatus = Status::Ok();
+    return Status::Ok();
+  };
+  if (fiber) {
     // SNLA437A section 2.3.4: these indications may remain fixed. Capture
     // the mirrored evidence before BMSR clears it. Only maintenance may restart.
     MdioBatch batch;
@@ -73,31 +108,15 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
     const auto& words = _transport.lastBatch.frames;
     _retainOwnedMode(words[1].value);
     LinkSnapshot next;
-    next.valid = true;
-    next.stale = false;
     next.changeTracked = false;
-    next.timeValid = true;
-    next.observedAtUs = _lastTimeUs + _config.transport.bounds.clockLagUs;
     next.rawBmcr = words[1].value;
     next.rawPhystsFinal = next.rawPhystsFirst = words[2].value;
     next.rawBmsrFinal = next.rawBmsrFirst = words[3].value;
     next.negotiation = (next.rawBmcr & cmd::MASK_BMCR_AN_ENABLE) ? NegotiationState::UNKNOWN : NegotiationState::DISABLED;
-    next.change = !_link.valid ? LinkChange::FIRST_VALID : LinkChange::REPEATED;
-    next.observations = _link.observations;
-    if (next.observations != std::numeric_limits<uint32_t>::max()) { ++next.observations; }
-    next.lastRefreshStatus = _evidence.lastStatus = Status::Ok();
-    snapshot = _link = next;
-    return Status::Ok();
+    return publish(next);
   }
-  if (budget.maxFrames < 10U) { return fail(linkTimeout(TimeoutDetail::FRAME_BUDGET)); }
   // Reserve the sum of both callback bounds before consuming the first latch.
   // _execute rechecks each actual submission against the same absolute deadline.
-  uint64_t raw = 0, upper = 0;
-  _active = true; // Clock callbacks also obey the no-reentry contract.
-  const auto clockStatus = _sampleTime(raw, upper);
-  _active = false;
-  if (!clockStatus.ok()) { return fail(clockStatus); }
-  if (raw >= budget.deadlineUs) { return fail(linkTimeout(TimeoutDetail::DEADLINE)); }
   const auto& bounds = _config.transport.bounds;
   const uint64_t bound = uint64_t{2} * bounds.fixedUs + uint64_t{10} * bounds.frameUs;
   if (upper >= budget.deadlineUs || bound >= budget.deadlineUs - upper) {
@@ -116,11 +135,6 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
       cmd::REG_PHYSTS, cmd::REG_BMSR};
   const bool mirrorClearedByBmsr = isA(_config.variant) || _config.variant == Variant::DP83825I || p22;
   const auto* addresses = mirrorClearedByBmsr ? aOrder : originalOrder;
-  // The collector can invalidate the old link while consuming a prefix of this
-  // pass. Compare a complete coherent observation to the state at entry so
-  // a single up-to-down transition counts once. Failures keep the stale prefix.
-  const bool previouslyStale = _link.stale;
-  const uint32_t previousChanges = _link.changes;
   uint16_t words[10]{};
   IoBudget remaining = budget;
   _evidence.lastRequested = evidenceBit(EvidenceSource::BMSR) | evidenceBit(EvidenceSource::PHYSTS) |
@@ -220,27 +234,6 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
       ((next.rawPhystsFirst ^ next.rawPhystsFinal) & (cmd::MASK_PHYSTS_SPEED | cmd::MASK_PHYSTS_DUPLEX)) != 0U) {
     return fail(Status::Error(Err::BUSY, "Resolved mode changed during observation", static_cast<int32_t>(BusyDetail::OBSERVATION_CHANGED)));
   }
-  next.valid = true;
-  next.stale = false;
-  next.timeValid = true;
-  next.observedSinceUs = raw;
-  next.observedAtUs = _lastTimeUs + bounds.clockLagUs;
-  next.lastRefreshStatus = Status::Ok();
-  next.change = !_link.valid ? LinkChange::FIRST_VALID : previouslyStale ? LinkChange::REGAINED :
-      sameLink(next, _link) ? LinkChange::REPEATED : LinkChange::CHANGED;
-  next.observations = _link.observations;
-  if (next.observations != std::numeric_limits<uint32_t>::max()) { ++next.observations; }
-  next.changes = previousChanges;
-  if (next.change != LinkChange::REPEATED && next.changes != std::numeric_limits<uint32_t>::max()) { ++next.changes; }
-  if (!next.linkUp || next.negotiation != NegotiationState::COMPLETE ||
-      !next.resolvedModeValid || next.speed != LinkSpeed::MBPS_100 || next.duplex != Duplex::FULL ||
-      next.change != LinkChange::REPEATED) {
-    _eee.stale = true; _eee.negotiatedValid = false;
-  }
-  if (next.change != LinkChange::REPEATED) { _signalQuality.stale = true; }
-  _link = next;
-  _evidence.lastStatus = Status::Ok();
-  snapshot = next;
-  return Status::Ok();
+  return publish(next);
 }
 } // namespace DP8382x

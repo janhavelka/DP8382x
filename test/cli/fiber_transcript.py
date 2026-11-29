@@ -44,10 +44,11 @@ class FiberTranscript(unittest.TestCase):
 
     def test_declared_medium_is_independent_of_software_and_samples(self):
         for simulated in ("--strap-medium", "--live-medium"):
-            rows = terminal(invoke(b"session mismatch\ncached health\nconnection initialize none\n",
+            rows = terminal(invoke(b"session mismatch\ncached health\nconnection initialize none\ncached link\n",
                                    "--variant", "DP83822IF", "--mii", "--fiber", simulated, "copper"))
             self.assertEqual((rows[0]["medium"], rows[1]["initialized"], rows[2]["primary"]),
                              ("fiber", "0", "CONFIG_MISMATCH"))
+            self.assertEqual((rows[3]["valid"], rows[3]["stale"], rows[3]["change_tracked"]), ("0", "1", "0"))
         for sd in ((), ("--sd-strap",), ("--sd-wired",)):
             rows = terminal(invoke(b"session sd\nfiber straps\nconfiguration apply fx half low 0 15\n",
                                    "--variant", "DP83822HF", "--mii", "--fiber", *sd))

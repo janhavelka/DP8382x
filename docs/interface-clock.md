@@ -172,6 +172,9 @@ require both 0009=0002 and the opaque 0457=0410. Its inverse is undocumented.
 Normal profiles leave 0457 alone. IF/HF optical profiles support MII and RMII.
 Recovered clock routing requires tracked partner evidence and is gated on FX.
 GPIO1 clock output conflicts with SD wiring or the strap-selected input.
+HARD rechecks this ownership before restoring a previously granted clock.
+On FX, compatibility writes preserve CR2[3]. Requesting conditional MII
+isolation returns INVALID_CONFIG before any clock or MDIO callback.
 Software RMII entry that would tri-state a selected SD input is rejected.
 FX+RGMII remains source-gated. [Optical profiles](api-contracts.md#dp83822if-and-hf-optical-profiles)
 [Application example](../examples/portable/Interface.h) and

@@ -1237,7 +1237,7 @@ struct InterfaceSettings {
   uint8_t miiPhaseCode{0}; ///< TXCPSR[3:0], 0..15. A count changes TX_CLK relative to XI by 4 ns.
   bool dp83822CompatibilityOwned{false}; ///< Own applicable CR1, CR2, PHYSCR and GENCFG compatibility fields.
   bool enhancedRmii{false}; ///< CR1[9] disqualifies false carrier in RMII.
-  bool isolateMiiWhenLinked{false}; ///< CR2[3] enables the conditional MII isolation function.
+  bool isolateMiiWhenLinked{false}; ///< CR2[3] isolates MII on copper 100BASE-TX half duplex or either 10BASE-Te duplex.
   bool idleRxError{false}; ///< CR2[2] detects receive symbol error during idle.
   bool rmiiRxClk{false}; ///< CR2[0] references RMII RX data to RX_CLK instead of XI.
   bool bypassRecoveredFifo{false}; ///< RCSR[6]=0. RMII recovered-clock mode requires RX_CLK wiring.
@@ -1963,6 +1963,9 @@ public:
   void resetStatistics() noexcept;
 
   /// @brief Restart the optical circuitry and collect two BMSR words under the application owner.
+  /// A possible restart interrupts counter and event history. A valid effect-free
+  /// rejection preserves that history. A failed or contradictory CR2 guard
+  /// independently withdraws the board and cached link evidence.
   /// @param[in] maintenanceAdmitted Explicit foreground authorization for link disruption.
   /// @param[in] waitUs Positive application-selected settling interval in microseconds.
   /// @param[in] budget Exclusive aggregate operation deadline and frame allowance.
@@ -2533,7 +2536,7 @@ private:
   MdioBatch _p22ModeBatch() const noexcept;
   ConfigurationMismatch _checkP22Mux(uint16_t word, bool completeRecipe) const noexcept;
   Status _advanceP22Mode(Status status, bool called, const MdioBatch& batch) noexcept;
-  Status _admitP22Mode(const IoBudget& budget, uint64_t upper) const noexcept;
+  Status _admitP22Mode(P22ModeStep step, const IoBudget& budget, uint64_t upper) const noexcept;
   InitStep _initStep{InitStep::IDENTIFY};
   uint64_t _tokenCounter{0};
   uint64_t _pollTimeUs{0};

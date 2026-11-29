@@ -1,5 +1,36 @@
 // Section 7.4.4 and tables 8-11/84. Check the positioned CR2 write in both
 // directions, with explicit board authority and the boot word restored by HARD.
+void combinedTransitions() {
+  for (const bool limitTime : {false, true}) for (const bool sufficient : {false, true}) {
+    Bus b; Driver d; auto c = b.board(Variant::DP83822IF, 1);
+    b.bootFiber = false;
+    b.rcsr = 0;
+    b.sor1 = 0x0CC3;
+    b.reset();
+    c.dp83822BootMedium = Dp83822BootMedium::COPPER;
+    c.dp83822BootInterface = Dp83822BootInterface::MII_25MHZ;
+    c.dp83822TransitionAdmitted = true;
+    OperationToken token;
+    auto allowance = budget();
+    // 17 preflight frames, then 3 to select FX, 26 for RMII, 6 for forced mode.
+    if (limitTime) {
+      const uint64_t beforeSelect = b.now + 17 * 2 + 1;
+      allowance.io.deadlineUs = beforeSelect + 35 * 4 + 15 * 8 + 11 + 2 + (sufficient ? 1 : 0);
+    } else {
+      allowance.io.maxFrames = sufficient ? 52 : 51;
+    }
+    CHECK(d.bind(c).ok() && d.startInitialize({ResetKind::NONE}, allowance, token).inProgress());
+    const auto result = finish(d, b, token);
+    if (sufficient) {
+      CHECK(result.status.ok() && result.persistentRestored && b.trace.size() == 52);
+      CHECK(b.c22[10] == 0x4082 && b.c22[23] == 0x0020 && b.vendor[0x0462] == 0x4300);
+    } else {
+      CHECK(result.status.is(Err::OPERATION_TIMEOUT) && !result.mutationPossible && !result.cleanupOwed);
+      CHECK(b.trace.size() == 17 && b.c22[10] == 0x0082 && b.c22[23] == 0);
+    }
+  }
+}
+
 void mediumTransitions() {
   for (const auto grade : {Variant::DP83822IF, Variant::DP83822HF}) {
     for (const bool bootFiber : {false, true}) {

@@ -97,6 +97,9 @@ Status DP8382x::_validateInterface(const InterfaceSettings& settings) const noex
   }
   if (settings.isolate && !settings.isolationOwned) { return interfaceConfig("Isolation requires explicit ownership"); }
   if (p22) {
+    if (_config.medium == Medium::FIBER && settings.isolateMiiWhenLinked) {
+      return interfaceConfig("Conditional MII isolation requires copper");
+    }
     if (_config.medium == Medium::FIBER && recoveredClock(settings)) {
       return interfaceConfig("Recovered clock requires a change-tracked partner indication");
     }
@@ -244,7 +247,8 @@ bool DP8382x::_interfaceRowValue(uint8_t row,uint16_t& address,uint16_t& mask,ui
     switch (row) {
       case 0: address=0x09; mask=rmii ? 0x0202 : 2;
         value=(settings.enhancedRmii ? 0x0200 : 0) | (settings.fastRxDv ? 2 : 0); break;
-      case 1: address=0x0A; mask=static_cast<uint16_t>(6U | (rmii ? 1U : 0U) | (settings.interface==MacInterface::MII ? 8U : 0U));
+      case 1: address=0x0A; mask=static_cast<uint16_t>(6U | (rmii ? 1U : 0U) |
+              (settings.interface==MacInterface::MII && _config.medium==Medium::COPPER ? 8U : 0U));
         value=(settings.isolateMiiWhenLinked ? 8 : 0) | (settings.idleRxError ? 4 : 0) |
               (settings.oddNibbleDisable ? 2 : 0) | (settings.rmiiRxClk ? 1 : 0); break;
       case 2: address=0x11; mask=0x10; value=settings.collisionFullDuplex ? 0x10 : 0;

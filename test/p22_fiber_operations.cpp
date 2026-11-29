@@ -19,8 +19,8 @@ struct Bus {
   uint16_t bmsr[2]{0, 4};
   unsigned bmsrReads{}, clocks{}, calls{}, restarts{};
   uint64_t now{100};
-  int failFrame{-1}, releaseCall{-1}, corruptFrame{-1};
-  bool ambiguous{}, bootFiber{true};
+  int failFrame{-1}, deniedCall{-1}, releaseCall{-1}, corruptFrame{-1};
+  bool ambiguous{}, invalidReceipt{}, bootFiber{true};
   uint16_t corruptMask{0x2041};
   std::vector<size_t> callStarts;
   void reset() {
@@ -56,6 +56,10 @@ struct Bus {
     b.callStarts.push_back(b.trace.size());
     CHECK(batch.frameCount <= budget.maxFrames && batch.phyAddress == 1);
     BatchResult r; r.status = r.releaseStatus = Status::Ok(); r.controllerReusable = true;
+    if (static_cast<int>(call) == b.deniedCall) {
+      r.status = Status::Error(Err::OPERATION_TIMEOUT, "No frames admitted", static_cast<int32_t>(TimeoutDetail::BOUND_ADMISSION));
+      return r;
+    }
     for (uint8_t i = 0; i < batch.frameCount; ++i) {
       const auto& q = batch.frames[i];
       auto& f = r.frames[i];
@@ -75,12 +79,14 @@ struct Bus {
         if (q.kind == FrameKind::WRITE) {
           if (reg == 13) { b.mode = word; }
           else if (reg == 14 && !indirect) { b.selected = word; }
-          else if (indirect && b.mode == 0x401F) { b.vendor[target] = word; }
+          else if (indirect && b.mode == 0x401F) {
+            (target < 32 ? b.c22[target] : b.vendor[target]) = word;
+          }
           else if (reg == 31 && word == 0x8000) { b.reset(); }
           else if (reg == 31 && word == 0x4000) { ++b.restarts; b.bmsrReads = 0; }
           else if (reg != 14) { b.c22[reg] = word & (reg == 0 ? 0x7DFFU : 0xFFFFU); }
         } else {
-          word = indirect ? (b.mode == 0x401F ? b.vendor[target] : uint16_t{0}) :
+          word = indirect ? (b.mode == 0x401F ? (target < 32 ? b.c22[target] : b.vendor[target]) : uint16_t{0}) :
                  reg == 1 ? b.bmsr[b.bmsrReads++ == 0 ? 0 : 1] : b.c22[reg];
           if (frame == b.corruptFrame) { word ^= b.corruptMask; }
         }
@@ -89,6 +95,7 @@ struct Bus {
       b.now += 2;
       if (frame == b.failFrame) {
         f.effectPossible = b.ambiguous;
+        f.valueValid = b.invalidReceipt;
         r.status = {Err::MDIO_TIMEOUT, -65, "Injected frame timeout"}; break;
       }
       f.completed = true;
@@ -205,23 +212,152 @@ void refresh() {
     CHECK(sample.raw == b.bmsr[1]);
   }
 }
+
+void opticalLinkHistory() {
+  Bus b; Driver d; CHECK(d.bind(b.board(Variant::DP83822IF, 0)).ok());
+  CHECK(!d.linkSnapshot().valid && !d.linkSnapshot().changeTracked);
+  if (!initialize(d, b)) { CHECK(false); return; }
+  LinkSnapshot link;
+  b.c22[0x10] = 1;
+  b.bmsr[0] = b.bmsr[1] = 4;
+  for (unsigned i = 0; i < 3; ++i) {
+    if (i == 2) {
+      CHECK(d.readLinkStatus(link, {1000000, 3}).is(Err::OPERATION_TIMEOUT));
+      CHECK(d.linkSnapshot().stale && d.linkSnapshot().changes == 2);
+    }
+    const auto start = b.now;
+    CHECK(d.readLinkStatus(link, budget().io).ok());
+    CHECK(link.valid && !link.stale && !link.changeTracked && !link.linkUp && !link.resolvedModeValid);
+    CHECK(link.timeValid && link.observedSinceUs == start && link.observedAtUs == start + 9);
+    CHECK(link.change == (i == 2 ? LinkChange::REGAINED : i == 1 ? LinkChange::REPEATED : LinkChange::FIRST_VALID));
+    CHECK(link.changes == (i == 2 ? 3U : 1U) && link.observations == i + 1);
+  }
+  CHECK(b.restarts == 0);
+}
+
+void opticalInterfaceOwnership() {
+  InterfaceSettings settings;
+  settings.interface = MacInterface::MII;
+  settings.referenceClockMHz = 25;
+  settings.maintenanceAdmitted = settings.macStopped = settings.pinsAvailable = true;
+  settings.referenceClockStable = settings.managementClockAvailable = settings.clockChangeApproved = true;
+  InterfaceResult result;
+
+  for (const bool sdFirst : {false, true}) {
+    Bus b; Driver d; auto c = b.board(Variant::DP83822HF, 0);
+    c.dp83822SignalDetectWired = sdFirst;
+    if (!sdFirst) { b.sor1 = b.vendor[0x0467] = 0x08C3; }
+    CHECK(d.bind(c).ok() && initialize(d, b));
+    auto clock = settings;
+    clock.clockPinGrants = 1;
+    clock.gpioClock[0] = Dp83822ClockSource::XI;
+    if (sdFirst) {
+      CHECK(configure(d, b, profile(0, 0, Duplex::FULL)).status.ok());
+      const auto calls = b.calls, clocks = b.clocks;
+      CHECK(d.configureInterface(clock, result, budget().io).is(Err::INVALID_CONFIG));
+      CHECK(b.calls == calls && b.clocks == clocks);
+    } else {
+      CHECK(d.configureInterface(clock, result, budget().io).ok() && (b.vendor[0x0462] & 0x77) == 0x13);
+      b.sor1 = 0x0BC3; // HARD enables SD on the formerly available pin.
+      const auto first = b.trace.size();
+      CHECK(!initialize(d, b, ResetKind::HARD) && !d.isInitialized());
+      CHECK(b.vendor[0x0462] == 0);
+      for (size_t i = first; i < b.trace.size(); ++i) {
+        CHECK(b.trace[i].kind != FrameKind::WRITE || b.trace[i].target != 0x0462);
+      }
+    }
+  }
+
+  Bus b; Driver d; auto c = b.board(Variant::DP83822IF, 0);
+  c.dp83822Ioctrl1OwnedMask = 7;
+  c.dp83822Ioctrl1OwnedValue = 3;
+  CHECK(d.bind(c).is(Err::INVALID_CONFIG) && b.calls == 0 && b.clocks == 0);
+  c.dp83822Ioctrl1OwnedValue = 0;
+  CHECK(d.bind(c).ok() && initialize(d, b));
+  b.c22[0x10] = 1; // An optical status bit can stay high after path loss.
+  const auto calls = b.calls, clocks = b.clocks;
+  auto recovered = settings;
+  recovered.clockPinGrants = 2;
+  recovered.gpioClock[1] = Dp83822ClockSource::RECOVERED_125MHZ;
+  CHECK(d.configureInterface(recovered, result, budget().io).is(Err::INVALID_CONFIG));
+  settings.dp83822CompatibilityOwned = settings.isolateMiiWhenLinked = true;
+  CHECK(d.configureInterface(settings, result, budget().io).is(Err::INVALID_CONFIG));
+  CHECK(b.calls == calls && b.clocks == clocks);
+  b.c22[10] |= 8; // Table 8-11 limits bit 3 to a copper link.
+  settings.isolateMiiWhenLinked = false;
+  settings.idleRxError = true;
+  CHECK(d.configureInterface(settings, result, budget().io).ok());
+  CHECK((b.c22[10] & 0x400C) == 0x400C);
+}
+
 void interruptedRefresh() {
-  for (int cut = 0; cut < 11; ++cut) for (const bool ambiguous : {false,true}) {
+  for (int cut = 0; cut < 12; ++cut) for (const bool ambiguous : {false,true}) {
     Bus b; Driver d; CHECK(d.bind(b.board(Variant::DP83822HF, 0)).ok());
     if (!initialize(d, b)) { CHECK(false); return; }
+    CHECK(d.clearEvidence().ok());
+    b.c22[0x12] = 0x0400;
+    b.c22[0x14] = 3;
+    b.c22[0x15] = 7;
+    LinkSnapshot link;
+    CounterSnapshot counters;
+    CHECK(d.readLinkStatus(link, budget().io).ok() && link.valid && !link.stale);
+    CHECK(d.collectEvents(counters, budget().io).ok() && counters.valid && !counters.stale);
+    CHECK(counters.falseCarrierTotal == 3 && counters.rawRecr == 7 && counters.misr1Events == 0x0400);
+    CHECK(!d.linkSnapshot().stale);
     OperationToken t;
     b.ambiguous = ambiguous;
     if (cut < 8) { b.failFrame = static_cast<int>(b.trace.size()) + cut; }
-    else { b.releaseCall = static_cast<int>(b.calls) + cut - 8; }
+    else if (cut < 11) { b.releaseCall = static_cast<int>(b.calls) + cut - 8; }
+    else { b.deniedCall = static_cast<int>(b.calls) + 1; }
     CHECK(d.startFiberRefresh(true, 37, budget(), t).inProgress());
     const auto result = finish(d, b, t);
-    CHECK(result.status.is(cut < 8 ? Err::MDIO_TIMEOUT : Err::MDIO_ERROR));
+    CHECK(result.status.is(cut < 8 ? Err::MDIO_TIMEOUT : cut < 11 ? Err::MDIO_ERROR : Err::OPERATION_TIMEOUT));
     const auto s = d.fiberRefreshSnapshot();
     CHECK(s.firstValid == (cut == 7 || cut == 10));
     CHECK(s.secondValid == (cut == 10));
     CHECK(s.forceLinkKnown == (cut >= 4));
     CHECK(result.commandAccepted == (cut == 6 || cut == 7 || cut == 9 || cut == 10));
-    CHECK(result.cleanupOwed == (result.commandAccepted || (cut == 5 && ambiguous)));
+    const bool restartPossible = result.commandAccepted || (cut == 5 && ambiguous);
+    CHECK(result.cleanupOwed == restartPossible && result.mutationPossible == restartPossible);
+    CHECK(result.mutationAttempted == (cut == 5 || result.commandAccepted));
+    const auto evidence = d.evidenceSnapshot();
+    const auto& irq = evidence.samples[static_cast<unsigned>(EvidenceSource::MISR1)];
+    const auto& errors = evidence.samples[static_cast<unsigned>(EvidenceSource::RECR)];
+    CHECK(irq.valid && irq.raw == 0x0400 && irq.discontinuous == restartPossible);
+    CHECK(errors.valid && errors.sampledSum == 7 && errors.counterLowerBound == restartPossible);
+    CHECK(irq.stale == restartPossible && errors.stale == restartPossible);
+    CHECK(d.counterSnapshot().stale == restartPossible);
+    // A failed CR2 observation also withdraws board proof. A denied batch
+    // or a valid FX guard followed by an effect-free rejection preserves it.
+    CHECK(d.linkSnapshot().stale == (restartPossible || cut == 4));
+    CHECK(d.linkSnapshot().observedAtUs == link.observedAtUs);
+    if ((cut == 5 && !ambiguous) || cut == 11) {
+      CHECK(d.isInitialized() && d.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+      CHECK(d.startFiberRefresh(true, 37, budget(), t).inProgress());
+      CHECK(finish(d, b, t).status.ok());
+    }
+    if ((cut == 5 && ambiguous) || cut == 7) {
+      const auto failedToken = t.value;
+      const auto calls = b.calls, clocks = b.clocks;
+      CHECK(d.startFiberRefresh(true, 37, budget(), t).is(Err::BUSY));
+      CHECK(t.value == failedToken && b.calls == calls && b.clocks == clocks);
+      CHECK(initialize(d, b, ResetKind::NONE) && !d.operationSnapshot().cleanupOwed);
+      CHECK(d.fiberRefreshSnapshot().tokenValue == failedToken && result.cleanupOwed);
+    }
+  }
+  {
+    Bus b; Driver d; CHECK(d.bind(b.board(Variant::DP83822HF, 0)).ok());
+    CHECK(initialize(d, b) && d.clearEvidence().ok());
+    CounterSnapshot counters;
+    CHECK(d.collectEvents(counters, budget().io).ok());
+    b.failFrame = static_cast<int>(b.trace.size()) + 5;
+    b.invalidReceipt = true; // A failed write cannot return a valid read value.
+    OperationToken token;
+    CHECK(d.startFiberRefresh(true, 37, budget(), token).inProgress());
+    const auto failed = finish(d, b, token);
+    CHECK(failed.status.is(Err::MDIO_ERROR) && !failed.commandAccepted && failed.mutationPossible && failed.cleanupOwed);
+    CHECK(failed.failingBatch.effectPossible && failed.failingBatch.violation == TransportViolation::FRAME_REPORT);
+    CHECK(d.counterSnapshot().stale && d.evidenceSnapshot().samples[static_cast<unsigned>(EvidenceSource::MISR1)].discontinuous);
   }
   for (unsigned pass = 0; pass < 4; ++pass) {
     Bus b; Driver d; CHECK(d.bind(b.board(Variant::DP83822HF, 0)).ok());
@@ -436,7 +572,8 @@ void profileBounds() {
 }
 
 int main() {
-  vectors(); invalidIntent(); interruptedControls(); profileBounds(); refresh(); interruptedRefresh(); mediumTransitions();
+  vectors(); invalidIntent(); interruptedControls(); profileBounds(); refresh(); interruptedRefresh();
+  opticalLinkHistory(); opticalInterfaceOwnership(); mediumTransitions(); combinedTransitions();
   std::printf("%u checks; %u failures\n", test::checks, test::failures);
   return test::failures ? 1 : 0;
 }

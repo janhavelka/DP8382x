@@ -166,8 +166,10 @@ Status DP8382x::_advanceFiberRefresh(Status status, bool called) noexcept {
     _result.mutationCompleted = _result.commandAccepted;
     _result.mutationPossible = called && (command.completed || command.effectPossible || command.valueValid ||
                                           _transport.violation != TransportViolation::NONE);
+    if (called && _transport.violation != TransportViolation::NONE) { _result.failingBatch.effectPossible = true; }
     if (_result.mutationPossible) {
       _invalidateLink();
+      _markEvidenceDiscontinuous();
       // The latest post-callback clock upper bound also covers a failed write
       // with possible effects. Preserve the interval across cancel/takeResult.
       _quietPending = true;

@@ -53,12 +53,12 @@ ConfigurationMismatch DP8382x::_checkP22Mux(uint16_t word, bool completeRecipe) 
   return {(word & mask) != expected, true, 31, 0x0462, mask, expected, word};
 }
 
-Status DP8382x::_admitP22Mode(const IoBudget& budget, uint64_t upper) const noexcept {
+Status DP8382x::_admitP22Mode(P22ModeStep step, const IoBudget& budget, uint64_t upper) const noexcept {
   // Reserve a full possible edge before the consuming RCSR read, and again
   // before its first target write. Hardware may need more than one status poll.
   uint32_t frames = 0, callbacks = 0, wait = 0;
   const bool rmii = _config.interface == MacInterface::RMII;
-  switch (_p22ModeStep) {
+  switch (step) {
     case P22ModeStep::READ_MODE:
       if (_operation.kind == OperationKind::VERIFY) {
         frames = _p22MuxValid ? 5U : 1U;

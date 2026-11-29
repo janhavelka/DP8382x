@@ -602,6 +602,10 @@ retains normalized release evidence independently of the operation status.
   | No temporary active | `startInitialize` with any reset; `startVerify`; `startConfigure` only if a CONFIGURE operation set the barrier |
   | Everything else | Other starts and raw and typed direct writes return BUSY/CLEANUP_REQUIRED. `end` and `bind` return BUSY/CLEANUP_REQUIRED only while `cleanupOwed`; after `abandonCleanup` they are admitted even with `temporaryMayBeActive` set |
 
+  The explicit IF/HF optical refresh starts with verified settings. Its digital
+  restart retains the registers. Completing the wait and both reads leaves the
+  slot free of debt. Failure after a possible restart sets the barrier.
+
   `cleanupOwed` clears only on: a successful owning stop; a successful `startInitialize` with `persistentRestored`; a successful
   `startConfigure` admitted by the row above; `invalidateDeviceState` with EXTERNAL_RESET or EXTERNAL_POWER_ON; or `abandonCleanup`.
   **`startVerify` never clears it**, because stable bits cannot prove opaque recipe state, and it is rejected while a
@@ -987,7 +991,9 @@ MII and both RMII clock roles support forced 100/half and 100/full. With
 `dp83822BootMedium = AS_WIRED`, both strap latches and active CR2 must
 agree with the declaration. On a software-selected board, declare the boot
 medium explicitly. Initialization observes the straps and CR2, changes bit
-14 by guarded read/modify/write and verifies the complete word. HARD
+14 by guarded read/modify/write and verifies the complete word. If the MAC
+interface also changes, admission reserves its frames, callbacks and restart
+wait before the medium write. HARD
 rediscovers the latched boot medium before replay. Capabilities report
 the physical grade's copper and fiber masks and the selected medium's mask.
 
@@ -1012,7 +1018,12 @@ issues the literal restart, waits for the caller's positive interval in
 microseconds and reads BMSR twice through the collector. Check terminal and
 release status and the token on `fiberRefreshSnapshot()`. The second valid
 word reports the indication at that instant, including any force-link
-override. The first word survives a failed second read. TI gives no fixed
+override. The first word survives a failed second read. A valid receipt
+showing the restart had no effect preserves interrupt and counter history.
+A denied command batch or a matching CR2 guard followed by an effect-free
+rejection leaves the prior board and link evidence usable. A failed or
+contradictory guard withdraws that board proof. A possible restart marks
+collector history discontinuous. TI gives no fixed
 settling time. SNLA437A section 2.3.4 qualifies BMSR latch-low in table 8-2
 and the SD drop description in table 8-83. Applying the same tracking
 limitation to PHYSTS is inferred from its link mirror in table 8-16.

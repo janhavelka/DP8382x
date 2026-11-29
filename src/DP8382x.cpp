@@ -592,6 +592,9 @@ Status DP8382x::bind(const Config& config) noexcept {
     if ((owned & ~0x7777U) != 0U || (value & ~owned) != 0U) {
       return Status::Error(Err::INVALID_CONFIG, "Invalid GPIO owner mask or value");
     }
+    if (config.dp83822SignalDetectWired && (value & 7U)) {
+      return Status::Error(Err::INVALID_CONFIG, "GPIO1 output conflicts with signal-detect wiring");
+    }
     const bool targetRmii = config.interface == MacInterface::RMII;
     const bool bootRmii = config.dp83822BootInterface == Dp83822BootInterface::RMII_LEADER_25MHZ ||
                           config.dp83822BootInterface == Dp83822BootInterface::RMII_FOLLOWER_50MHZ;
@@ -640,6 +643,7 @@ Status DP8382x::bind(const Config& config) noexcept {
   }
   _fiberRefresh = {};
   _link = {};
+  _link.changeTracked = config.medium != Medium::FIBER;
   _configuring = false;
   _cleanupOwner = OperationKind::NONE;
   _identity.declaredVariant = config.variant;
@@ -961,8 +965,9 @@ Status DP8382x::_dp83822BoardStatus(bool allowBoot) const noexcept {
       (!pins.signalDetect || !_config.dp83822SignalDetectWired)) {
     return Status::Error(Err::CONFIG_MISMATCH, "Owned SD polarity lacks its strapped and wired input");
   }
-  if (pins.signalDetect && (_config.dp83822Ioctrl1OwnedMask & _config.dp83822Ioctrl1OwnedValue & 7U)) {
-    return Status::Error(Err::INVALID_CONFIG, "Board GPIO1 output conflicts with strap-selected SD");
+  if (pins.signalDetect && ((_config.dp83822Ioctrl1OwnedValue & 7U) ||
+      (_interface.desiredValid && _interface.desired.gpioClock[0] != Dp83822ClockSource::UNOWNED))) {
+    return Status::Error(Err::INVALID_CONFIG, "GPIO1 output conflicts with strap-selected SD");
   }
   if (pins.signalDetect && _config.dp83822TransitionAdmitted && pins.interface != MacInterface::RMII &&
       _config.interface == MacInterface::RMII) {
@@ -1707,8 +1712,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       _bistIntervalActivity = false;
     }
     if (target && address == 0x001BU && frame.kind == FrameKind::READ && completed) { _bistCapturePending = false; }
-    // A raw target write cannot establish configuration trust, even on success.
-    if (target && frame.kind == FrameKind::WRITE &&
+    // The optical refresh owner handles its restart from the audited command
+    // receipt. A rejected attempt alone does not interrupt collector history.
+    const bool opticalRestart = _polling && _operation.kind == OperationKind::FIBER_REFRESH && address == cmd::REG_PHYRCR;
+    if (target && frame.kind == FrameKind::WRITE && !opticalRestart &&
         (receipt.attempted || receipt.completed || receipt.valueValid || receipt.effectPossible ||
          _transport.violation != TransportViolation::NONE)) {
       _invalidateLink();
@@ -2009,6 +2016,14 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
           batch.frames[1].value == cmd::REG_CR2 && batch.frames[2].value == 0x401FU &&
           batch.frames[i].registerAddress == cmd::REG_ADDAR;
       if (batch.frames[i].kind != FrameKind::READ || (batch.frames[i].registerAddress != cmd::REG_CR2 && !alias)) { continue; }
+      // A denied restart cannot change the previously proved medium. Keep
+      // that proof unless the guard failed to read CR2 or found a different word.
+      if (operation && _operation.kind == OperationKind::FIBER_REFRESH && !result.status.ok() &&
+          report.violation == TransportViolation::NONE && report.release.ok() && clockStatus.ok() &&
+          !result.frames[1].completed && !result.frames[1].effectPossible &&
+          (frames.attempted == 0U || (frames.completed == 1U && result.frames[i].value == _dp83822Medium.cr2))) {
+        continue;
+      }
       const bool selecting = operation && !_configuring && !_featureProcedureActive() && _initStep == InitStep::SELECT_MEDIUM;
       // Preserve the last returned word as stale history when the target or
       // its readback fails. A partial transfer cannot establish a selection.
@@ -2582,7 +2597,7 @@ Status DP8382x::_admitProfilePass(const IoBudget& budget, uint64_t upper) const 
   if (_operation.kind == OperationKind::FIBER_REFRESH) { return _admitFiberRefresh(budget, upper); }
   uint32_t frames = 0, callbacks = 0;
   if (_initStep == InitStep::P22_INTERFACE_MODE && !_configuring && !_featureProcedureActive()) {
-    return _admitP22Mode(budget, upper);
+    return _admitP22Mode(_p22ModeStep, budget, upper);
   }
   const bool selecting = !_configuring && !_featureProcedureActive() && _initStep == InitStep::SELECT_MEDIUM;
   if (_config.medium == Medium::FIBER && (selecting || (_configuring &&
@@ -2615,11 +2630,17 @@ Status DP8382x::_admitProfilePass(const IoBudget& budget, uint64_t upper) const 
     _interruptPassCost(_interruptVerifyOnly, frames, callbacks);
   }
   if (frames == 0U) { return Status::Ok(); }
+  if (selecting) { _addOwnedReplayCost(frames, callbacks); }
   if (budget.maxFrames < frames) { return timeout(TimeoutDetail::FRAME_BUDGET); }
   const auto& bounds = _config.transport.bounds;
   const uint64_t cost = uint64_t{frames} * bounds.frameUs + uint64_t{callbacks} * bounds.fixedUs;
   if (upper >= budget.deadlineUs || cost >= budget.deadlineUs - upper) {
     return timeout(TimeoutDetail::BOUND_ADMISSION);
+  }
+  if (selecting && _config.dp83822TransitionAdmitted) {
+    // The interface transition occurs between the CR2 update and link replay.
+    // Give it only the allowance left after reserving both.
+    return _admitP22Mode(P22ModeStep::READ_MODE, {budget.deadlineUs - cost, budget.maxFrames - frames}, upper);
   }
   return Status::Ok();
 }
