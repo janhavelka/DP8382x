@@ -95,6 +95,7 @@ Status executeFeature(Backend& backend, const Request& request, Receipt& receipt
 #define FEATURE(id, name, minimum, maximum, mode, usage, summary) \
     case Feature::id: return controlFeature(access, Feature::id, args, fields);
 #include "Dp8382xCliControlCommands.inc"
+#include "Dp8382xCliFiberCommands.inc"
 #undef FEATURE
 #define FEATURE(id, name, minimum, maximum, mode, usage, summary) \
     case Feature::id: return pinFeature(access, Feature::id, args, fields);
@@ -114,6 +115,7 @@ inline void describeFeatureResult(Feature feature, const OperationResult& result
 #define FEATURE(id, name, minimum, maximum, mode, usage, summary) \
     case Feature::id: controlResult(Feature::id, result, fields); return;
 #include "Dp8382xCliControlCommands.inc"
+#include "Dp8382xCliFiberCommands.inc"
 #undef FEATURE
 #define FEATURE(id, name, minimum, maximum, mode, usage, summary) \
     case Feature::id: pinResult(Feature::id, result, fields); return;

@@ -24,7 +24,7 @@ SYNTAX_REASONS = frozenset("empty command topic arity enum number nonce token_co
 _IDENTITY_FIELDS = frozenset("nonce library firmware tree sdk target backend clock variant interface address".split())
 _CONSOLE_FIELDS = frozenset({"console", "baud"})
 _IDENTITY_REQUIRED = frozenset({"target", "backend", "variant", "interface", "address"})
-_IDENTITY_OPTIONAL = frozenset({"firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium"})
+_IDENTITY_OPTIONAL = frozenset({"firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired"})
 _FIELD = re.compile(rb"([a-z][a-z0-9_]*)=([A-Za-z0-9_.:-]+)")
 _COMMAND = re.compile(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?", re.ASCII)
 _TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}", re.ASCII)
@@ -124,8 +124,8 @@ def _keys(fields: dict[str, str], payload: frozenset[str] = frozenset()) -> None
                             f"missing={sorted(missing)}, extra={sorted(extra)}")
 
 
-def copper_straps_match(sor1, sor2, interface, address, rmii_role=None):
-    """Check a DP83822 strap pair against its functional copper board declaration."""
+def dp83822_straps_match(sor1, sor2, interface, address, rmii_role=None, boot_medium="copper"):
+    """Check a DP83822 strap pair against its functional boot-medium and interface declaration."""
     # SNLS505H tables 7-10..13 and 8-84/85. Each field encodes pin mode minus one.
     col, rx_er, rx_dv = (sor1 >> 10) & 3, (sor1 >> 8) & 3, (sor1 >> 4) & 3
     address_pins = (col, sor1 >> 12, sor1 >> 14, sor2, sor2 >> 2)
@@ -137,15 +137,24 @@ def copper_straps_match(sor1, sor2, interface, address, rmii_role=None):
     if rmii_role is not None and (strapped_interface != "RMII" or
                                   rmii_role != ("follower" if rx_dv == 3 else "leader")):
         return False
-    return (col in (0, 3) and (sor1 & 3) in (0, 3) and
+    return ((col in (1, 2)) == (boot_medium == "fiber") and (sor1 & 3) in (0, 3) and
             address == strapped_address and interface == strapped_interface)
 
 
 def _rmii_declaration(fields):
     if fields.get("variant") in DP83822:
-        if fields.get("medium") != "copper":
-            raise ProtocolError("DP83822 copper evidence requires its declared medium")
-    elif "medium" in fields or fields.get("interface") == "RGMII":
+        medium = fields.get("medium")
+        if medium not in ("copper", "fiber"):
+            raise ProtocolError("DP83822 requires its declared medium")
+        if medium == "fiber" and (fields["variant"] not in ("DP83822IF", "DP83822HF") or fields["interface"] == "RGMII"):
+            raise ProtocolError("100BASE-FX requires an IF/HF MII or RMII declaration")
+        if "sd_wired" in fields and fields["sd_wired"] not in ("0", "1"):
+            raise ProtocolError("SD wiring must be a declared bit")
+        if "boot_medium" in fields:
+            if (fields["boot_medium"] not in ("copper", "fiber") or
+                    (fields["boot_medium"] == "fiber" and fields["variant"] not in ("DP83822IF", "DP83822HF"))):
+                raise ProtocolError("invalid optical board declaration")
+    elif ("medium" in fields or "boot_medium" in fields or "sd_wired" in fields) or fields.get("interface") == "RGMII":
         raise ProtocolError("unexpected medium or RGMII declaration for this part")
     if fields.get("variant") == "DP83825I":
         if fields.get("interface") != "RMII" or fields.get("rmii_role") not in ("leader", "follower"):
@@ -164,6 +173,8 @@ def _wire_identity(fields: dict[str, str]) -> None:
         required = required | {"rmii_role"}
     if fields.get("variant") in DP83822:
         required = required | {"medium"}
+        if fields.get("medium") == "fiber" or "boot_medium" in fields:
+            required = required | {"boot_medium", "sd_wired"}
     _keys(fields, required)
     _rmii_declaration(fields)
     for name in ("nonce", "firmware", "sdk", "target", "backend", "clock"):
@@ -239,7 +250,7 @@ def identity(record: Record, expected: dict[str, object]) -> dict[str, object]:
     """Return verified observed identity, with explicit exact, prefix, or unverified strength."""
     validate_expected_identity(expected)
     observed = observed_identity(record)
-    for name in ("target", "backend", "variant", "interface", "address", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium"):
+    for name in ("target", "backend", "variant", "interface", "address", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired"):
         value = expected.get(name)
         if value is not None and observed.get(name) != value:
             raise ProtocolError(f"firmware identity mismatch: {name}")
@@ -313,11 +324,32 @@ def _validate_payload(record: Record) -> None:
                                                                _PAGES.fullmatch(words) is None)):
             raise ProtocolError("next-page words do not match the retained count")
         return
+    if cmd == "fiber.sample":
+        keys = frozenset("sample_token first_valid first second_valid second force_known force observed_up observed_valid observed_us".split())
+        if record.state != "terminal" or record.op or fields["deadline_valid"] != "0":
+            raise ProtocolError("cached optical refresh cannot carry a deadline or active token")
+        _keys(fields, keys if record.primary == "OK" else frozenset())
+        if record.primary == "OK":
+            _numbers(fields, "sample_token", 0, U64_MAX)
+            _numbers(fields, "first second", 0, 65535)
+            _numbers(fields, "first_valid second_valid force_known force observed_up", 0, 1)
+            _timestamp(fields, "observed_valid", "observed_us")
+            if ((fields["first_valid"] == "0" and (fields["first"] != "0" or fields["second_valid"] == "1")) or
+                (fields["second_valid"] == "0" and fields["second"] != "0") or
+                (fields["force_known"] == "0" and fields["force"] == "1") or
+                (fields["observed_up"] == "1") != bool(int(fields["second"]) & 4)):
+                raise ProtocolError("inconsistent retained FX refresh samples")
+        return
     if cmd not in _SIMPLE:
         return  # Other command-specific contracts belong to their suite assertions.
     if record.state != "terminal" or record.op != 0:
         raise ProtocolError("terminal local, cached or read command cannot carry an operation token")
-    _keys(fields, _SIMPLE[cmd] if record.primary == "OK" else frozenset())
+    keys = _SIMPLE[cmd]
+    if cmd == "capabilities" and ("fiber_modes" in fields or "copper_modes" in fields):
+        keys |= {"fiber_modes", "copper_modes"}
+    if cmd == "cached.link" and "change_tracked" in fields:
+        keys |= {"change_tracked"}
+    _keys(fields, keys if record.primary == "OK" else frozenset())
     if record.primary != "OK":
         return
     if cmd == "cached.health":
@@ -350,6 +382,9 @@ def _validate_payload(record: Record) -> None:
                 (slot == "idle" and status != "RESULT_NOT_AVAILABLE")):
             raise ProtocolError("operation slot evidence conflicts with its state")
     elif cmd == "cached.link":
+        if "change_tracked" in fields and (fields["change_tracked"] != "0" or
+                any(fields[k] != "0" for k in ("up", "resolved", "pause_valid", "pause_rx", "pause_tx"))):
+            raise ProtocolError("ordinary FX sample cannot establish current link or partner state")
         _numbers(fields, "valid stale up resolved pause_valid pause_rx pause_tx", 0, 1)
         _timestamp(fields, "observed_valid", "observed_us")
         _choice(fields["negotiation"], {"disabled", "in_progress", "complete", "unknown"}, "negotiation")
@@ -375,6 +410,11 @@ def _validate_payload(record: Record) -> None:
         _numbers(fields, "valid copper fiber gigabit", 0, 1)
         _numbers(fields, "modes", 0, 15)
         _numbers(fields, "interfaces", 0, 7)
+        if "fiber_modes" in fields:
+            valid = fields["valid"] == "1"
+            if ((fields["fiber_modes"], fields["copper_modes"], fields["modes"]) !=
+                    (("12", "15", "12") if valid else ("0", "0", "0"))):
+                raise ProtocolError("inconsistent FX capability masks")
     elif cmd in ("local.color", "local.quiet"):
         _numbers(fields, cmd.split(".")[1], 0, 1)
 

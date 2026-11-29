@@ -638,7 +638,7 @@ private:
   template<auto Method>
   static constexpr bool isFeatureStart() noexcept {
     return oneOfProcedures<Method,
-        &DP8382x::startLoopback, &DP8382x::stopLoopback,
+        &DP8382x::startFiberRefresh, &DP8382x::startLoopback, &DP8382x::stopLoopback,
         &DP8382x::startBist, &DP8382x::startBistAcquire, &DP8382x::stopBist,
         &DP8382x::startCableTest, &DP8382x::startCableAcquire, &DP8382x::stopCableTest,
         &DP8382x::startConfigureCableAutorun, &DP8382x::startCableAutorunAcquire,
@@ -657,7 +657,7 @@ private:
   }
   template<auto Method>
   static constexpr bool requiresFeatureSilence() noexcept {
-    return oneOfProcedures<Method, &DP8382x::stopLoopback, &DP8382x::stopBist, &DP8382x::stopCableTest,
+    return oneOfProcedures<Method, &DP8382x::startFiberRefresh, &DP8382x::stopLoopback, &DP8382x::stopBist, &DP8382x::stopCableTest,
         &DP8382x::startConfigureEee, &DP8382x::startCompliance, &DP8382x::stopCompliance,
         &DP8382x::startCalibrationRecovery>();
   }

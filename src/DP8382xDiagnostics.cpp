@@ -65,6 +65,7 @@ Status nonzeroBudget(const OperationBudget& budget) noexcept {
 } // namespace
 
 DP8382x::Traffic DP8382x::_operationTraffic() const noexcept {
+  if (_operation.kind == OperationKind::FIBER_REFRESH) { return Traffic::DP83822_MANAGED; }
   if (_operation.kind == OperationKind::COMPLIANCE_START || _operation.kind == OperationKind::COMPLIANCE_STOP ||
       _operation.kind == OperationKind::COLLISION_START || _operation.kind == OperationKind::COLLISION_STOP ||
       _operation.kind == OperationKind::CALIBRATION_RECOVERY || _operation.kind == OperationKind::WOL_ACKNOWLEDGE || _operation.kind == OperationKind::INTERRUPT_TEST_START || _operation.kind == OperationKind::INTERRUPT_TEST_STOP ||

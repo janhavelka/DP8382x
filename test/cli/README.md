@@ -31,7 +31,11 @@ behavior only.
 | `--trace-writes` | Writes each simulated target address and word to stderr. Secure-ON password words are redacted. |
 | `--attest-features` | Supplies synthetic board and fixture proof for the typed command under test. Omit it to verify missing proof rejection. |
 | `--mii` | Selects an MII fixture binding for MII-only routes. DP83825I requires RMII. |
-| `--fiber` | Requests a fiber-medium binding to exercise the pre-I/O rejection. |
+| `--fiber` | Declares 100BASE-FX on DP83822IF/HF MII or RMII. |
+| `--boot-medium copper\|fiber` | Board-declared boot medium. The default matches the target medium. |
+| `--strap-medium copper\|fiber`, `--live-medium copper\|fiber` | Independent simulated SOR1 strap and CR2 starting values for transition and mismatch tests. |
+| `--sd-strap`, `--sd-wired` | Select RX_ER's SD strap function and declare the board connection independently. |
+| `--fx-latch-low` | First BMSR sample after an explicit FX restart is latch-low. |
 | `--hold-tdr` | Leaves the simulated manual capture pending to exercise deadline and restoration handling. |
 | `--campaign basic\|enhanced\|none` | Selects the part-specific mode (`none` for DP83825I) and prepares a restorable owned AN profile through the real core on startup. |
 | `--campaign-peer PROFILE` | Supplies a modeled peer from the campaign case table. In campaign mode, coherent link registers follow the modeled local and peer profiles. |
@@ -96,3 +100,17 @@ The `cli_native_console_*` tests use the same bounded console queues as the
 P4 applications. They exercise an ordered input gap, partial and withheld
 sink writes, concurrent task logs between drains, and retained terminal
 delivery during restoration. A host sink stands in for the UART.
+
+On a declared FX board, `configuration apply fx half low 7 13` requests
+forced 100/half, active-low SD, forced indication with both FEF functions
+disabled, and table 8-68 swing code 13 (976 mVpp nominal). Each optional
+optical field accepts `unowned`. `fiber medium` and `fiber straps` copy
+stored CR2 and strap evidence. `fiber refresh 1000` admits a digital restart
+and a 1000 microsecond caller-selected wait, followed by two BMSR samples. `fiber sample`
+returns the retained pair and operation token, including any partial sample.
+Ordinary link reads report `observation=untracked`.
+
+The runner compares `--medium` with the board identity from `--fixture-medium`.
+Use the `fiber-refresh` campaign on the simulator to capture the sample and
+restore verification. Physical optical loss and return require an identified
+module, endpoint and authorized fixture.

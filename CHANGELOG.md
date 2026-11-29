@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added DP83822IF/HF forced 100BASE-FX on MII and RMII, software medium
+  selection, SD polarity, far-end fault controls and optical swing. Explicit
+  maintenance refresh retains both BMSR samples. Ordinary polling exposes
+  untracked optical status and keeps SDK readiness closed.
+
 - Add portable identity probes for board-declared DP83822I/H/IF/HF on copper
   MII, RMII and RGMII. Copper initialization checks both strap latches,
   the board's LED_1 declaration and the live CR2 medium. Add copper reset,

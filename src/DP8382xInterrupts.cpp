@@ -103,7 +103,7 @@ Status DP8382x::_admitInterrupt(const OperationBudget& budget,bool stop) const n
   }
   if (!_bound) { return Status::Error(Err::NOT_BOUND,"No transport binding"); }
   if (isDp83822(_config.variant)) {
-    const auto ready = _dp83822CopperReady();
+    const auto ready = _dp83822Ready();
     if (!ready.ok()) { return ready; }
   }
   if (_active || _polling || _operation.state==OperationState::RUNNING) { return busyIrq(BusyDetail::OPERATION_ACTIVE); }

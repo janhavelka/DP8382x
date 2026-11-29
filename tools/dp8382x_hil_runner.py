@@ -27,7 +27,7 @@ from dp8382x_hil_campaign import (
 from dp8382x_hil_fixture import FixtureError, FixtureProcess
 from dp8382x_hil_protocol import (
     DP83822, PHY_ID2, TERMINAL_STATUS, U32_MAX, U64_MAX, VARIANTS, Decoder, ProtocolError, Record,
-    copper_straps_match, identity, integer, observed_identity, validate_expected_identity,
+    dp83822_straps_match, identity, integer, observed_identity, validate_expected_identity,
 )
 from dp8382x_hil_serial import (
     IDLE_POLL, INJECTED_BACKEND, READ_CHUNK, ReplyTimeout, SerialError, SerialPort, bounded_call, native_port,
@@ -39,7 +39,7 @@ from dp8382x_hil_soak import SoakCampaign
 TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 REVISION = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 TARGET_FIELDS = ("target", "backend", "variant", "interface", "address")
-OPTIONAL_FIELDS = ("firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium")
+OPTIONAL_FIELDS = ("firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired")
 FEATURE_EXCHANGE_SECONDS = 2.0
 
 
@@ -132,6 +132,11 @@ class Session:
     def accept(self, record):
         """Accept one decoded record, or reject it before changing case evidence."""
         check_payload(record, self.identity.get("variant"))
+        if self.identity.get("medium") == "fiber" and record.primary == "OK":
+            if record.cmd == "cached.link" and record.fields.get("change_tracked") != "0":
+                raise ProtocolError("missing untracked optical link evidence")
+            if record.cmd == "capabilities" and not {"fiber_modes", "copper_modes"} <= record.fields.keys():
+                raise ProtocolError("missing optical capability masks")
         index = len(self.results)
         if not self.identity:
             # Well-formed prior traffic cannot supply the nonce for this run.
@@ -209,7 +214,7 @@ FEATURE_OPERATIONS = frozenset(("""
     diagnostics.cable-stop diagnostics.cable-autorun diagnostics.cable-autorun-read
     diagnostics.compliance-start diagnostics.compliance-stop diagnostics.collision-start
     diagnostics.collision-stop diagnostics.calibration-recover irq.configure irq.test-start irq.test-stop
-    power.configure eee.configure wol.configure wol.acknowledge controls.quality controls.analog
+    power.configure eee.configure wol.configure wol.acknowledge controls.quality controls.analog fiber.refresh
 """).split())
 TIMED_COMMANDS = {**dict.fromkeys(("configuration.apply", "configuration.verify", "recovery.reset",
                                  "recovery.restart", "recovery.reinitialize", "connection.initialize",
@@ -403,8 +408,9 @@ def cases_for(suite, results, pending_samples=()):
                 board = rows[0].fields
                 if not (fields.get("sor1_valid") == fields.get("sor2_valid") == "1" and
                         fields.get("straps_stale") == "0" and
-                        copper_straps_match(int(fields["sor1"]), int(fields["sor2"]),
-                                            board["interface"], int(board["address"]), board.get("rmii_role"))):
+                        dp83822_straps_match(int(fields["sor1"]), int(fields["sor2"]),
+                                            board["interface"], int(board["address"]), board.get("rmii_role"),
+                                            board.get("boot_medium", "copper"))):
                     passed, restore = False, "FAIL"
             if fields["cleanup"] not in ("none", "OK"):
                 restore = "FAIL"
@@ -871,6 +877,14 @@ def capture(args, suite, nonce, expected, declaration=None, recorded=None):
                 argv += ["--variant", args.fixture_variant]
             if args.fixture_variant == "DP83825I" and not args.fixture_rmii_role:
                 raise FixtureError("DP83825I fixture requires an explicit --fixture-rmii-role")
+            if args.fixture_medium == "fiber":
+                argv.append("--fiber")
+            if args.fixture_boot_medium:
+                argv += ["--boot-medium", args.fixture_boot_medium]
+            if args.fixture_strap_medium:
+                argv += ["--strap-medium", args.fixture_strap_medium]
+            if args.fixture_sd:
+                argv += ["--sd-wired", "--sd-strap"]
             if args.fixture_rmii_role:
                 if args.fixture_variant != "DP83825I" and not (args.fixture_variant in DP83822 and expected["interface"] == "RMII"):
                     raise FixtureError("selected fixture has no declared RMII clock role")
@@ -883,6 +897,8 @@ def capture(args, suite, nonce, expected, declaration=None, recorded=None):
                 spec = session.campaign.spec
                 feature = session.campaign.feature
                 peer = spec.peer or "an-100-full"
+                if spec.id == "fiber-refresh" and args.fixture_medium == "fiber":
+                    argv.append("--fx-latch-low")
                 if feature:
                     peer = getattr(feature, "PEERS", {}).get(spec.id, "open")
                     # A mismatched simulated declaration may only establish the
@@ -1537,6 +1553,13 @@ def parser():
             command.add_argument("--fixture-identity", help="explicit simulated identity reported by the host fixture")
             command.add_argument("--fixture-variant", choices=sorted(VARIANTS),
                                  help="part bound by the compiled fixture (default DP83826I); --variant checks its output")
+            command.add_argument("--fixture-medium", choices=("copper", "fiber"), default="copper",
+                                 help="simulated board declaration, independently checked against --medium")
+            command.add_argument("--fixture-boot-medium", choices=("copper", "fiber"),
+                                 help="board-declared boot medium for software FX selection")
+            command.add_argument("--fixture-strap-medium", choices=("copper", "fiber"),
+                                 help="actual simulated boot strap, independent of declaration")
+            command.add_argument("--fixture-sd", action="store_true", help="simulate wired and strap-selected SD")
             command.add_argument("--fixture-rmii-role", choices=("leader", "follower"),
                                  help="simulated DP83825I or DP83822 RMII board role, checked against --rmii-role")
             command.add_argument("--fixture-deny-maintenance", action="store_true",

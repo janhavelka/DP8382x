@@ -71,3 +71,104 @@ git diff --check
 | Remote CI and physical | NOT RUN. First-execution CI belongs to 71. No fixture was accessed. |
 
 Phase (a) is complete. After the wrapper verifies this brief's checkpoint, phase (b) can begin with medium-aware admission, the forced FX profile and the ownership of CR2 across startup and replay.
+
+## Phase (b) implementation
+
+The wrapper verified clean `main` and `origin/main` at
+`dd61354f24d2e3f81c6addfecec4c2844443f22b` before entry. The lead integrated
+the public board and profile contracts, medium transitions, configuration,
+link, SDK and test registration. Two implementation agents used the session
+model for the stateful register procedures and for CLI and transcript replay.
+One owned the optical helpers, maintenance refresh and independent word
+vectors. The other owned the CLI, simulated fixture, runner and interruption
+cases. The lead owns the checked commit request. Prompt 65 remains in progress.
+
+Reopened the sibling declarations, implementation, CLI/examples, tests,
+runner and AGENTS paths listed in the assessment above. All three siblings
+were clean and their revisions matched the table. The implementation follows
+their pure combination checks, output preservation and per-variant test
+matrix. MDIO address selection, destructive reads and operation receipts
+remain under this driver's existing controller and collector. No remote
+workflow was present. Prerequisites were the completed 62 ledger, 63 identity,
+reset and collector paths and 64 interface/clock owner. The SNLS505H section
+4 grade distinction, tables 7-10/13 and 8-11/35/68/83/84, and SNLA437A
+section 2.3.4 supply the numeric and observation decisions.
+
+### Implementation and ownership
+
+- `Config.h`, `DP8382x.h` and `src/DP8382x.cpp` separate the declared
+  target, expected boot medium, strap-selected SD, board wiring, live CR2
+  and verified software selection. Default copper startup keeps its strict
+  mismatch checks. An explicit transition checks the prior selection beneath
+  the controller lock, writes CR2[14], then reads back the full word. HARD
+  relatches the board row before replay. A failed target or readback preserves
+  the last available raw word and the effect/cleanup receipt.
+- `DP8382xConfiguration.cpp` and `DP83822Fiber.cpp` implement the three
+  assigned procedures. The FX profile owns forced 100/full at initialization
+  and accepts half or full subsequently. The pure validator rejects AN,
+  negotiation waits, pages, 10 Mbit/s and active crossover. Separate masks
+  own SD polarity, the three FEF bits and the optical swing nibble. The
+  configuration slot applies and verifies owned rows and replays them across
+  reset. A read-only verification reports partial words and mismatches.
+  The register policies for later copper diagnostics remain gated.
+- Ordinary polling reads CR2, BMCR, PHYSTS and BMSR. The public result
+  identifies the fixed indications as untracked. Foreground refresh separately
+  samples FEFCR, guards the literal restart against CR2, releases the controller,
+  waits for the application-specified interval and reads BMSR twice. The
+  token-correlated snapshot retains both words and the force-link override.
+  P4 timer polling cannot promote this evidence to a published link or
+  application readiness. The native fixture exercises SDK reconciliation and
+  both duplexes. The native CLI uses the stopped-owner route for refresh.
+- The compiled fixture can vary declared medium, boot medium, strap medium,
+  active CR2, SD wiring and the simulated optical input independently. CLI and
+  runner tests check literal register writes, exclusions, preflight, state
+  restoration and replay of edited records. The new campaign runs only with
+  an admitted simulated IF/HF profile. The maintained API, variants, interface,
+  fixture, CLI, runner, coverage, SDK fixture, README and changelog describe
+  the resulting behavior.
+
+### Local reproduction
+
+Windows x86-64, GCC 15.1.0, CMake 4.0.1, Ninja Release, Python 3.12.10.
+Use the existing process-local safe directory for the pinned SDK on native
+host builds. The real P4 build also used the exact project safe directory,
+the verified SDK clangd copy and ccache path recorded in the prompt 64 report.
+All three ESP-IDF projects were built through the repository wrapper.
+
+```powershell
+cmake --build build/p63-baseline --parallel 5
+ctest --test-dir build/p63-baseline -j 4 --output-on-failure --no-tests=error
+cmake --build build/p64-ubsan --parallel 3 --target dp8382x_fiber_tests dp8382x_identity_tests
+ctest --test-dir build/p64-ubsan -V -R '^p22_(fiber_operations|identity_.*)$' --no-tests=error
+cmake --build build/p60-tests --parallel 4 --target dp8382x_native_host_tests dp8382x_native_host_100hz_tests dp8382x_native_host_333hz_tests dp8382x_native_cli_tests
+ctest --test-dir build/p60-tests -R 'native_factory|native_cli_' --output-on-failure --no-tests=error
+python -m unittest discover -s test -p 'test_*.py' -v
+python tools/check_doxygen.py
+python tools/verify_ledger.py
+python tools/verify_references.py
+python scripts/generate_version.py check
+git diff --check
+scripts/idf.cmd -C test/esp_idf/adapter_link -B C:/esp/build/dp8382x-loop/64l -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-loop/64l/sdkconfig -D DP8382X_FIXTURE_VARIANT=DP83822IF build
+scripts/idf.cmd -C examples/esp_idf/basic -B C:/esp/build/dp8382x-loop/56b build
+scripts/idf.cmd -C examples/esp_idf/owner -B C:/esp/build/dp8382x-loop/56o build
+```
+
+The registered literal suite exercises 12 grade/interface-role/duplex profiles,
+all 16 swing codes, all eight FEF combinations, both SD polarities, both
+software-selection directions and all five reset choices. Cancellation,
+strict budget equality, target/release failures, incomplete readback and
+both samples from a fixed or latch-low BMSR are covered. Additional transition
+tests inject every cut in the guarded CR2 transaction, failed release and
+a corrupted readback. Review phase (c) should independently trace admission,
+effect accounting, initialization tails, polling, native publication and
+artifact interpretation against the original tables.
+
+| Evidence layer | Phase (b) result |
+| --- | --- |
+| Host and replay | PASS. Full portable Release passed 639/639 in 172.55 s (build/p65-b-verified-host.log). Both Release and UBSan trap passed all 13 optical/identity CTests including 13,765 executing checks in the optical suite. The CLI/runner selection passed 7/7. A 57-exchange IF/RMII interruption tape covered 4,893 field mutations and 31 interrupted prefixes, including loss of the restart terminal. The full compiled interruption suite passed all 11 tests. |
+| Python and documentation | PASS. Standalone Python ran 305 tests with 66 fixture-dependent skips. Doxygen generated 305 pages and rejected both negative fixtures. Ledger, reference, generated version and diff checks passed. |
+| Portable / package consumers | PASS. Two tests-OFF consumers in `build/p63-consumer`. An independent application in `build/p65-b-export` linked against 33 byte-checked source-package inputs with tests OFF. It checked the forced half profile, I rejection and the literal 976 mVpp code. |
+| Pinned native host | PASS. 23 factory and CLI CTests against pinned ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. Both optical grades ran start and timer observations with fixed-high bits. No write appeared in their trace. SDK AN remained disabled, published link stayed down and application admission remained closed. |
+| SDK link | PASS for the IF RMII leader adapter with board execution disabled. The dirty `dd61354` image is 438848 bytes, SHA-256 `366b7856e0e8af771487a2a70a8a4690f64742c74a39fcd9707c48ec6d0303b4`. The basic and owner DP83826I P4 CLI examples also linked, 757488 and 635904 bytes respectively. |
+| Remote CI | NOT RUN. First-execution remote CI belongs to prompt 71. |
+| Physical | NOT RUN. Both grades need the Q14 module, wiring, duplex, path-loss and return traces, FEF peer observations and per-code measurements. FX/RGMII remains source-gated. |

@@ -31,6 +31,13 @@ The portable and native paths support copper reset, 10/100 configuration,
 link observation and interrupt service. The portable PHY supports MII, RMII
 and RGMII. The ESP32-P4 adapter accepts MII and RMII. [Identity guide](docs/identity.md)
 
+DP83822IF and HF also support forced 100BASE-FX half or full duplex on MII
+and RMII. Set `Config::medium` to `Medium::FIBER`. Initialization applies
+100/full. Use `forcedFiberSettings(Duplex::HALF)` for half duplex. Ordinary
+polls capture the optical status bits as untracked evidence. An explicitly
+admitted maintenance refresh restarts the optical circuitry and samples BMSR
+twice. [Optical configuration and observation](docs/api-contracts.md#dp83822if-and-hf-optical-profiles)
+
 DP83825I accepts the documented revision-0 ID and requires an explicit RMII
 leader or follower declaration. Initialization checks both clock straps, then
 restores owned 10/100 copper settings. Its default mode needs no VOD recipe.

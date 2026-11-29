@@ -3,7 +3,7 @@ set(DP8382X_PORTABLE_SOURCES
   src/DP8382x.cpp src/DP8382xConfiguration.cpp src/DP8382xLink.cpp
   src/DP8382xDiagnostics.cpp src/DP8382xCable.cpp src/DP8382xInterrupts.cpp
   src/DP8382xPower.cpp src/DP8382xEee.cpp src/DP8382xWake.cpp src/DP8382xPins.cpp
-  src/DP8382xInterface.cpp src/DP83822ClockOutput.cpp src/DP83822InterfaceMode.cpp
+  src/DP8382xInterface.cpp src/DP83822Fiber.cpp src/DP83822ClockOutput.cpp src/DP83822InterfaceMode.cpp
   src/DP8382xQuality.cpp src/DP8382xAnalog.cpp src/DP8382xElectrical.cpp)
 if(ESP_PLATFORM)
   idf_component_register(SRCS ${DP8382X_PORTABLE_SOURCES} src/esp_idf/Phy.cpp src/esp_idf/PhyControl.cpp
@@ -23,6 +23,7 @@ target_include_directories(DP8382x PUBLIC
 target_sources(DP8382x PRIVATE
   include/DP8382x/DP8382x.h
   include/DP8382x/Status.h
+  include/DP8382x/Fiber.h
   include/DP8382x/Config.h
   include/DP8382x/CommandTable.h
   include/DP8382x/Version.h)
@@ -37,6 +38,15 @@ endif()
 if(DP8382X_BUILD_TESTS)
   enable_testing()
   add_subdirectory(test/cli)
+  add_executable(dp8382x_fiber_tests test/p22_fiber_operations.cpp)
+  target_link_libraries(dp8382x_fiber_tests PRIVATE DP8382x)
+  if(MSVC)
+    target_compile_options(dp8382x_fiber_tests PRIVATE /W4 /WX /UNDEBUG)
+  else()
+    target_compile_options(dp8382x_fiber_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+  endif()
+  add_test(NAME p22_fiber_operations COMMAND dp8382x_fiber_tests)
+  set_tests_properties(p22_fiber_operations PROPERTIES TIMEOUT 30)
   add_executable(dp8382x_owner_tests test/owner.cpp examples/esp_idf/owner/main/PhyOwner.cpp)
   add_executable(dp8382x_owner_frame_tests test/owner_frames.cpp examples/esp_idf/owner/main/FramePort.cpp)
   find_package(Threads REQUIRED)

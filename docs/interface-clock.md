@@ -169,8 +169,11 @@ recovery or a speed change. Physical measurements must identify the grade,
 clock source, interface, direction and pin timing. For 100BASE-TX latency,
 sections 6.20 and 6.21 specify separate test conditions. The RGMII footnotes
 require both 0009=0002 and the opaque 0457=0410. Its inverse is undocumented.
-Normal profiles leave 0457 alone. IF/HF optical MII/RMII and the unqualified
-FX+RGMII encoding stay with the optical procedure.
+Normal profiles leave 0457 alone. IF/HF optical profiles support MII and RMII.
+Recovered clock routing requires tracked partner evidence and is gated on FX.
+GPIO1 clock output conflicts with SD wiring or the strap-selected input.
+Software RMII entry that would tri-state a selected SD input is rejected.
+FX+RGMII remains source-gated. [Optical profiles](api-contracts.md#dp83822if-and-hf-optical-profiles)
 [Application example](../examples/portable/Interface.h) and
 [SNLS505H sections 6.20/21 and 7.4.1.4](reference/source/TI-DP83822-SNLS505H.pdf)
 

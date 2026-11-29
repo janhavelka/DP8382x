@@ -67,7 +67,7 @@ Status DP8382x::_validateDp83822Clocks(const InterfaceSettings& settings) const 
     // that output has been selected even on a full-duplex-only MII board.
     if (pin == 0U) {
       Dp83822Straps straps;
-      if (decodeDp83822Straps(_straps, straps) && straps.signalDetect) {
+      if (_config.dp83822SignalDetectWired || (decodeDp83822Straps(_straps, straps) && straps.signalDetect)) {
         return invalidClockRoute("GPIO1 clock conflicts with fiber signal detect");
       }
     }

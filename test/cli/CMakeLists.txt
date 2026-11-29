@@ -59,6 +59,9 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(cli_hil_${suite} PROPERTIES TIMEOUT 240)
   endforeach()
   set_tests_properties(cli_hil_interruptions PROPERTIES TIMEOUT 360)
+  add_test(NAME cli_fiber_transcript COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/fiber_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
+  set_tests_properties(cli_fiber_transcript PROPERTIES TIMEOUT 30)
   add_test(NAME cli_fixture_transcript COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/fixture_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
   add_test(NAME cli_diagnostic_transcript COMMAND "${Python3_EXECUTABLE}"

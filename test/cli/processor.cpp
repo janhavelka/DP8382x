@@ -169,7 +169,12 @@ void grammar() {
     }
     identity.rmiiClock = RmiiClock::UNSPECIFIED;
     identity.medium = Medium::FIBER;
-    assert(!s.cli.setup(platform, identity));
+    for (auto mode : {MacInterface::MII, MacInterface::RMII, MacInterface::RGMII}) {
+      identity.interface = mode;
+      Processor fx;
+      const bool supported = (grade == Variant::DP83822IF || grade == Variant::DP83822HF) && mode != MacInterface::RGMII;
+      assert(fx.setup(platform, identity) == supported);
+    }
     identity.medium = Medium::COPPER;
   }
   identity.variant = Variant::UNKNOWN;

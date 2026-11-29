@@ -541,15 +541,20 @@ Status DP8382x::bind(const Config& config) noexcept {
     return configError(ConfigDetail::ENUM_VALUE);
   }
   if (!isValidPhyAddress(config.phyAddress)) { return configError(ConfigDetail::ADDRESS_RANGE); }
-  if (config.medium != Medium::COPPER) {
-    if (config.medium != Medium::FIBER) { return configError(ConfigDetail::ENUM_VALUE); }
-    if ((part->featureMask & detail::FEATURE_FIBER) != 0U) {
-      if (config.interface == MacInterface::RGMII) { return configError(ConfigDetail::SOURCE_GATE); }
-      return Status::Error(Err::UNSUPPORTED, "Fiber procedure unavailable",
-                           static_cast<int32_t>(UnsupportedDetail::FEATURE));
+  if ((config.medium != Medium::COPPER && config.medium != Medium::FIBER) ||
+      config.dp83822BootMedium > Dp83822BootMedium::FIBER) { return configError(ConfigDetail::ENUM_VALUE); }
+  if (config.dp83822BootMedium != Dp83822BootMedium::AS_WIRED && !isDp83822(config.variant)) {
+    return configError(ConfigDetail::ENUM_VALUE);
+  }
+  const bool opticalBoard = config.medium == Medium::FIBER || config.dp83822BootMedium == Dp83822BootMedium::FIBER;
+  if (opticalBoard || config.dp83822SignalDetectWired) {
+    if (!(part->featureMask & detail::FEATURE_FIBER)) {
+      return Status::Error(Err::UNSUPPORTED, "Fiber unavailable on declared part",
+                           static_cast<int32_t>(UnsupportedDetail::MEDIUM));
     }
-    return Status::Error(Err::UNSUPPORTED, "Fiber unavailable on declared part",
-                         static_cast<int32_t>(UnsupportedDetail::MEDIUM));
+    if (opticalBoard && (config.interface == MacInterface::RGMII || config.dp83822BootInterface == Dp83822BootInterface::RGMII_25MHZ)) {
+      return configError(ConfigDetail::SOURCE_GATE);
+    }
   }
   if ((config.variant == Variant::DP83825I && config.mdcHz > 20000000U) ||
       (part->map == detail::RegisterMap::DP83822 && config.mdcHz > 25000000U)) {
@@ -624,6 +629,16 @@ Status DP8382x::bind(const Config& config) noexcept {
   _p22RestartUncertain = _p22RestartAccepted = _p22KeepSavedMux = false;
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
+  if (config.medium == Medium::FIBER) {
+    _settings.desired = forcedFiberSettings(Duplex::FULL);
+    _settings.desiredValid = true;
+    _settings.trust = ConfigurationTrust::DIRTY;
+  } else if (config.dp83822BootMedium == Dp83822BootMedium::FIBER) {
+    _settings.desired.advertisement.technologyMask = LINK_TECHNOLOGY_MASK;
+    _settings.desiredValid = true;
+    _settings.trust = ConfigurationTrust::DIRTY;
+  }
+  _fiberRefresh = {};
   _link = {};
   _configuring = false;
   _cleanupOwner = OperationKind::NONE;
@@ -682,6 +697,7 @@ Status DP8382x::end() noexcept {
   _p22RestartUncertain = _p22RestartAccepted = _p22KeepSavedMux = false;
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
+  _fiberRefresh = {};
   _link = {};
   _configuring = false;
   _cleanupOwner = OperationKind::NONE;
@@ -730,7 +746,7 @@ Status DP8382x::readClause22(uint32_t registerAddress, uint16_t& value,
   if (!readable(policyMap(_part), registerAddress)) { return paramError(ParamDetail::ACCESS_POLICY); }
   const bool p22 = isDp83822(_config.variant);
   if (p22) {
-    const auto admission = _dp83822CopperReady();
+    const auto admission = _dp83822Ready();
     if (!admission.ok()) { return admission; }
   }
   const auto batch = directBatch(static_cast<uint8_t>(registerAddress), FrameKind::READ);
@@ -823,9 +839,11 @@ Capabilities DP8382x::capabilities() const noexcept {
   if (!_bound || _identity.stale || _identity.acceptance != IdentityAcceptance::ACCEPTED) { return {}; }
   // SNLS647I table 4-3 and 8.4.1: both identity modes support MII and RMII.
   // No fixture availability or incomplete typed-feature implementation is inferred.
-  return {true, static_cast<uint8_t>(_part->featureMask & LINK_TECHNOLOGY_MASK),
+  const auto copperModes = static_cast<uint8_t>(_part->featureMask & LINK_TECHNOLOGY_MASK);
+  const uint8_t fiberModes = (_part->featureMask & detail::FEATURE_FIBER) ? LINK_100_FULL | LINK_100_HALF : 0;
+  return {true, _config.medium == Medium::FIBER ? fiberModes : copperModes,
           _part->interfaceMask, (_part->featureMask & detail::FEATURE_COPPER) != 0U,
-          (_part->featureMask & detail::FEATURE_FIBER) != 0U, false, _config.variant};
+          (_part->featureMask & detail::FEATURE_FIBER) != 0U, false, _config.variant, copperModes, fiberModes};
 }
 
 Status DP8382x::_admitDp83822Observation() const noexcept {
@@ -862,7 +880,7 @@ Status DP8382x::captureDp83822Straps(const IoBudget& budget, bool* invoked) noex
   if (invoked) { *invoked = called; }
   if (called) {
     _retainDp83822Straps(batch, status);
-    if (!_dp83822BoardStatus().ok()) { _invalidateDp83822Copper(); }
+    if (!_dp83822BoardStatus().ok()) { _invalidateDp83822Board(); }
   }
   return status;
 }
@@ -900,7 +918,7 @@ Status DP8382x::readDp83822Interface(MacInterface& output, const IoBudget& budge
   if (invoked) { *invoked = false; }
   const auto admission = _admitDp83822Observation();
   if (!admission.ok()) { return admission; }
-  const auto ready = _dp83822CopperReady();
+  const auto ready = _dp83822Ready();
   if (!ready.ok()) { return ready; }
   if (!budget.maxFrames) { return timeout(TimeoutDetail::FRAME_BUDGET); }
   if (!budget.deadlineUs) { return timeout(TimeoutDetail::DEADLINE); }
@@ -910,7 +928,12 @@ Status DP8382x::readDp83822Interface(MacInterface& output, const IoBudget& budge
   return status;
 }
 
-Status DP8382x::_dp83822BoardStatus() const noexcept {
+Medium DP8382x::_dp83822BootMedium() const noexcept {
+  if (_config.dp83822BootMedium == Dp83822BootMedium::AS_WIRED) { return _config.medium; }
+  return _config.dp83822BootMedium == Dp83822BootMedium::FIBER ? Medium::FIBER : Medium::COPPER;
+}
+
+Status DP8382x::_dp83822BoardStatus(bool allowBoot) const noexcept {
   if (!_identity.admissionStatus.ok()) { return _identity.admissionStatus; }
   Dp83822Straps pins;
   if (_identity.stale || !decodeDp83822Straps(_straps, pins) ||
@@ -920,16 +943,30 @@ Status DP8382x::_dp83822BoardStatus() const noexcept {
   if (_config.dp83822Led1Mode != 1U && _config.dp83822Led1Mode != 4U) {
     return Status::Error(Err::INVALID_CONFIG, "Board must attest functional LED_1 strap mode");
   }
-  if (_dp83822Medium.medium() != _config.medium) {
-    return Status::Error(Err::CONFIG_MISMATCH, "CR2 reports active fiber on a copper declaration");
+  if (_dp83822Medium.medium() != _config.medium && !(allowBoot && _dp83822Medium.medium() == _dp83822BootMedium())) {
+    return Status::Error(Err::CONFIG_MISMATCH, "CR2 disagrees with the requested medium");
   }
   const bool matchesWiring = pins.interface == _config.interface &&
       (_config.interface != MacInterface::RMII || _config.rmiiClock == RmiiClock::UNSPECIFIED ||
        pins.rmiiClock == _config.rmiiClock);
   const bool matchesBoot = _config.dp83822BootInterface == Dp83822BootInterface::AS_WIRED
       ? matchesWiring : bootRow(pins.interface, pins.rmiiClock) == _config.dp83822BootInterface;
-  if (pins.led0TestMode || pins.medium != _config.medium || pins.phyAddress != _config.phyAddress || !matchesBoot) {
+  if (pins.led0TestMode || pins.medium != _dp83822BootMedium() || pins.phyAddress != _config.phyAddress || !matchesBoot) {
     return Status::Error(Err::CONFIG_MISMATCH, "DP83822 straps or active medium disagree with board");
+  }
+  if (_config.medium == Medium::FIBER && pins.interface == MacInterface::RGMII) {
+    return configError(ConfigDetail::SOURCE_GATE);
+  }
+  if (_settings.desiredValid && _settings.desired.fiber.sdPolarityOwned &&
+      (!pins.signalDetect || !_config.dp83822SignalDetectWired)) {
+    return Status::Error(Err::CONFIG_MISMATCH, "Owned SD polarity lacks its strapped and wired input");
+  }
+  if (pins.signalDetect && (_config.dp83822Ioctrl1OwnedMask & _config.dp83822Ioctrl1OwnedValue & 7U)) {
+    return Status::Error(Err::INVALID_CONFIG, "Board GPIO1 output conflicts with strap-selected SD");
+  }
+  if (pins.signalDetect && _config.dp83822TransitionAdmitted && pins.interface != MacInterface::RMII &&
+      _config.interface == MacInterface::RMII) {
+    return Status::Error(Err::INVALID_CONFIG, "RMII entry would overwrite the signal-detect pin mux");
   }
   if (!matchesWiring && !_config.dp83822TransitionAdmitted) {
     return Status::Error(Err::UNSUPPORTED, "DP83822 boot interface requires a software transition",
@@ -939,9 +976,14 @@ Status DP8382x::_dp83822BoardStatus() const noexcept {
 }
 
 Status DP8382x::_dp83822CopperReady() const noexcept {
+  if (_config.medium != Medium::COPPER) { return _dp83822FeatureGate(); }
+  return _dp83822Ready();
+}
+
+Status DP8382x::_dp83822Ready() const noexcept {
   const auto board = _dp83822BoardStatus();
   if (!board.ok()) { return board; }
-  return _initialized ? Status::Ok() : Status::Error(Err::NOT_INITIALIZED, "Initialize DP83822 copper first");
+  return _initialized ? Status::Ok() : Status::Error(Err::NOT_INITIALIZED, "Initialize DP83822 first");
 }
 
 Status DP8382x::_dp83822FeatureGate() const noexcept {
@@ -990,7 +1032,7 @@ Status DP8382x::readMmd(uint32_t devad, uint32_t registerAddress, uint16_t& valu
   if (!admitted) { return paramError(ParamDetail::ACCESS_POLICY); }
   const bool p22 = isDp83822(_config.variant);
   if (p22) {
-    const auto admission = _dp83822CopperReady();
+    const auto admission = _dp83822Ready();
     if (!admission.ok()) { return admission; }
   }
   const Status status = _execute(_mmdBatch(static_cast<uint16_t>(registerAddress), FrameKind::READ, 0, static_cast<uint16_t>(devad)), budget, invoked, false, p22 ? Traffic::DP83822_COPPER : Traffic::RAW);
@@ -1062,6 +1104,7 @@ ConfigurationMismatch DP8382x::_clockRoleMismatch() const noexcept {
 
 void DP8382x::_invalidateEvidence() noexcept {
   _dp83822Medium.stale = true;
+  _dp83822Medium.softwareSelected = false;
   _functionalMode.established = false; _eee.pcsControlValid = false;
   _vodTrimAccepted = false;
   _p25TimingApplied = false;
@@ -1168,7 +1211,7 @@ Status DP8382x::acquireEvidence(uint32_t sourceMask, EvidenceSnapshot& evidence,
   const bool p25 = _config.variant == Variant::DP83825I;
   const bool p22 = isDp83822(_config.variant);
   if (p22) {
-    const auto ready = _dp83822CopperReady();
+    const auto ready = _dp83822Ready();
     if (!ready.ok()) { return ready; }
   }
   if (p25 && !_identityRejection.ok()) { return _identityRejection; }
@@ -1491,7 +1534,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         if (address == 0x0467) { _straps.sor1 = receipt.value; _straps.sor1Valid = true; }
         else { _straps.sor2 = receipt.value; _straps.sor2Valid = true; }
         if (_operation.state == OperationState::RUNNING) { _result.straps = _straps; }
-        _invalidateDp83822Copper();
+        _invalidateDp83822Board();
       }
       if (isDp83822(_config.variant) && address == cmd::REG_PHYSCR && !(_interruptWorking && _polling)) {
         _interrupts.rawPhyscr = receipt.value;
@@ -1721,8 +1764,12 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       } else if (address == 0x001FU && frame.value == 0x4000U) {
         // Table 8-48 circuitry restart keeps registers, identity and initialized state.
         _markEvidenceDiscontinuous();
+      } else if (_polling && _initStep == InitStep::SELECT_MEDIUM && address == cmd::REG_CR2) {
+        _invalidateDp83822Board();
+        _dp83822Medium.stale = true;
       } else if (((_loopWorking || _bistWorking || _cableWorking) && address != cmd::REG_PHYRCR) || (_configuring && (address == cmd::REG_BMCR || address == cmd::REG_ANAR || address == cmd::REG_ANNPTR ||
-          address == cmd::REG_CR1 || address == cmd::REG_PHYCR || address == cmd::REG_CR3 || address == cmd::REG_CR2))) {
+          address == cmd::REG_CR1 || address == cmd::REG_PHYCR || address == cmd::REG_CR3 || address == cmd::REG_CR2 ||
+          (_config.medium == Medium::FIBER && (address == 0x0465 || address == 0x0040 || address == 0x0403))))) {
         // Owned profile changes do not reset the device or undo mandatory VOD setup.
         _evidence.configurationDirty = true;
         _settings.trust = ConfigurationTrust::DIRTY;
@@ -1809,7 +1856,7 @@ void DP8382x::resetStatistics() noexcept {
 bool DP8382x::_featureProcedureActive() const noexcept {
   // Feature phases can also run as tails of initialization or restoration.
   // Keep this separate from the link-configuration and initialization phases.
-  return _loopWorking || _bistWorking || _cableWorking || _interruptWorking ||
+  return _operation.kind == OperationKind::FIBER_REFRESH || _loopWorking || _bistWorking || _cableWorking || _interruptWorking ||
          _powerWorking || _eeeWorking || _wakeWorking || _pinsWorking ||
          _interfaceWorking || _qualityWorking || _analogWorking || _electricalWorking;
 }
@@ -1822,18 +1869,21 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
       _operation.phase == OperationPhase::WAIT)))) { return busy(BusyDetail::OPERATION_ACTIVE); }
   if (_transport.clockInvalid) { return configError(ConfigDetail::CLOCK_CONTRACT); }
   if (_stopped) { return busy(BusyDetail::CONTROLLER_QUARANTINED); }
-  // Only typed copper callers and admitted operations can use this map.
+  // Only admitted typed procedures can use this map.
   // Raw transactions retain their independent access policy.
-  const bool copperOperation = operation && (_operation.kind == OperationKind::INITIALIZE ||
-      _operation.kind == OperationKind::VERIFY || _operation.kind == OperationKind::CONFIGURE ||
+  const bool p22Operation = operation && (_operation.kind == OperationKind::INITIALIZE ||
+      _operation.kind == OperationKind::FIBER_REFRESH || _operation.kind == OperationKind::VERIFY || _operation.kind == OperationKind::CONFIGURE ||
       _operation.kind == OperationKind::QUALITY_CONFIGURE || _operation.kind == OperationKind::INTERRUPT_CONFIGURE ||
       _operation.kind == OperationKind::INTERRUPT_TEST_START || _operation.kind == OperationKind::INTERRUPT_TEST_STOP);
   if (isDp83822(_config.variant) && operation &&
-      (_configuring || _qualityWorking || _interruptWorking || _interfaceWorking || _initStep == InitStep::COMMAND || _initStep == InitStep::P22_INTERFACE_MODE)) {
-    const auto board = _dp83822BoardStatus();
+      (_configuring || _qualityWorking || _interruptWorking || _interfaceWorking || _initStep == InitStep::COMMAND ||
+       _initStep == InitStep::SELECT_MEDIUM || _initStep == InitStep::P22_INTERFACE_MODE)) {
+    const bool beforeReset = !_configuring && !_featureProcedureActive() && _operation.kind == OperationKind::INITIALIZE &&
+        (_initStep == InitStep::COMMAND || _initStep == InitStep::SELECT_MEDIUM);
+    const auto board = _dp83822BoardStatus(beforeReset);
     if (!board.ok()) { return board; }
   }
-  if (isDp83822(_config.variant) && !copperOperation && traffic != Traffic::DP83822_OBSERVATION &&
+  if (isDp83822(_config.variant) && !p22Operation && traffic != Traffic::DP83822_OBSERVATION &&
       traffic != Traffic::DP83822_COPPER && traffic != Traffic::DP83822_MANAGED &&
       !(batch.frameCount == 2 && batch.frames[0].kind == FrameKind::READ &&
         batch.frames[0].registerAddress == cmd::REG_PHYIDR1 && batch.frames[1].kind == FrameKind::READ &&
@@ -1959,16 +2009,27 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
           batch.frames[1].value == cmd::REG_CR2 && batch.frames[2].value == 0x401FU &&
           batch.frames[i].registerAddress == cmd::REG_ADDAR;
       if (batch.frames[i].kind != FrameKind::READ || (batch.frames[i].registerAddress != cmd::REG_CR2 && !alias)) { continue; }
+      const bool selecting = operation && !_configuring && !_featureProcedureActive() && _initStep == InitStep::SELECT_MEDIUM;
+      // Preserve the last returned word as stale history when the target or
+      // its readback fails. A partial transfer cannot establish a selection.
+      if (selecting && ((i == 0U && frames.completed == 3U) || (i == 2U && frames.completed < 3U))) { continue; }
+      const bool selected = _dp83822Medium.softwareSelected;
       _dp83822Medium = {};
       if (i < frames.completed) {
         _dp83822Medium = {result.frames[i].value, true, !status.ok(), status.ok() ? upper : 0};
       }
-      if (_dp83822Medium.stale || _dp83822Medium.medium() != Medium::COPPER) {
+      _dp83822Medium.softwareSelected = !_dp83822Medium.stale && _dp83822Medium.medium() == _config.medium &&
+          (selected || (selecting && i == 2U));
+      const bool bootCheck = operation && _operation.kind == OperationKind::INITIALIZE && !_configuring &&
+          !_featureProcedureActive() && (_initStep == InitStep::COPPER_MEDIUM || _initStep == InitStep::RECHECK_MEDIUM ||
+          (selecting && i == 0U));
+      if (_dp83822Medium.stale || (_dp83822Medium.medium() != _config.medium &&
+          !(bootCheck && _dp83822Medium.medium() == _dp83822BootMedium()))) {
         if (_operation.state == OperationState::RUNNING && _dp83822Medium.valid &&
-            _dp83822Medium.medium() == Medium::FIBER && !_result.mismatch.valid) {
-          _result.mismatch = {true, false, 0, cmd::REG_CR2, 0x4000, 0, _dp83822Medium.cr2};
+            _dp83822Medium.medium() != _config.medium && !_result.mismatch.valid) {
+          _result.mismatch = {true, false, 0, cmd::REG_CR2, 0x4000, static_cast<uint16_t>(_config.medium == Medium::FIBER ? 0x4000 : 0), _dp83822Medium.cr2};
         }
-        _invalidateDp83822Copper();
+        _invalidateDp83822Board();
       }
     }
   }
@@ -2368,7 +2429,8 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
       _operation.temporaryMayBeActive = false;
       _interruptTestSession = false;
     }
-  } else if (_result.mutationCompleted || _result.mutationPossible) {
+  } else if ((!status.ok() || _operation.kind != OperationKind::FIBER_REFRESH) &&
+             (_result.mutationCompleted || _result.mutationPossible)) {
     _operation.cleanupOwed = true;
     _cleanupOwner = _loopSession ? OperationKind::LOOPBACK_START : _operation.kind;
   }
@@ -2447,7 +2509,10 @@ void DP8382x::_setInitStep(InitStep step) noexcept {
   }
   if ((step == InitStep::APPLY || step == InitStep::VERIFY) &&
       _part->map != detail::RegisterMap::DP83826 && _part->map != detail::RegisterMap::DP83826A) {
-    if (_config.dp83822TransitionAdmitted) { _beginP22Mode(); }
+    if (step == InitStep::APPLY && isDp83822(_config.variant) && _dp83822Medium.medium() != _config.medium &&
+        _dp83822BootMedium() != _config.medium && _dp83822BoardStatus(true).ok()) {
+      _setInitStep(InitStep::SELECT_MEDIUM);
+    } else if (_config.dp83822TransitionAdmitted) { _beginP22Mode(); }
     else { _finishInitSettings(); }
     return;
   }
@@ -2462,7 +2527,7 @@ void DP8382x::_setInitStep(InitStep step) noexcept {
     case InitStep::COMMAND: _operation.phase = OperationPhase::COMMAND; break;
     case InitStep::WAIT_EXISTING: case InitStep::WAIT_PHYRCR: case InitStep::WAIT_COMMAND: case InitStep::WAIT_MMD3:
       _operation.phase = OperationPhase::WAIT; break;
-    case InitStep::P22_INTERFACE_MODE: case InitStep::APPLY: _operation.phase = OperationPhase::RESTORE; break;
+    case InitStep::SELECT_MEDIUM: case InitStep::P22_INTERFACE_MODE: case InitStep::APPLY: _operation.phase = OperationPhase::RESTORE; break;
     case InitStep::VERIFY: _operation.phase = OperationPhase::VERIFY; break;
   }
 }
@@ -2514,11 +2579,31 @@ uint32_t DP8382x::_commandWaitUs() const noexcept {
 // Re-evaluate at the terminal callback boundary after any scheduling delay.
 Status DP8382x::_admitProfilePass(const IoBudget& budget, uint64_t upper) const noexcept {
   if (!isA(_config.variant) && _config.variant != Variant::DP83825I && !isDp83822(_config.variant)) { return Status::Ok(); }
+  if (_operation.kind == OperationKind::FIBER_REFRESH) { return _admitFiberRefresh(budget, upper); }
   uint32_t frames = 0, callbacks = 0;
   if (_initStep == InitStep::P22_INTERFACE_MODE && !_configuring && !_featureProcedureActive()) {
     return _admitP22Mode(budget, upper);
   }
-  if (_qualityWorking && _qualityStep == QualityStep::PREFLIGHT) {
+  const bool selecting = !_configuring && !_featureProcedureActive() && _initStep == InitStep::SELECT_MEDIUM;
+  if (_config.medium == Medium::FIBER && (selecting || (_configuring &&
+      (_configStep == ConfigStep::READ_BMCR || _configStep == ConfigStep::FIBER_APPLY || _configStep == ConfigStep::APPLY_BMCR)))) {
+    frames = 4; callbacks = 3; // BMCR RMW, CR2 readback and final BMCR readback.
+    if (selecting || _configStep == ConfigStep::READ_BMCR) { frames += 2; callbacks += 2; }
+    if (selecting) { frames += 3; ++callbacks; }
+    for (uint8_t row = 0; row < 3; ++row) {
+      if (!detail::fiberRow(_settings.desired.fiber, row).mask) { continue; }
+      frames += 4; ++callbacks;
+      if (selecting || _configStep == ConfigStep::READ_BMCR || (_configStep == ConfigStep::FIBER_APPLY && row >= _fiberRow)) {
+        frames += 5; ++callbacks;
+      }
+    }
+  } else if (selecting && _config.medium == Medium::COPPER) {
+    // CR2 selection and minimum complete copper profile. AN has one more
+    // preflight word, one RMW and one verification word than forced mode.
+    const bool an = _settings.desired.mode == LinkMode::AUTONEGOTIATED;
+    frames = 3U + (an ? 24U : 20U);
+    callbacks = 1U + (an ? 18U : 15U);
+  } else if (_qualityWorking && _qualityStep == QualityStep::PREFLIGHT) {
     _qualityPassCost(_qualityVerifyOnly, frames, callbacks);
   } else if (_interfaceWorking && _interfaceResult.transactions == 0U) {
     _interfacePassCost(_interfaceVerifyOnly, frames, callbacks);
@@ -2652,7 +2737,7 @@ Status DP8382x::_anchorQuiet() noexcept {
   return Status::Ok();
 }
 
-void DP8382x::_invalidateDp83822Copper() noexcept {
+void DP8382x::_invalidateDp83822Board() noexcept {
   _initialized = false;
   _invalidateLink();
   _interface.modeValid = false;
@@ -2724,7 +2809,8 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
   }
 
   MdioBatch batch;
-  if (_analogWorking) { batch = _analogBatch(); }
+  if (_operation.kind == OperationKind::FIBER_REFRESH) { batch = _fiberRefreshBatch(); }
+  else if (_analogWorking) { batch = _analogBatch(); }
   else if (_electricalWorking) { batch = _electricalBatch(); }
   else if (_qualityWorking) { batch = _qualityBatch(); }
   else if (_interfaceWorking) { batch = _interfaceBatch(); }
@@ -2761,6 +2847,15 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       batch = _result.reset == ResetKind::EEE_PCS ? _mmdBatch(0,FrameKind::WRITE,0x8000,3) :
               directBatch(_result.reset == ResetKind::PCS ? 0 : 0x1F, FrameKind::WRITE,
                           _result.reset == ResetKind::RESTART ? 0x4000 : 0x8000); break;
+    case InitStep::SELECT_MEDIUM: {
+      const uint16_t target = _config.medium == Medium::FIBER ? 0x4000U : 0U;
+      batch = directBatch(cmd::REG_CR2, FrameKind::READ);
+      batch.frameCount = 3;
+      batch.frames[1] = {FrameKind::WRITE, cmd::REG_CR2, target, 0xBFFF, 0, 0x4000,
+                         static_cast<uint16_t>(target ^ 0x4000U)};
+      batch.frames[2] = batch.frames[0];
+      break;
+    }
     case InitStep::P22_INTERFACE_MODE: batch = _p22ModeBatch(); break;
     case InitStep::APPLY: batch = _mmdBatch(0x030E, FrameKind::WRITE, 0x4A40); break;
     case InitStep::VERIFY: batch = _mmdBatch(0x030E, FrameKind::READ, 0); break;
@@ -2823,12 +2918,15 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
     }
     if (!_configuring && !_featureProcedureActive() &&
         (_initStep == InitStep::COPPER_MEDIUM || _initStep == InitStep::RECHECK_MEDIUM) &&
-        _dp83822Medium.valid && _dp83822Medium.medium() != Medium::COPPER) {
-      _result.mismatch = {true, false, 0, cmd::REG_CR2, 0x4000, 0, _dp83822Medium.cr2};
+        _dp83822Medium.valid && _dp83822Medium.medium() != _config.medium &&
+        (_operation.kind != OperationKind::INITIALIZE || _dp83822Medium.medium() != _dp83822BootMedium())) {
+      _result.mismatch = {true, false, 0, cmd::REG_CR2, 0x4000, static_cast<uint16_t>(_config.medium == Medium::FIBER ? 0x4000 : 0), _dp83822Medium.cr2};
     }
-    if (_configuring) {
+    if (_configuring || (!_featureProcedureActive() && _initStep == InitStep::SELECT_MEDIUM)) {
       for (uint8_t i = 0; i < batch.frameCount; ++i) {
-        if (batch.frames[i].kind != FrameKind::WRITE) { continue; }
+        if (batch.frames[i].kind != FrameKind::WRITE ||
+            ((_configStep == ConfigStep::FIBER_APPLY || _configStep == ConfigStep::FIBER_VERIFY) &&
+             _configuring && i < 4U)) { continue; }
         const auto& target = receipt.frames[i];
         const bool uncertain = _transport.violation != TransportViolation::NONE;
         if (_startingLoopback() &&
@@ -2883,6 +2981,7 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       }
     }
   }
+  if (_operation.kind == OperationKind::FIBER_REFRESH) { return _advanceFiberRefresh(status, called); }
   _retainElectricalEffects(batch, called);
   if (_electricalWorking && _electricalStep == ElectricalStep::CAL_PAIR && called) {
     _result.commandAccepted = _result.failingBatch.completedFrames > 1U;
@@ -2974,8 +3073,14 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       }
       _setInitStep(InitStep::RESOR1); break;
     case InitStep::COPPER_MEDIUM: case InitStep::RECHECK_MEDIUM: {
-      const auto board = _dp83822BoardStatus();
-      if (!board.ok()) { _invalidateDp83822Copper(); return _finishOperation(board); }
+      const bool initialize = _operation.kind == OperationKind::INITIALIZE;
+      if (initialize && _initStep == InitStep::RECHECK_MEDIUM && _result.commandAccepted &&
+          _result.reset == ResetKind::HARD && _dp83822Medium.medium() != _dp83822BootMedium()) {
+        _invalidateDp83822Board();
+        return _finishOperation(Status::Error(Err::CONFIG_MISMATCH, "HARD did not relatch the declared boot medium"));
+      }
+      const auto board = _dp83822BoardStatus(initialize);
+      if (!board.ok()) { _invalidateDp83822Board(); return _finishOperation(board); }
       if (_initStep == InitStep::COPPER_MEDIUM) { _setInitStep(InitStep::CHECK_RESET); }
       else { _setInitStep(_result.commandRequired && !_result.commandAccepted ? InitStep::COMMAND : InitStep::APPLY); }
       break;
@@ -3056,6 +3161,18 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
         _setElectricalStep(ElectricalStep::STIMULUS_VERIFY);
       } else { _setInitStep(InitStep::REIDENTIFY); }
       break;
+    case InitStep::SELECT_MEDIUM: {
+      const auto before = _transport.lastBatch.frames[0].value;
+      const auto expected = static_cast<uint16_t>((before & 0xBFFFU) | (_config.medium == Medium::FIBER ? 0x4000U : 0U));
+      if (value != expected) {
+        _dp83822Medium.softwareSelected = false;
+        _result.mismatch = {true, false, 0, cmd::REG_CR2, 0xFFFF, expected, value};
+        _invalidateDp83822Board();
+        return _finishOperation(Status::Error(Err::CONFIG_MISMATCH, "FX selection readback disagrees"));
+      }
+      _setInitStep(InitStep::APPLY);
+      break;
+    }
     case InitStep::P22_INTERFACE_MODE: return _advanceP22Mode(status, called, batch);
     case InitStep::APPLY: _setInitStep(InitStep::VERIFY); break;
     case InitStep::VERIFY:

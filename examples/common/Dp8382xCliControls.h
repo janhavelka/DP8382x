@@ -165,6 +165,46 @@ template<class Access>
 Status controlFeature(Access& io, Feature feature, const FeatureArgs& args, FeatureFields& out) {
   using namespace control_detail;
   switch (feature) {
+    case Feature::FIBER_MEDIUM: {
+      if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED, "DP83822 medium evidence required");
+      Dp83822Medium medium{};
+      const auto status = io.template cached<&Core::dp83822MediumSnapshot>(medium);
+      if (status.ok()) out.set(" valid=%u stale=%u cr2=%u", unsigned(medium.valid), unsigned(medium.stale),
+                               unsigned(medium.cr2));
+      return status;
+    }
+    case Feature::FIBER_STRAPS: {
+      if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED, "DP83822 strap evidence required");
+      StrapEvidence raw{};
+      const auto status = io.template cached<&Core::strapSnapshot>(raw);
+      if (status.ok()) {
+        Dp83822Straps decoded{};
+        const bool valid = decodeDp83822Straps(raw, decoded);
+        out.set(" valid=%u sor1_valid=%u sor1=%u sor2_valid=%u sor2=%u stale=%u boot_fx=%u sd_strap=%u",
+                unsigned(valid), unsigned(raw.sor1Valid), unsigned(raw.sor1), unsigned(raw.sor2Valid),
+                unsigned(raw.sor2), unsigned(raw.stale), unsigned(valid && decoded.medium == Medium::FIBER),
+                unsigned(valid && decoded.signalDetect));
+      }
+      return status;
+    }
+    case Feature::FIBER_SAMPLE: {
+      if (io.variant() != Variant::DP83822IF && io.variant() != Variant::DP83822HF)
+        return Status::Error(Err::UNSUPPORTED, "FX refresh evidence requires IF or HF");
+      FiberRefreshSnapshot sample{};
+      const auto status = io.template cached<&Core::fiberRefreshSnapshot>(sample);
+      if (status.ok()) out.set(" sample_token=%" PRIu64 " first_valid=%u first=%u second_valid=%u second=%u"
+                               " force_known=%u force=%u observed_up=%u observed_valid=%u observed_us=%" PRIu64,
+                               sample.tokenValue, unsigned(sample.firstValid), unsigned(sample.firstBmsr),
+                               unsigned(sample.secondValid), unsigned(sample.secondBmsr), unsigned(sample.forceLinkKnown),
+                               unsigned(sample.forceLink), unsigned(sample.linkUp), unsigned(sample.timeValid),
+                               sample.timeValid ? sample.observedAtUs : 0);
+      return status;
+    }
+    case Feature::FIBER_REFRESH: {
+      uint32_t waitUs = 0;
+      if (!featureNumber(args[0], UINT32_MAX, waitUs) || waitUs == 0) return featureInvalid();
+      return io.template start<&Core::startFiberRefresh>(true, waitUs);
+    }
     case Feature::IRQ_CONFIGURE: {
       uint32_t first{}, second{}, flags{};
       const int source = featureChoice(args[2], "polarity|wake");

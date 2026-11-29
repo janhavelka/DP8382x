@@ -978,3 +978,42 @@ phase-action acceptance and stable register readback independently. The
 board grants clock and pin ownership before the first transfer. Transition
 startup yields between restart polls. The direct profile reserves its full
 frame and time allowance. [Field masks, replay and API examples](interface-clock.md)
+
+## DP83822IF and HF optical profiles
+
+Declare the BOM grade, interface, LED_1 functional strap mode and intended
+`Config::medium`. Both grades share revision-0 identity words 2000/A240.
+MII and both RMII clock roles support forced 100/half and 100/full. With
+`dp83822BootMedium = AS_WIRED`, both strap latches and active CR2 must
+agree with the declaration. On a software-selected board, declare the boot
+medium explicitly. Initialization observes the straps and CR2, changes bit
+14 by guarded read/modify/write and verifies the complete word. HARD
+rediscovers the latched boot medium before replay. Capabilities report
+the physical grade's copper and fiber masks and the selected medium's mask.
+
+Initialization owns a forced 100/full profile on FX. Use
+`forcedFiberSettings(duplex)` to submit a complete replacement profile.
+Optional `fiber` fields own SD polarity, force-link and FEF disables, and
+the four-bit optical swing. Each selected row preserves unrelated bits.
+The hardware words and per-row validity are in `settingsSnapshot()`.
+Clearing an ownership flag omits that row from subsequent writes and replay.
+The legal drive codes and nominal differential mVpp come from table 8-68.
+Code 13 is 976 mVpp. SD polarity requires both the latched input function
+and board-declared wiring to LED_1/GPIO1. Software selection alone cannot
+establish either the wiring or module presence. SNLS505H section 7.4.6
+excludes autonegotiation. Copper advertisement, crossover, cable diagnostics
+and 10BASE-Te settings do not apply. [SNLS505H](reference/source/TI-DP83822-SNLS505H.pdf)
+
+On FX, a successful ordinary `readLinkStatus` returns raw PHYSTS and BMSR
+and `changeTracked == false`. A clear `linkUp` here withholds current link
+publication. The ESP-IDF link timer performs these read-only observations.
+With explicit maintenance admission, `startFiberRefresh` reads force-link,
+issues the literal restart, waits for the caller's positive interval in
+microseconds and reads BMSR twice through the collector. Check terminal and
+release status and the token on `fiberRefreshSnapshot()`. The second valid
+word reports the indication at that instant, including any force-link
+override. The first word survives a failed second read. TI gives no fixed
+settling time. SNLA437A section 2.3.4 qualifies BMSR latch-low in table 8-2
+and the SD drop description in table 8-83. Applying the same tracking
+limitation to PHYSTS is inferred from its link mirror in table 8-16.
+[TI troubleshooting guide](reference/source/TI-DP83822-Troubleshooting-SNLA437A.pdf)

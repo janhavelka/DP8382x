@@ -34,7 +34,7 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   if (!_bound) { return Status::Error(Err::NOT_BOUND, "No transport binding"); }
   const bool p22 = isDp83822(_config.variant);
   if (p22) {
-    const auto ready = _dp83822CopperReady();
+    const auto ready = _dp83822Ready();
     if (!ready.ok()) { return ready; }
   }
   if (_active || _polling || (_operation.state == OperationState::RUNNING &&
@@ -56,6 +56,38 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   if (!_initialized || !capabilities().valid) { return Status::Error(Err::NOT_INITIALIZED, "Initialize before observing link"); }
   if (_stopped) {
     return fail(Status::Error(Err::BUSY, "Controller report fault", static_cast<int32_t>(BusyDetail::CONTROLLER_QUARANTINED)));
+  }
+  if (_config.medium == Medium::FIBER) {
+    // SNLA437A section 2.3.4: these indications may remain fixed. Capture
+    // the mirrored evidence before BMSR clears it. Only maintenance may restart.
+    MdioBatch batch;
+    batch.frameCount = 4;
+    batch.frames[0] = {FrameKind::READ, cmd::REG_CR2};
+    batch.frames[1] = {FrameKind::READ, cmd::REG_BMCR};
+    batch.frames[2] = {FrameKind::READ, cmd::REG_PHYSTS};
+    batch.frames[3] = {FrameKind::READ, cmd::REG_BMSR};
+    const auto status = _execute(batch, budget, nullptr, false, Traffic::DP83822_MANAGED);
+    if (!status.ok()) { return fail(status); }
+    const auto ready = _dp83822Ready();
+    if (!ready.ok()) { return fail(ready); }
+    const auto& words = _transport.lastBatch.frames;
+    _retainOwnedMode(words[1].value);
+    LinkSnapshot next;
+    next.valid = true;
+    next.stale = false;
+    next.changeTracked = false;
+    next.timeValid = true;
+    next.observedAtUs = _lastTimeUs + _config.transport.bounds.clockLagUs;
+    next.rawBmcr = words[1].value;
+    next.rawPhystsFinal = next.rawPhystsFirst = words[2].value;
+    next.rawBmsrFinal = next.rawBmsrFirst = words[3].value;
+    next.negotiation = (next.rawBmcr & cmd::MASK_BMCR_AN_ENABLE) ? NegotiationState::UNKNOWN : NegotiationState::DISABLED;
+    next.change = !_link.valid ? LinkChange::FIRST_VALID : LinkChange::REPEATED;
+    next.observations = _link.observations;
+    if (next.observations != std::numeric_limits<uint32_t>::max()) { ++next.observations; }
+    next.lastRefreshStatus = _evidence.lastStatus = Status::Ok();
+    snapshot = _link = next;
+    return Status::Ok();
   }
   if (budget.maxFrames < 10U) { return fail(linkTimeout(TimeoutDetail::FRAME_BUDGET)); }
   // Reserve the sum of both callback bounds before consuming the first latch.

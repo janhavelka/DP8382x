@@ -79,6 +79,7 @@ the entry profile using the procedure below.
 | Case ID | Minimum fixture / peer profile | Commands and evidence beyond the common checks |
 | --- | --- | --- |
 | `observe` | Declared board, exclusive stopped owner, qualified console | Bracket the cached group, perform `registers write c22 24 65536`, require exact range rejection and replay the whole cached group. Require equal state and unchanged, unsaturated frame totals. |
+| `fiber-refresh` | Declared IF/HF MII or RMII optical profile and exclusive maintenance owner | Record profile and tracking state, issue one admitted restart with a bounded wait, retain both BMSR words, then verify restoration. Q14 requires the module and independent endpoint measurements. |
 | `cold-boot` | Authorized power and boot record, known prior boot cookie and qualified console after board waits | Declare `--power-record` and `--previous-boot`. Require a distinct boot, first request, ready initialized health, accepted identity and equal VERIFIED desired/observed profile. If the application is already stopped and in maintenance, exclusive mode adds `registers read mmd 31 0x030E`. A running application requires concurrent mode, which uses cached evidence. Supply separate instrument records for rails, clock, RESET_N and POR timing. |
 | `int-pin` | Wired INT_N and identified edge instrument | First board has no verified INT_N wiring. Record BLOCKED. Physical pin stimulus and instrument procedures belong to diagnostic qualification. |
 | `owned-apply` | Stopped board with an owned, verified profile | `A 9 symmetric`; verify and read back all target profile fields, then reapply and verify the saved profile. |
@@ -299,3 +300,16 @@ writes. Record RECR half-full events alongside raw counts. The printed
 threshold and read effects require independent evidence. IF and HF each
 need separate optical Q14 evidence under prompt 65. Physical qualification
 and unattended fixture authorization remain pending.
+
+## DP83822IF and HF optical fixtures
+
+Q14 is pending separately on IF and HF. Record the actual module, SD wiring
+and polarity, strap words, CR2, MAC wiring, RMII role and forced duplex.
+Observe DUT and peer link on RX loss, TX loss and restoration with SD active
+and absent. Compare raw BMSR and PHYSTS before and after maintenance refresh
+against independent endpoint evidence. With FEF generation disabled the
+peer may stay up after DUT RX loss. With FEF detection disabled the DUT may
+stay up after DUT TX loss. Repeat with force-link explicitly recorded.
+Measure differential swing for each claimed LDCTRL code. FX/RGMII requires
+an exact-part applicability decision or a separately identified optical trace.
+[Optical procedure and sources](reports/implementation/65-p22-fiber.md)

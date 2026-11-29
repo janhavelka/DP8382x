@@ -30,6 +30,8 @@ struct Options {
   std::optional<bool> sorFollower, rcsrFollower; // Independent physical samples, for mismatch cases.
   MacInterface interface{MacInterface::RMII};
   Medium medium{Medium::COPPER};
+  std::optional<Medium> bootMedium, strapMedium, liveMedium;
+  bool sdWired{false}, sdStrap{false}, latchLow{false};
   uint64_t failAfter{std::numeric_limits<uint64_t>::max()};
   uint64_t rebootAfter{0};
   MaintenancePolicy maintenance{MaintenancePolicy::ALLOWED};
@@ -75,6 +77,9 @@ bool parseOptions(int argc, char** argv, Options& options) {
     if (option == "--regress-after-hard") { options.regressHard = true; continue; }
     if (option == "--trace-resets") { options.traceResets = true; continue; }
     if (option == "--trace-writes") { options.traceWrites = true; continue; }
+    if (option == "--sd-wired") { options.sdWired = true; continue; }
+    if (option == "--sd-strap") { options.sdStrap = true; continue; }
+    if (option == "--fx-latch-low") { options.latchLow = true; continue; }
     if (option == "--fiber") { options.medium = Medium::FIBER; continue; }
     if (option == "--rgmii") { options.interface = MacInterface::RGMII; continue; }
     if (option == "--mii") { options.interface = MacInterface::MII; continue; }
@@ -83,7 +88,13 @@ bool parseOptions(int argc, char** argv, Options& options) {
     if (++i == argc) return false;
     const std::string_view value{argv[i]};
     if (option == "--identity") options.identity = argv[i];
-    else if (option == "--variant") {
+    else if (option == "--boot-medium" || option == "--strap-medium" || option == "--live-medium") {
+      if (value != "copper" && value != "fiber") return false;
+      const Medium medium = value == "fiber" ? Medium::FIBER : Medium::COPPER;
+      if (option == "--boot-medium") options.bootMedium = medium;
+      else if (option == "--strap-medium") options.strapMedium = medium;
+      else options.liveMedium = medium;
+    } else if (option == "--variant") {
       if (value == "DP83826I") options.variant = Variant::DP83826I;
       else if (value == "DP83826E") options.variant = Variant::DP83826E;
       else if (value == "DP83826AI") options.variant = Variant::DP83826AI;
@@ -117,11 +128,15 @@ bool parseOptions(int argc, char** argv, Options& options) {
     } else if (option != "--reboot-after" || !decimal(value, options.rebootAfter) ||
                options.rebootAfter == 0) return false;
   }
+  const bool opticalGrade = options.variant == Variant::DP83822IF || options.variant == Variant::DP83822HF;
+  if (options.medium == Medium::FIBER && (!opticalGrade || options.interface == MacInterface::RGMII)) return false;
+  if ((options.bootMedium || options.strapMedium || options.liveMedium || options.sdWired ||
+       options.sdStrap || options.latchLow) && !opticalGrade) return false;
   if (options.variant == Variant::DP83825I)
     return options.interface == MacInterface::RMII && options.rmiiClock != RmiiClock::UNSPECIFIED &&
            (options.campaignMode.empty() || options.campaignMode == "none");
   if (isDp83822(options.variant))
-    return options.medium == Medium::COPPER && (options.interface == MacInterface::RMII || options.rmiiClock == RmiiClock::UNSPECIFIED) &&
+    return (options.interface == MacInterface::RMII || options.rmiiClock == RmiiClock::UNSPECIFIED) &&
            !options.sorFollower && !options.rcsrFollower && (options.campaignMode.empty() || options.campaignMode == "none");
   return options.interface != MacInterface::RGMII && options.rmiiClock == RmiiClock::UNSPECIFIED && !options.sorFollower && !options.rcsrFollower &&
          options.campaignMode != "none";
@@ -142,7 +157,8 @@ struct Bus {
   bool holdReset{false}, regressHard{false}, traceResets{false}, linkLatchedLow{false}, isolated{false};
   bool traceWrites{false}, holdTdr{false};
   bool campaign{false}, aGrade{false}, basic{false}, p25{false}, p22{false};
-  uint16_t rcsrReset{0};
+  uint16_t rcsrReset{0}, cr2Reset{0};
+  bool fxLatchLow{false}, fxInputUp{false};
   uint16_t peer{0};
   uint64_t peerReadyUs{0};
   bool peerStartsDuringSample{false};
@@ -230,6 +246,19 @@ struct Bus {
     if (p22) {
       vendor[0x0467] = options.interface == MacInterface::MII ? 0x0FC3 :
                        options.interface == MacInterface::RMII ? (options.rmiiClock==RmiiClock::FOLLOWER_50MHZ ? 0x0FF3 : 0x0FE3) : 0x0DC3;
+      const auto straps = options.strapMedium.value_or(options.bootMedium.value_or(options.medium));
+      if (straps == Medium::FIBER) {
+        // COL mode 3 holds PHY_AD0 high. RX_ER modes 1/4 leave MII/RMII selectable.
+        vendor[0x0467] = static_cast<uint16_t>((vendor[0x0467] & 0xF0FFU) |
+                                             (options.sdStrap ? 0x0B00U : 0x0800U));
+        cr2Reset = 0x4082;
+      }
+      words[10] = options.liveMedium.value_or(straps) == Medium::FIBER ? 0x4082 : 0;
+      fxLatchLow = options.latchLow;
+      fxInputUp = options.partner != Partner::DOWN;
+      vendor[0x0040] = 0x810F; // Independent asymmetric reserved field values.
+      vendor[0x0403] = 0x9FCF;
+      vendor[0x0465] = 0x0048;
       rcsrReset=options.interface==MacInterface::MII ? 0x0041 : options.interface==MacInterface::RGMII ? 0x0241 :
                 options.rmiiClock==RmiiClock::FOLLOWER_50MHZ ? 0x00E1 : 0x0061;
       words[23]=rcsrReset;
@@ -247,6 +276,12 @@ struct Bus {
     vendor[0x04A0] = aGrade ? static_cast<uint16_t>(vendor[0x04A0] | 0x0800U) : 0x1881;
     vendor[0x04A1] = p22 ? 0 : 0x1000;
     vendor[0x04D1] = 0x0080;
+    if (p22 && options.medium == Medium::FIBER) {
+      // SNLA437A 2.3.4: ordinary FX polling can keep the previous indication.
+      words[1] = options.partner == Partner::DOWN ? 0 : 0x0004;
+      words[16] = options.partner == Partner::DOWN ? 0 : 0x0005;
+      return;
+    }
     if (options.partner == Partner::DOWN) return;
     if (options.partner == Partner::PENDING) {
       words[1] = 0x0004; // Link up, with no accepted AN completion or partner word.
@@ -261,7 +296,15 @@ struct Bus {
 
   // Literal register model for the fixture's latch and read-clear assertions.
   uint16_t readDirect(uint8_t address) {
-    if (campaign) {
+    if (p22 && (words[10] & 0x4000U)) {
+      const bool indicated = fxInputUp || (vendor[0x0040] & 0x2000U);
+      if (address == 1) {
+        if (linkLatchedLow) { linkLatchedLow = false; return 0; }
+        return indicated ? 4 : 0;
+      }
+      if (address == 16) return static_cast<uint16_t>((indicated ? 1U : 0U) | ((words[0] >> 6U) & 4U));
+    }
+    if (campaign && !(p22 && (words[10] & 0x4000U))) {
       if (address == 1U && peerStartsDuringSample) {
         // Become ready between the two bookends of the next link read.
         peerReadyUs = nowUs + 10U;
@@ -358,6 +401,7 @@ struct Bus {
       } else if (address == 31 && (value == 0x8000U || value == 0x4000U)) {
         if (traceResets) std::fputs(value == 0x8000U ? "reset 1f 8000\n" : "reset 1f 4000\n", stderr);
         words[31] = holdReset ? value : uint16_t{0};
+        if (p22 && value == 0x4000U && (words[10] & 0x4000U)) linkLatchedLow = fxLatchLow;
         if (value == 0x8000U) {
           words[0] = 0x3100;
           words[17] = 0;
@@ -367,6 +411,10 @@ struct Bus {
             vendor[0x462]=rcsrReset==0x0061 ? 0x4300 : 0;
             vendor[0x456]=8;
             words[9] = words[10] = words[11] = words[18] = words[19] = 0;
+            words[10] = cr2Reset;
+            vendor[0x0040] = 0x810F;
+            vendor[0x0403] = 0x9FCF;
+            vendor[0x0465] = 0x0048;
             words[25] = 0x8001;
             vendor[0x04A1] = 0;
           }
@@ -497,6 +545,9 @@ public:
     config.rmiiClock = _options.rmiiClock;
     config.clockLossApproved = _options.attestFeatures; // Isolated simulated reference and recovery route.
     config.medium = _options.medium;
+    if (_options.bootMedium)
+      config.dp83822BootMedium = *_options.bootMedium == Medium::FIBER ? Dp83822BootMedium::FIBER : Dp83822BootMedium::COPPER;
+    config.dp83822SignalDetectWired = _options.sdWired;
     if (isDp83822(config.variant)) config.dp83822Led1Mode = 1;
     config.phyAddress = PHY_ADDRESS;
     config.transport = {&_bus, Bus::execute, Bus::clock, {8, 4, 1}};
@@ -516,7 +567,7 @@ public:
     OperationResult result{};
     if (!_driver->takeResult(token, result).ok()) return false;
     if (result.status.ok()) {
-      if (!_options.campaignMode.empty()) {
+      if (!_options.campaignMode.empty() && config.medium == Medium::COPPER) {
         LinkSettings entry{};
         entry.advertisement.technologyMask = 15;
         entry.advertisement.asymmetricPause = true;
@@ -544,6 +595,9 @@ public:
     identity.variant = config.variant;
     identity.interface = config.interface;
     identity.rmiiClock = config.rmiiClock;
+    identity.medium = config.medium;
+    identity.bootMedium = config.dp83822BootMedium;
+    identity.signalDetectWired = config.dp83822SignalDetectWired;
     identity.phyAddress = config.phyAddress;
     _owner.emplace(*_driver, maintenance, this, externalDisposition, attestFeature);
     _processor.emplace();
@@ -792,7 +846,7 @@ int main(int argc, char** argv) {
   constexpr const char* usage =
       "Usage: dp8382x_cli_fixture [--identity TOKEN] [--variant DP83826I|DP83826E|DP83826AI|DP83826AE|DP83825I|DP83822I|DP83822H|DP83822IF|DP83822HF] [--rmii-role leader|follower] [--sor-role leader|follower] [--rcsr-role leader|follower] [--partner down|pending|100-full|10-half] "
       "[--fail-after N] [--reboot-after N] [--partial-record] [--deny-maintenance|--no-maintenance] "
-      "[--hold-reset] [--regress-after-hard] [--trace-resets] [--trace-writes] [--mii|--rgmii] [--fiber] [--hold-tdr] "
+      "[--hold-reset] [--regress-after-hard] [--trace-resets] [--trace-writes] [--mii|--rgmii] [--fiber] [--boot-medium copper|fiber] [--strap-medium copper|fiber] [--live-medium copper|fiber] [--sd-wired] [--sd-strap] [--fx-latch-low] [--hold-tdr] "
       "[--attest-features] [--campaign basic|enhanced|none] [--campaign-peer PROFILE]\n";
   if (argc == 2 && std::string_view(argv[1]) == "--help") {
     std::fputs(usage, stdout);

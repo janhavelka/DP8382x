@@ -810,7 +810,7 @@ esp_err_t Phy::getLink(esp_eth_phy_t* phy) noexcept {
   self._record.lastObservationStatus = Status::Ok();
   self._record.consecutiveObservationMisses = 0;
   PublishedTuple tuple{};
-  tuple.up = observation.linkUp && observation.resolvedModeValid;
+  tuple.up = observation.changeTracked && observation.linkUp && observation.resolvedModeValid;
   if (tuple.up) {
     tuple.speed = observation.speed; tuple.duplex = observation.duplex;
     // P4's Boolean enables RX and TX together; a one-way or invalid resolution
@@ -1065,7 +1065,7 @@ Status Phy::withAdmissionEvidence(void* context, void (*decide)(void*, const Lin
       !_record.observationDownOwed && !_record.eventLost && !_record.publicationUncertain &&
       _record.lastObservationStatus.ok() && _sdkState.reconciled && verifiedSettings() &&
       _config.bus->admission.load() == BusAdmission::AVAILABLE &&
-      (!_flow.macEffectPossible || _flow.reconciled) && published.up && link.linkUp &&
+      (!_flow.macEffectPossible || _flow.reconciled) && published.up && link.changeTracked && link.linkUp &&
       link.valid && !link.stale && link.resolvedModeValid &&
       published.speed == link.speed && published.duplex == link.duplex;
   decide(context, link, _core.settingsSnapshot(), _core.healthSnapshot(), ready, upper);
@@ -1161,7 +1161,7 @@ Status Phy::startConfigure(const LinkSettings& settings, const OperationBudget& 
 }
 Status Phy::startConfigure(const LinkSettings& settings, const ConfigureOptions& options,
                            const OperationBudget& budget, OperationToken& token) noexcept {
-  const auto valid = validateConfiguration(_config.core.variant, settings, options);
+  const auto valid = validateConfiguration(_config.core.variant, _config.core.medium, settings, options);
   if (!valid.ok()) return valid;
   if (settings.mode == LinkMode::FORCED && settings.extendedFullDuplex && settings.forced.duplex == Duplex::HALF)
     return Status::Error(Err::INVALID_CONFIG, "Extended forced half duplex cannot produce qualified native UP", static_cast<int32_t>(ConfigDetail::LINK_COMBINATION));

@@ -267,12 +267,33 @@ Status DP8382x::modifyBasicControl(uint32_t mask, uint32_t value, const IoBudget
 }
 
 Status validateLinkSettings(Variant variant, const LinkSettings& settings) noexcept {
+  return validateLinkSettings(variant, Medium::COPPER, settings);
+}
+
+Status validateLinkSettings(Variant variant, Medium medium, const LinkSettings& settings) noexcept {
   const auto syntax = detail::validateLinkIntent(settings, isDp83822(variant));
   if (!syntax.ok()) { return syntax; }
   const auto* part = detail::findPart(variant);
   if (!part) {
     return Status::Error(Err::INVALID_CONFIG, "Unknown declared part", static_cast<int32_t>(ConfigDetail::ENUM_VALUE));
   }
+  const auto optical = validateFiberSettings(settings.fiber, medium);
+  if (!optical.ok()) { return optical; }
+  if (medium == Medium::FIBER) {
+    if (!(part->featureMask & detail::FEATURE_FIBER)) {
+      return Status::Error(Err::UNSUPPORTED, "Declared part lacks 100BASE-FX",
+                           static_cast<int32_t>(UnsupportedDetail::MEDIUM));
+    }
+    if (settings.mode != LinkMode::FORCED || settings.forced.speed != LinkSpeed::MBPS_100 ||
+        settings.crossover.pairSelection != PairSelection::AUTOMATIC || settings.crossover.robust ||
+        settings.crossover.swapPair || settings.crossover.swapPolarity || settings.crossover.fast ||
+        settings.extendedFullDuplex || settings.fastAutoNegotiation || settings.fastAutoNegotiationCode ||
+        settings.fastParallelDetect || settings.peerFastModeConfirmed) {
+      return invalidSettings("100BASE-FX requires forced 100 and no copper controls");
+    }
+    return Status::Ok();
+  }
+  if (medium != Medium::COPPER) { return invalidSettings("Unknown medium"); }
   if (part->forcedRequiresRobust && settings.mode == LinkMode::FORCED && !settings.crossover.robust) {
     return invalidSettings("Declared part requires robust crossover in forced mode");
   }
@@ -299,13 +320,17 @@ Status validateConfiguration(const LinkSettings& settings, const ConfigureOption
 }
 
 Status validateConfiguration(Variant variant, const LinkSettings& settings, const ConfigureOptions& options) noexcept {
-  const auto status = validateLinkSettings(variant, settings);
+  return validateConfiguration(variant, Medium::COPPER, settings, options);
+}
+
+Status validateConfiguration(Variant variant, Medium medium, const LinkSettings& settings, const ConfigureOptions& options) noexcept {
+  const auto status = validateLinkSettings(variant, medium, settings);
   return status.ok() ? validateOptions(settings, options) : status;
 }
 
 Status DP8382x::startConfigure(const LinkSettings& settings, const ConfigureOptions& options,
                               const OperationBudget& budget, OperationToken& token) noexcept {
-  const auto status = _bound ? validateConfiguration(_config.variant, settings, options) :
+  const auto status = _bound ? validateConfiguration(_config.variant, _config.medium, settings, options) :
                                validateConfiguration(settings, options);
   if (!status.ok()) return status;
   if (budget.pollIntervalUs == 0U || budget.maxStalledPolls == 0U) {
@@ -324,8 +349,14 @@ Status DP8382x::startConfigure(const LinkSettings& settings, const ConfigureOpti
     return Status::Error(Err::NOT_INITIALIZED, "Fresh accepted identity is required");
   }
   if (isDp83822(_config.variant)) {
-    const auto ready = _dp83822CopperReady();
+    const auto ready = _dp83822Ready();
     if (!ready.ok()) { return ready; }
+    if (settings.fiber.sdPolarityOwned) {
+      Dp83822Straps pins;
+      if (!_config.dp83822SignalDetectWired || !decodeDp83822Straps(_straps, pins) || !pins.signalDetect) {
+        return invalidSettings("SD polarity requires a strapped input and declared board wiring");
+      }
+    }
     if (_quality.desiredValid && _quality.desired.tx100.forceFarEndDrop &&
         (settings.mode != LinkMode::FORCED || settings.forced.speed != LinkSpeed::MBPS_100)) {
       return invalidSettings("Far-end link drop requires forced 100BASE-TX");
@@ -365,11 +396,11 @@ Status DP8382x::startVerify(const OperationBudget& budget, OperationToken& token
   if (_operation.temporaryMayBeActive) { return configBusy(BusyDetail::CLEANUP_REQUIRED); }
   if (!_initialized || !capabilities().valid) { return Status::Error(Err::NOT_INITIALIZED, "Initialize before verifying"); }
   if (isDp83822(_config.variant)) {
-    const auto ready = _dp83822CopperReady();
+    const auto ready = _dp83822Ready();
     if (!ready.ok()) { return ready; }
   }
   if (_settings.desiredValid) {
-    const auto valid = validateLinkSettings(_config.variant, _settings.desired);
+    const auto valid = validateLinkSettings(_config.variant, _config.medium, _settings.desired);
     if (!valid.ok()) { return valid; }
   }
   if (budget.io.maxFrames == 0U) { return configTimeout(TimeoutDetail::FRAME_BUDGET); }
@@ -395,12 +426,24 @@ void DP8382x::_beginConfiguration(bool exchange) noexcept {
   _pageEventPending = false;
   _pageEventRaw = 0;
   _result.nextPage.requested = exchange;
+  if (_config.medium == Medium::FIBER) {
+    _settings.fiberValidMask = 0;
+    _setConfigStep(_operation.kind == OperationKind::VERIFY ? ConfigStep::VERIFY_CR2 : ConfigStep::READ_BMCR);
+    return;
+  }
   if (_operation.kind == OperationKind::VERIFY) {
     _setConfigStep(_configurationTarget().mode == LinkMode::FORCED ? ConfigStep::VERIFY_CR1 : ConfigStep::VERIFY_ANAR);
     return;
   }
   _setConfigStep(exchange ? ConfigStep::DRAIN :
       (_configurationTarget().mode == LinkMode::FORCED ? ConfigStep::READ_BMCR : ConfigStep::READ_ANAR));
+}
+
+// Skip unowned rows without issuing selectors or inventing readback.
+void DP8382x::_nextFiberRow(bool write) noexcept {
+  while (_fiberRow < 3U && !detail::fiberRow(_configurationTarget().fiber, _fiberRow).mask) { ++_fiberRow; }
+  _setConfigStep(_fiberRow == 3U ? (write ? ConfigStep::APPLY_BMCR : ConfigStep::VERIFY_BMCR) :
+                                   (write ? ConfigStep::FIBER_APPLY : ConfigStep::FIBER_VERIFY));
 }
 
 void DP8382x::_setConfigStep(ConfigStep step) noexcept {
@@ -410,14 +453,14 @@ void DP8382x::_setConfigStep(ConfigStep step) noexcept {
     case ConfigStep::DRAIN: case ConfigStep::READ_ANAR: case ConfigStep::READ_BMCR:
     case ConfigStep::READ_CR1: case ConfigStep::READ_PHYCR: case ConfigStep::READ_CR3: case ConfigStep::READ_CR2:
       _operation.phase = OperationPhase::PREFLIGHT; break;
-    case ConfigStep::VERIFY_ANAR: case ConfigStep::VERIFY_BMCR: case ConfigStep::VERIFY_CLEAR:
+    case ConfigStep::VERIFY_ANAR: case ConfigStep::VERIFY_BMCR: case ConfigStep::VERIFY_CLEAR: case ConfigStep::FIBER_VERIFY:
     case ConfigStep::VERIFY_CR1: case ConfigStep::VERIFY_PHYCR: case ConfigStep::VERIFY_CR3: case ConfigStep::VERIFY_CR2:
       _operation.phase = OperationPhase::VERIFY; break;
     case ConfigStep::WAIT_BASE: case ConfigStep::READ_BASE: case ConfigStep::WAIT_PAGE:
     case ConfigStep::READ_PAGE: case ConfigStep::WAIT_COMPLETE:
       _operation.phase = OperationPhase::WAIT; break;
     case ConfigStep::APPLY_BMCR: _operation.phase = OperationPhase::COMMAND; break;
-    case ConfigStep::APPLY_ANAR: case ConfigStep::LOAD_PAGE: case ConfigStep::CLEAR_NP:
+    case ConfigStep::FIBER_APPLY: case ConfigStep::APPLY_ANAR: case ConfigStep::LOAD_PAGE: case ConfigStep::CLEAR_NP:
     case ConfigStep::APPLY_CR1: case ConfigStep::APPLY_PHYCR: case ConfigStep::APPLY_CR3: case ConfigStep::APPLY_CR2:
       _operation.phase = OperationPhase::RESTORE; break;
   }
@@ -437,6 +480,8 @@ MdioBatch DP8382x::_configurationBatch() const noexcept {
     return batch;
   }
   switch (_configStep) {
+    case ConfigStep::FIBER_APPLY: case ConfigStep::FIBER_VERIFY:
+      return _fiberSettingsBatch(_fiberRow, _configStep == ConfigStep::FIBER_APPLY);
     case ConfigStep::DRAIN: case ConfigStep::WAIT_BASE: case ConfigStep::WAIT_PAGE: return readRegister(cmd::REG_ANER);
     case ConfigStep::READ_ANAR: case ConfigStep::VERIFY_ANAR: case ConfigStep::VERIFY_CLEAR: return readRegister(cmd::REG_ANAR);
     case ConfigStep::READ_BMCR: case ConfigStep::VERIFY_BMCR: return readRegister(cmd::REG_BMCR);
@@ -543,18 +588,38 @@ void DP8382x::_observeConfiguration() noexcept {
     observed.forced.speed = (_settings.rawBmcr & cmd::MASK_BMCR_SPEED) != 0U ? LinkSpeed::MBPS_100 : LinkSpeed::MBPS_10;
     observed.forced.duplex = (_settings.rawBmcr & cmd::MASK_BMCR_DUPLEX) != 0U ? Duplex::FULL : Duplex::HALF;
   }
-  observed.crossover.robust = (_settings.rawCr1 & cmd::MASK_CR1_ROBUST_MDIX) != 0U;
-  if (isDp83822(_config.variant)) {
-    observed.crossover.fast = (_settings.rawCr1 & 0x0040U) != 0U;
-    observed.fastAutoNegotiation = (_settings.rawCr1 & 0x0010U) != 0U;
-    observed.fastAutoNegotiationCode = static_cast<uint8_t>((_settings.rawCr1 >> 2U) & 3U);
-    observed.fastParallelDetect = (_settings.rawCr2 & 0x0040U) != 0U;
+  _settings.crossoverApplicable = _config.medium == Medium::COPPER;
+  if (!_settings.crossoverApplicable) {
+    observed.crossover.robust = false;
+    auto& fx = observed.fiber;
+    if (_settings.fiberValidMask & 1U) {
+      fx.sdPolarityOwned = true;
+      fx.sdActiveLow = (_settings.rawFiber[0] & 1U) != 0U;
+    }
+    if (_settings.fiberValidMask & 2U) {
+      fx.faultOwned = true;
+      fx.forceLink = (_settings.rawFiber[1] & 0x2000U) != 0U;
+      fx.disableFefGeneration = (_settings.rawFiber[1] & 0x0040U) != 0U;
+      fx.disableFefDetection = (_settings.rawFiber[1] & 0x0020U) != 0U;
+    }
+    if (_settings.fiberValidMask & 4U) {
+      fx.driveOwned = true;
+      fx.driveCode = static_cast<uint8_t>((_settings.rawFiber[2] >> 8U) & 15U);
+    }
+  } else {
+    observed.crossover.robust = (_settings.rawCr1 & cmd::MASK_CR1_ROBUST_MDIX) != 0U;
+    if (isDp83822(_config.variant)) {
+      observed.crossover.fast = (_settings.rawCr1 & 0x0040U) != 0U;
+      observed.fastAutoNegotiation = (_settings.rawCr1 & 0x0010U) != 0U;
+      observed.fastAutoNegotiationCode = static_cast<uint8_t>((_settings.rawCr1 >> 2U) & 3U);
+      observed.fastParallelDetect = (_settings.rawCr2 & 0x0040U) != 0U;
+    }
+    observed.crossover.pairSelection = (_settings.rawPhycr & cmd::MASK_PHYCR_AUTO_MDIX) != 0U ? PairSelection::AUTOMATIC :
+        ((_settings.rawPhycr & cmd::MASK_PHYCR_FORCE_MDIX) != 0U ? PairSelection::MDIX : PairSelection::MDI);
+    observed.crossover.swapPair = (_settings.rawCr3 & cmd::MASK_CR3_PAIR_SWAP) != 0U;
+    observed.crossover.swapPolarity = (_settings.rawCr3 & cmd::MASK_CR3_POLARITY_SWAP) != 0U;
+    observed.extendedFullDuplex = (_settings.rawCr2 & cmd::MASK_CR2_EXTENDED_DUPLEX) != 0U;
   }
-  observed.crossover.pairSelection = (_settings.rawPhycr & cmd::MASK_PHYCR_AUTO_MDIX) != 0U ? PairSelection::AUTOMATIC :
-      ((_settings.rawPhycr & cmd::MASK_PHYCR_FORCE_MDIX) != 0U ? PairSelection::MDIX : PairSelection::MDI);
-  observed.crossover.swapPair = (_settings.rawCr3 & cmd::MASK_CR3_PAIR_SWAP) != 0U;
-  observed.crossover.swapPolarity = (_settings.rawCr3 & cmd::MASK_CR3_POLARITY_SWAP) != 0U;
-  observed.extendedFullDuplex = (_settings.rawCr2 & cmd::MASK_CR2_EXTENDED_DUPLEX) != 0U;
   _settings.observed = observed;
   _settings.observedValid = true;
   _settings.observedStale = false;
@@ -614,7 +679,8 @@ Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatc
       compare(cmd::REG_CR3, MIRROR_MASK, swapWord(_configurationTarget().crossover), _settings.rawCr3, _settings.cr3Valid);
     }
     if (_configStep == ConfigStep::VERIFY_CR2) {
-      compare(cmd::REG_CR2, cr2Mask(_config.variant), cr2Word(_config.variant, _configurationTarget()),
+      const bool fiber = _config.medium == Medium::FIBER;
+      compare(cmd::REG_CR2, fiber ? 0x4000 : cr2Mask(_config.variant), fiber ? 0x4000 : cr2Word(_config.variant, _configurationTarget()),
               _settings.rawCr2, _settings.cr2Valid);
     }
     if (_configStep == ConfigStep::VERIFY_ANAR || _configStep == ConfigStep::VERIFY_CLEAR) {
@@ -635,12 +701,19 @@ Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatc
       }
     }
   }
-  if (!status.ok()) {
-    return _finishOperation(status);
+  if (_configStep == ConfigStep::FIBER_VERIFY && called && _result.failingBatch.completedFrames >= 4U) {
+    const auto row = detail::fiberRow(_configurationTarget().fiber, _fiberRow);
+    const auto word = receipt.frames[3].value;
+    _settings.rawFiber[_fiberRow] = word;
+    _settings.fiberValidMask |= static_cast<uint8_t>(1U << _fiberRow);
+    if ((word & row.mask) != row.value && !_result.mismatch.valid) {
+      _result.mismatch = {true, true, 31, row.address, row.mask, row.value, word};
+    }
   }
+  if (!status.ok()) { return _finishOperation(status); }
   if (isDp83822(_config.variant) && readValid && batch.frames[0].registerAddress == cmd::REG_CR2 &&
-      (value & 0x4000U) != 0U) {
-    return _finishOperation(invalidSettings("CR2 reports an active fiber medium"));
+      ((value & 0x4000U) != 0U) != (_config.medium == Medium::FIBER)) {
+    return _finishOperation(invalidSettings("CR2 disagrees with selected medium"));
   }
   // Shared retention already invalidated identity/configuration. Stop before
   // advancing or re-establishing trust, including a reset consumed by the RMW
@@ -666,12 +739,13 @@ Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatc
         return _finishOperation(Status::Error(Err::INVALID_CONFIG,
             "Power-down prevents active profile application", static_cast<int32_t>(ConfigDetail::POWER_STATE)));
       }
-      _setConfigStep(ConfigStep::READ_CR1);
+      _setConfigStep(_config.medium == Medium::FIBER ? ConfigStep::READ_CR2 : ConfigStep::READ_CR1);
       break;
     case ConfigStep::READ_CR1: _setConfigStep(ConfigStep::READ_PHYCR); break;
     case ConfigStep::READ_PHYCR: _setConfigStep(ConfigStep::READ_CR3); break;
     case ConfigStep::READ_CR3: _setConfigStep(ConfigStep::READ_CR2); break;
     case ConfigStep::READ_CR2:
+      if (_config.medium == Medium::FIBER) { _fiberRow = 0; _nextFiberRow(true); break; }
       // A previous forced profile requires robust routing until AN is enabled.
       // Defer disabling it regardless of the saved hardware image's trust.
       _setConfigStep(!deferRobustDisable ? ConfigStep::APPLY_CR1 : ConfigStep::APPLY_PHYCR); break;
@@ -684,14 +758,24 @@ Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatc
     case ConfigStep::APPLY_ANAR:
       _result.nextPage.npMayRemainSet = _result.nextPage.requested;
       _setConfigStep(ConfigStep::APPLY_BMCR); break;
+    case ConfigStep::FIBER_APPLY: case ConfigStep::FIBER_VERIFY: {
+      const bool write = _configStep == ConfigStep::FIBER_APPLY;
+      ++_fiberRow;
+      _nextFiberRow(write);
+      break;
+    }
     case ConfigStep::APPLY_BMCR:
+      if (_config.medium == Medium::FIBER) { _setConfigStep(ConfigStep::VERIFY_CR2); break; }
       _setConfigStep(_configurationTarget().mode == LinkMode::FORCED ? ConfigStep::VERIFY_CR1 :
           (!deferRobustDisable ? ConfigStep::VERIFY_ANAR : ConfigStep::APPLY_CR1)); break;
     case ConfigStep::VERIFY_ANAR: _setConfigStep(ConfigStep::VERIFY_CR1); break;
     case ConfigStep::VERIFY_CR1: _setConfigStep(ConfigStep::VERIFY_PHYCR); break;
     case ConfigStep::VERIFY_PHYCR: _setConfigStep(ConfigStep::VERIFY_CR3); break;
     case ConfigStep::VERIFY_CR3: _setConfigStep(ConfigStep::VERIFY_CR2); break;
-    case ConfigStep::VERIFY_CR2: _setConfigStep(ConfigStep::VERIFY_BMCR); break;
+    case ConfigStep::VERIFY_CR2:
+      if (_config.medium == Medium::FIBER) { _fiberRow = 0; _nextFiberRow(false); }
+      else { _setConfigStep(ConfigStep::VERIFY_BMCR); }
+      break;
     case ConfigStep::VERIFY_BMCR:
       _observeConfiguration();
       if (_result.mismatch.valid) {

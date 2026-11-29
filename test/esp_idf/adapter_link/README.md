@@ -1,9 +1,10 @@
 # ESP32-P4 adapter link fixture
 
 The default build declares DP83826E. Set
-`-D DP8382X_FIXTURE_VARIANT=DP83822IF` to link a revision-0 copper RMII
+`-D DP8382X_FIXTURE_VARIANT=DP83822IF` to link a revision-0 100BASE-FX RMII
 leader fixture with LED_1 strap mode 1. Each DP83822 ordering grade can be
-selected separately. For the DP83825I build, pass
+selected separately. IF and HF exercise forced 100/full and 100/half with
+SDK AN disabled. I and H exercise the copper profiles below. For the DP83825I build, pass
 `-D DP8382X_FIXTURE_VARIANT=DP83825I`. That configuration declares an RMII
 leader supplying the MAC reference clock. Physical clock/reset timing, MDC idle
 and the strapped ordering part require an identified board. Add `-D DP8382X_FIXTURE_VARIANT=DP83826AI`
@@ -57,7 +58,7 @@ Explicit board pins are MDC40, MDIO39, RESET54, REF_CLK44, TX_EN49, TXD0=41,
 TXD1=42, CRS_DV51, RXD0=52 and RXD1=53. These reflect the maintained board record
 and admitted pinned P4 IO_MUX choices. They are not reusable component defaults.
 
-The optional route prepares readiness before install, performs NONE initialization
+The optional copper route prepares readiness before install, performs NONE initialization
 and verified 100/full autonegotiation configuration, reconciles SDK AN state,
 disables MAC flow control with the already-clear PHY pause advertisement, and
 reads MMD 31 offset `0x0018` through one owner batch. It checks the SDK AN cache,

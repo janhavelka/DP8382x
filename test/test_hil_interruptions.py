@@ -25,15 +25,19 @@ WORK = Path(__file__).resolve().parents[1] / "build" / "hil-interruption-tests"
 
 def fixture_args(folder, case, name):
     module = feature_modules().get(case, (None, None))[1]
+    optical = case == "fiber-refresh"
     args = ["run-fixture", str(FIXTURE), "--suite", "campaign", "--case", case,
             "--soak-count", "2", "--soak-duration-ms", "8000", "--timeout", "15",
-            "--target", "host", "--backend", "sim-mdio", "--variant", "DP83826I",
+            "--target", "host", "--backend", "sim-mdio", "--variant", "DP83822IF" if optical else "DP83826I",
             "--interface", "MII" if case in getattr(module, "MII_CASES", ()) else "RMII",
             "--address", "1", "--firmware", REVISION, "--fixture-identity", REVISION,
             "--clock", "simulated", "--console", "host-stdio", "--baud", "0",
-            "--operating-mode", getattr(module, "MODES", {}).get(case, "enhanced"),
+            "--operating-mode", "none" if optical else getattr(module, "MODES", {}).get(case, "enhanced"),
             "--polling", "exclusive", "--board", "compiled-P52", "--authorization", "offline-test",
             "--nonce", NONCE, "--out-dir", str(folder), "--run", name, "--reinitialize"]
+    if optical:
+        args += ["--medium", "fiber", "--fixture-medium", "fiber", "--fixture-variant", "DP83822IF",
+                 "--rmii-role", "leader", "--fixture-rmii-role", "leader"]
     peer = all_cases()[case].peer
     if peer:
         args += ["--peer", "simulated-peer", "--cable", "simulated-cable", "--peer-profile", peer]
@@ -195,6 +199,9 @@ class Interruptions(unittest.TestCase):
                         self.assertEqual(result["verdict"], "INCONCLUSIVE")
                         self.assertEqual(result["cases"][1]["verdict"], "NOT RUN")
                         self.assertFalse(result["cases"][1]["executed"])
+                        if case == "fiber-refresh" and row.line == b"fiber refresh 1000\n":
+                            self.assertIn("restoration was not proved", result["cases"][0]["message"])
+                            self.assertEqual(result["cases"][0]["restoration"]["verdict"], "NOT RUN")
                         if row.line.startswith(b"$"):
                             self.assertEqual(result["campaign"]["interventions"][-1]["outcome"], "failed")
                         # These lost action acknowledgments themselves terminate the

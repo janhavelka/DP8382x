@@ -149,6 +149,7 @@ const char* observationName(Status status, const LinkSnapshot& link, uint32_t mo
   if (!status.ok()) return "unavailable";
   if (!link.valid) return "unobserved";
   if (link.stale) return "stale";
+  if (!link.changeTracked) return "untracked";
   if (!link.linkUp) return "down";
   if (link.negotiation == NegotiationState::IN_PROGRESS) return "pending";
   if (mode == 0) return "unresolved";
@@ -436,6 +437,7 @@ const Processor::Command Processor::COMMANDS[] = {
 #include "Dp8382xCliDiagnosticCommands.inc"
 #include "Dp8382xCliControlCommands.inc"
 #include "Dp8382xCliPinCommands.inc"
+#include "Dp8382xCliFiberCommands.inc"
 #undef FEATURE
 };
 
@@ -451,7 +453,11 @@ bool Processor::setup(const Platform& platform, const Identity& identity) {
       (identity.variant == Variant::DP83825I &&
        (identity.interface != MacInterface::RMII ||
         (identity.rmiiClock != RmiiClock::LEADER_25MHZ && identity.rmiiClock != RmiiClock::FOLLOWER_50MHZ))) ||
-      identity.medium != Medium::COPPER ||
+      (identity.medium != Medium::COPPER && identity.medium != Medium::FIBER) ||
+      identity.bootMedium > Dp83822BootMedium::FIBER ||
+      ((identity.medium == Medium::FIBER || identity.bootMedium != Dp83822BootMedium::AS_WIRED || identity.signalDetectWired) &&
+       ((identity.variant != Variant::DP83822IF && identity.variant != Variant::DP83822HF) ||
+        identity.interface == MacInterface::RGMII)) ||
       (identity.variant != Variant::UNKNOWN && !isValidVariant(identity.variant)) ||
       (identity.interface != MacInterface::RMII && identity.interface != MacInterface::MII &&
        !(isDp83822(identity.variant) && identity.interface == MacInterface::RGMII))) return false;
@@ -645,7 +651,7 @@ void Processor::help(const Command&, const Args& args, std::size_t count, Reply&
       human("  C22 offsets 0..31. MMD takes an explicit DEVAD and 16-bit offset.\r\n"
             "  Dumps skip protected registers. Writes require maintenance.\r\n"
             "  BMCR allows mask 0x3100.\r\n");
-      if (isDp83822(_identity.variant)) human("  DP83822 raw reads require verified copper startup. Use typed configuration for writes.\r\n");
+      if (isDp83822(_identity.variant)) human("  DP83822 raw reads require verified startup. Use typed configuration for writes.\r\n");
       else if (_identity.variant == Variant::DP83825I) human("  DP83825I raw LED programming is unavailable.\r\n");
       else human(isA(_identity.variant) ? "  A LEDCR 0x18 is read-only through raw access. Use controls pins.\r\n" :
             "  I/E LEDCR 0x18 or 31:0x18 allows bits 0x0692.\r\n");
@@ -693,6 +699,12 @@ void Processor::help(const Command&, const Args& args, std::size_t count, Reply&
 }
 
 void Processor::profileHelp() {
+  if (_identity.medium == Medium::FIBER) {
+    human("  fx half|full unowned|high|low unowned|0..7 unowned|0..15\r\n"
+          "  SD polarity, FEF flags (1 force link, 2 disable generation, 4 disable detection), FX swing code.\r\n"
+          "  unowned omits that field from replay. Link is forced 100 Mbit/s.\r\n");
+    return;
+  }
   char lines[600]{};
   std::snprintf(lines, sizeof(lines),
       "  an <modes %u..%u> <%s> <%s> <flags %u..%u>\r\n"
@@ -725,7 +737,15 @@ void Processor::identity(const Command& command, const Args& args, std::size_t, 
                _identity.sdk, _identity.target, _identity.backend, _identity.clock,
                variantName(_identity.variant),
                interfaceName(_identity.interface), _identity.phyAddress, _identity.console, _identity.baud);
-  if (isDp83822(_identity.variant)) reply.appendFields(" medium=copper");
+  if (isDp83822(_identity.variant)) {
+    const bool fx = _identity.medium == Medium::FIBER;
+    reply.appendFields(" medium=%s", fx ? "fiber" : "copper");
+    if (fx || _identity.bootMedium != Dp83822BootMedium::AS_WIRED || _identity.signalDetectWired) {
+      const bool bootFx = _identity.bootMedium == Dp83822BootMedium::AS_WIRED ? fx :
+                          _identity.bootMedium == Dp83822BootMedium::FIBER;
+      reply.appendFields(" boot_medium=%s sd_wired=%u", bootFx ? "fiber" : "copper", unsigned(_identity.signalDetectWired));
+    }
+  }
   if (_identity.variant == Variant::DP83825I || (isDp83822(_identity.variant) && _identity.interface == MacInterface::RMII &&
       _identity.rmiiClock != RmiiClock::UNSPECIFIED))
     reply.appendFields(" rmii_role=%s", _identity.rmiiClock == RmiiClock::LEADER_25MHZ ? "leader" : "follower");
@@ -795,6 +815,9 @@ void Processor::cached(const Command& command, const Args&, std::size_t, Reply& 
                    unsigned(s.valid), s.valid ? unsigned(s.linkModeMask) : 0U,
                    s.valid ? unsigned(s.interfaceMask) : 0U,
                    unsigned(s.valid && s.copper), unsigned(s.valid && s.fiber), unsigned(s.valid && s.gigabit));
+      if (_identity.medium == Medium::FIBER)
+        reply.appendFields(" copper_modes=%u fiber_modes=%u", s.valid ? unsigned(s.copperLinkModeMask) : 0U,
+                           s.valid ? unsigned(s.fiberLinkModeMask) : 0U);
       break;
     }
     case SnapshotKind::HEALTH: {
@@ -820,6 +843,7 @@ void Processor::cached(const Command& command, const Args&, std::size_t, Reply& 
                    negotiationName(current ? s.negotiation : NegotiationState::UNKNOWN),
                    unsigned(pause), unsigned(pause && s.pauseRx), unsigned(pause && s.pauseTx),
                    unsigned(s.timeValid), s.timeValid ? s.observedAtUs : 0);
+      if (_identity.medium == Medium::FIBER) reply.appendFields(" change_tracked=%u", unsigned(s.changeTracked));
       break;
     }
     case SnapshotKind::SETTINGS: {
@@ -839,6 +863,14 @@ void Processor::cached(const Command& command, const Args&, std::size_t, Reply& 
                      unsigned(profile.advertisement.symmetricPause), unsigned(profile.advertisement.asymmetricPause),
                      valid ? pairName(profile.crossover.pairSelection) : "unknown",
                      valid ? profileFlags(profile) : 0U);
+        if (_identity.medium == Medium::FIBER) {
+          const auto& fx = profile.fiber;
+          reply.appendFields(" sd_owned=%u sd_low=%u fef_owned=%u force=%u disable_gen=%u disable_detect=%u drive_owned=%u drive_code=%u",
+                             unsigned(valid && fx.sdPolarityOwned), unsigned(valid && fx.sdActiveLow),
+                             unsigned(valid && fx.faultOwned), unsigned(valid && fx.forceLink),
+                             unsigned(valid && fx.disableFefGeneration), unsigned(valid && fx.disableFefDetection),
+                             unsigned(valid && fx.driveOwned), valid ? unsigned(fx.driveCode) : 0U);
+        }
         break;
       }
       reply.fields(" trust=%s desired_valid=%u desired_mode=%s desired_modes=%u"
@@ -1055,6 +1087,26 @@ void Processor::selftest(const Command& command, const Args&, std::size_t, Reply
 
 bool Processor::parseProfile(const Args& args, std::size_t count, Request& request) {
   auto& profile = request.settings;
+  if (args[0] == "fx") {
+    if (_identity.medium != Medium::FIBER || count != 5) return false;
+    const int duplex = choice("half|full", args[1]);
+    const int sd = choice("unowned|high|low", args[2]);
+    uint32_t fef = 0, drive = 0;
+    if (duplex < 0 || sd < 0 ||
+        (args[3] != "unowned" && (!unsignedNumber(args[3], fef) || fef > 7U)) ||
+        (args[4] != "unowned" && (!unsignedNumber(args[4], drive) || drive > 15U))) return false;
+    profile = forcedFiberSettings(duplex ? Duplex::FULL : Duplex::HALF);
+    auto& fx = profile.fiber;
+    fx.sdPolarityOwned = sd != 0;
+    fx.sdActiveLow = sd == 2;
+    fx.faultOwned = args[3] != "unowned";
+    fx.forceLink = (fef & 1U) != 0;
+    fx.disableFefGeneration = (fef & 2U) != 0;
+    fx.disableFefDetection = (fef & 4U) != 0;
+    fx.driveOwned = args[4] != "unowned";
+    fx.driveCode = static_cast<uint8_t>(drive);
+    return true;
+  }
   const int mode = choice(CONFIG[MODE].enumValues, args[0]);
   if (mode == 0) {
     uint32_t modes = 0;
@@ -1110,7 +1162,7 @@ void Processor::route(const Command& command, const Args& args, std::size_t coun
   const auto route = static_cast<Route>(command.flags);
   if (route == APPLY || route == VALIDATE) {
     if (!parseProfile(args, count, request)) { reply.reject("profile"); return; }
-    reply.status = validateConfiguration(_identity.variant, request.settings, request.options);
+    reply.status = validateConfiguration(_identity.variant, _identity.medium, request.settings, request.options);
     if (!reply.status.ok() || route == VALIDATE) return;
     request.action = Action::START_CONFIGURE;
     frames = 512;

@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <DP8382x/Status.h>
+#include <DP8382x/Fiber.h>
 
 /// @brief Portable DP8382x configuration and transport values.
 namespace DP8382x {
@@ -42,7 +43,14 @@ enum class MacInterface : uint8_t {
 /// @brief Requested physical medium for this binding.
 enum class Medium : uint8_t {
   COPPER, ///< Twisted-pair 10/100 operation.
-  FIBER   ///< 100BASE-FX medium. Live fiber operation requires its own procedure.
+  FIBER   ///< Forced 100BASE-FX on a board-declared DP83822IF/HF.
+};
+
+/// @brief Expected DP83822 medium after strap latch-in. An explicit different row authorizes software selection.
+enum class Dp83822BootMedium : uint8_t {
+  AS_WIRED, ///< Boot medium must match the requested operating medium.
+  COPPER,   ///< Expect copper straps before applying the requested medium.
+  FIBER     ///< Expect FX straps before applying the requested medium.
 };
 
 /// @brief API technology bits, distinct from ANAR wire positions.
@@ -135,7 +143,19 @@ struct LinkSettings {
   uint8_t fastAutoNegotiationCode{0}; ///< DP83822 CR1[3:2] timer code 0..2.
   bool fastParallelDetect{false}; ///< DP83822 CR2[6]. Robust or fast Auto-MDIX can also set this bit.
   bool peerFastModeConfirmed{false}; ///< Application confirms compatible peer settings for requested fast operation.
+  FiberSettings fiber{}; ///< Optional owned optical controls, valid only on IF/HF in FX mode.
 };
+
+/// @brief Construct the forced 100BASE-FX profile without copper crossover controls.
+/// @param[in] duplex Requested HALF or FULL duplex.
+/// @return Pure intent for validation and application by the owner.
+inline constexpr LinkSettings forcedFiberSettings(Duplex duplex) noexcept {
+  LinkSettings settings;
+  settings.mode = LinkMode::FORCED;
+  settings.forced = {LinkSpeed::MBPS_100, duplex};
+  settings.crossover.robust = false;
+  return settings;
+}
 
 /// @brief Identify an A-generation declaration without probing the PHY.
 /// @param[in] variant Application-declared ordering part.
@@ -232,6 +252,12 @@ inline constexpr Status validateLinkIntent(const LinkSettings& settings, bool dp
 /// @param[in] settings Application link intent.
 /// @return Local validation status, without I/O.
 inline constexpr Status validateLinkSettings(const LinkSettings& settings) noexcept {
+  if (settings.fiber.sdPolarityOwned || settings.fiber.sdActiveLow || settings.fiber.faultOwned ||
+      settings.fiber.forceLink || settings.fiber.disableFefGeneration || settings.fiber.disableFefDetection ||
+      settings.fiber.driveOwned || settings.fiber.driveCode) {
+    return Status::Error(Err::INVALID_CONFIG, "Optical fields need a declared FX medium",
+                         static_cast<int32_t>(ConfigDetail::LINK_COMBINATION));
+  }
   return detail::validateLinkIntent(settings, false);
 }
 
@@ -240,6 +266,13 @@ inline constexpr Status validateLinkSettings(const LinkSettings& settings) noexc
 /// @param[in] settings Requested settings, evaluated without I/O or mutation.
 /// @return Pure validation error, INVALID_CONFIG for unknown part or unsupported combination, or OK.
 Status validateLinkSettings(Variant variant, const LinkSettings& settings) noexcept;
+
+/// @brief Validate all fields against the declared medium without calling the transport.
+/// @param[in] variant Exact board-declared ordering part.
+/// @param[in] medium Intended physical medium.
+/// @param[in] settings Complete link intent.
+/// @return OK for a legal combination, otherwise a local admission error.
+Status validateLinkSettings(Variant variant, Medium medium, const LinkSettings& settings) noexcept;
 
 /// @brief Look up the largest strap-selectable address without probing.
 /// @param[in] variant Application-declared ordering part.
@@ -375,6 +408,8 @@ struct Config {
   bool dp83822TransitionAdmitted{false}; ///< Board grants stopped MAC, stable XI/SMI and exclusive pins across restart, including transient leader output and LED outage.
   uint16_t dp83822Ioctrl1OwnedMask{0}; ///< Board-owned fields in IOCTRL1 across an admitted transition.
   uint16_t dp83822Ioctrl1OwnedValue{0}; ///< Required values under the owned mask.
+  Dp83822BootMedium dp83822BootMedium{Dp83822BootMedium::AS_WIRED}; ///< Declare a different boot medium to permit the CR2 transition.
+  bool dp83822SignalDetectWired{false}; ///< Board declares module SD wired to pin 24. Strap selection is observed independently.
   /// @brief Get the minimum SMI silence after a pin-equivalent reset.
   /// @return Microseconds from observed release; includes a declared DP83825I or DP83822 MDC period.
   /// @note With an undeclared rate the board supplies the idle MDC cycle itself.

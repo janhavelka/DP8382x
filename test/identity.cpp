@@ -921,6 +921,7 @@ void testP22Identity() {
     CHECK(caps.valid && caps.declaredVariant == variant && caps.interfaceMask == 7);
     CHECK(caps.linkModeMask == 0x0F && caps.copper && !caps.gigabit);
     CHECK(caps.fiber == (variant == Variant::DP83822IF || variant == Variant::DP83822HF));
+    CHECK(caps.copperLinkModeMask == 15 && caps.fiberLinkModeMask == (caps.fiber ? 12 : 0));
     CHECK(bus.callbacks == calls && bus.clocks == clocks);
     checkP22IdentityFence(bus, driver);
   }
@@ -948,7 +949,7 @@ void testP22Identity() {
   } else if (p22Interface == MacInterface::RGMII) {
     CHECK(fiber.is(Err::INVALID_CONFIG) && fiber.detail == static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
   } else {
-    CHECK(fiber.is(Err::UNSUPPORTED) && fiber.detail == static_cast<int32_t>(UnsupportedDetail::FEATURE));
+    CHECK(fiber.ok() && bus.callbacks == 0 && bus.clocks == 0);
   }
   invalid.medium = static_cast<Medium>(0xFE);
   rejectConfig(invalid);

@@ -454,3 +454,22 @@ RMII clock role, the RX_DV straps must also encode that role on replay.
 A campaign that may change
 configuration also requires a saved profile the CLI can restore, including
 valid fast-mode flags and peer confirmation.
+
+## DP83822IF and DP83822HF simulated optical refresh
+
+Use `--medium fiber` for the expected session identity and
+`--fixture-medium fiber` for the simulated board declaration. Select MII or
+RMII on IF or HF. `--fixture-boot-medium copper` requests software FX selection
+after a declared copper boot. `--fixture-strap-medium` sets the simulated strap
+independently. To check a specific board declaration during replay, supply
+`--boot-medium copper|fiber` and `--sd-wired 0|1`. `--fixture-sd` models wired,
+strap-selected SD on an FX boot.
+
+The exclusive `fiber-refresh` campaign requires the host `sim-mdio` producer.
+It captures the live CR2 and strap snapshots, checks the forced profile and
+untracked ordinary link read, requests a 1000 microsecond digital restart refresh, and
+checks the latch-low first sample, high second sample and operation token.
+It verifies the saved profile and released slot after the operation. All words
+and results are simulated. Optical loss, signaling and drive measurements
+require separate physical evidence. Copper feature and link campaigns report
+BLOCKED for an optical declaration before issuing their first device command.

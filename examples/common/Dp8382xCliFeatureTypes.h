@@ -19,6 +19,7 @@ enum class Feature {
 #include "Dp8382xCliDiagnosticCommands.inc"
 #include "Dp8382xCliControlCommands.inc"
 #include "Dp8382xCliPinCommands.inc"
+#include "Dp8382xCliFiberCommands.inc"
 #undef FEATURE
 /// @endcond
 };
@@ -43,6 +44,7 @@ constexpr FeatureMode featureMode(Feature feature) noexcept {
 #include "Dp8382xCliDiagnosticCommands.inc"
 #include "Dp8382xCliControlCommands.inc"
 #include "Dp8382xCliPinCommands.inc"
+#include "Dp8382xCliFiberCommands.inc"
 #undef FEATURE
 /// @endcond
     case Feature::NONE: break;

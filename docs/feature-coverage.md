@@ -824,3 +824,13 @@ The analog owner accepts complete documented fields and preserves unowned bits u
 - 0130 names bypass while its description enables the block. Its step/trigger/clear selector polarities and timer scales are unspecified. 0123 gives no standalone tuning bounds for the convergence threshold. 0101/010A, 0313, 033C, 0416, 0429, 04CD..04CF, 04D2 and 04D4..04D7 identify internal settings without a qualified standalone range. 033E[15] has no operational description, [7] is read-only and [14:13] has no coefficient-limit map. The threshold offset and coefficient limit lack a qualified standalone tuning range.
 - 04A0[6] names Bit Mask Flag without specifying pattern programming on this part. The wake owner preserves it. The password exception at 04A5..04A7 is used only by a Secure-ON profile.
 - 04D1[2:1] controls next-page reception and analog RX shutdown during LPI Quiet. Both fields are R/W in table 7-92. The EEE owner applies the selected policy after table 6-7 writes 00C2. Bits 10:4 are named without independent field behavior and stay at the recipe values. Only bit 0 carries the R marking that conflicts with the cited recipe.
+
+### DP83822IF and DP83822HF optical operation
+
+| Procedure | Executing software scope | Physical evidence |
+| --- | --- | --- |
+| fiber-mode | Declared or software-selected FX, strap-only SD, forced 100 half/full, MII and RMII, reset replay, maintenance restart and both BMSR samples | Q14 pending on IF and HF. FX/RGMII applicability open. |
+| fiber-fault | Force-link and independently disabled FEF generation and detection under mask 2060h | Separate DUT and peer loss/return traces pending. |
+| fiber-drive | LDCTRL bits 11:8, 16 codes with preserved copper fields and readback | Per-code differential swing measurements pending. |
+
+[Procedure evidence and test matrix](reports/implementation/65-p22-fiber.md)

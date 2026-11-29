@@ -821,3 +821,27 @@ to `phase,N` for MII. Supply a documented source code or `keep` per pin.
 Pin grant bits 16..18 and common-reference bit 19 in the application attestation
 are separate from the request. Cached evidence includes observed mode, valid
 registers and the phase action receipt. [Interface guide](interface-clock.md)
+
+### DP83822IF and DP83822HF optical profiles
+
+An optical session reports `medium=fiber`, the board-declared `boot_medium`
+and `sd_wired`. `capabilities` reports the selected link mask 12, copper mask
+15 and fiber mask 12. Choose MII or RMII. `fiber straps` copies both strap
+words, their validity and the decoded boot FX and SD selections. `fiber medium`
+copies live CR2 evidence from the last sample.
+
+Use `configuration validate fx half low 7 13` to check a complete optical
+profile and `configuration apply` with the same arguments under maintenance.
+The duplex token is `half` or `full` at 100 Mbit/s. The remaining tokens give
+SD polarity (`high` or `low`), FEF flags (1 forces link, 2 disables generation,
+4 disables detection), and LDCTRL FX swing code (0 through 15). Each accepts `unowned`
+to omit that field from the profile and its reset replay. Setting SD polarity
+requires board wiring and the sampled SD strap. `configuration desired` and
+`configuration observed` report field ownership and values independently.
+
+Ordinary FX `link read` returns `observation=untracked`. Under explicit
+maintenance `fiber refresh <wait-us>` issues a digital restart and reads BMSR
+twice after the application-selected settling interval. The command budget
+bounds the wait. `fiber sample` copies both words, validity, force-link evidence
+and the owning operation token, including a partial sample after failure.
+Its second word describes the indication at the sampling instant.

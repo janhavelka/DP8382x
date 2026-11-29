@@ -167,6 +167,10 @@ class CompiledCampaignTests(unittest.TestCase):
                 "--board", "compiled-P50", "--authorization", "offline-qualification", "--nonce", NONCE,
                 "--out-dir", str(cls.folder), "--run", run]
         spec = CASES[name]
+        if name == "fiber-refresh":
+            args += ["--variant", "DP83822IF", "--fixture-variant", "DP83822IF", "--operating-mode", "none",
+                     "--medium", "fiber", "--fixture-medium", "fiber", "--rmii-role", "leader",
+                     "--fixture-rmii-role", "leader"]
         if spec.peer:
             args += ["--peer", "simulated-peer", "--cable", "simulated-cable", "--peer-profile",
                      spec.peer if peer is None else peer]
@@ -334,13 +338,40 @@ class CompiledCampaignTests(unittest.TestCase):
     def test_a_campaigns_replay_link_reset_and_recovery(self):
         for grade in ("DP83826AI", "DP83826AE"):
             for name in CASES:
-                if name in ("observe", "int-pin"):
+                if name in ("observe", "int-pin", "fiber-refresh"):
                     continue
                 with self.subTest(grade=grade, case=name):
                     args = ("--fixture-variant", grade, "--variant", grade)
                     result, data, raw = self.run_case(name, "-" + grade, args)
                     self.assertEqual((result, data["verdict"]), (0, "PASS"), data["cases"])
                     self.assertEqual(replay(data, decoded(raw)), "PASS")
+
+    def test_optical_epoch_and_input_changes_do_not_replay_as_success(self):
+        data, raw = self.positives["fiber-refresh"]
+        for expected, altered in ((b"first=0 second_valid=1 second=4", b"first=4 second_valid=1 second=4"),
+                                  (b"sample_token=2 ", b"sample_token=9 "), (b"cr2=16514", b"cr2=130"),
+                                  (b"boot_fx=1 sd_strap=0", b"boot_fx=0 sd_strap=0"),
+                                  (b"change_tracked=0", b"change_tracked=1")):
+            with self.subTest(altered=altered):
+                changed = raw.replace(expected, altered)
+                self.assertNotEqual(raw, changed)
+                try:
+                    rows = decoded(changed)
+                except ProtocolError:
+                    continue
+                self.assertNotEqual(replay(data, rows), "PASS")
+
+    def test_optical_suite_rejects_copper_and_replays_software_selection(self):
+        opts = ("--variant", "DP83822HF", "--fixture-variant", "DP83822HF", "--operating-mode", "none",
+                "--fixture-medium", "fiber", "--medium", "fiber", "--rmii-role", "leader",
+                "--fixture-rmii-role", "leader", "--fixture-boot-medium", "copper", "--boot-medium", "copper")
+        outcome, receipt, raw = self.run_case("fiber-refresh", "-software", opts)
+        self.assertEqual((outcome, receipt["verdict"], replay(receipt, decoded(raw))), (0, "PASS", "PASS"))
+        for name in ("owned-apply", "10base-te", "unplug-replug"):
+            outcome, receipt, raw = self.run_case(name, "-fiber", opts)
+            self.assertNotEqual(outcome, 0)
+            self.assertEqual(receipt["commands"], ["session " + NONCE])
+            self.assertEqual(receipt["cases"][0]["verdict"], "BLOCKED")
 
     def test_forged_aggregate_and_intervention_order_are_rejected(self):
         data, raw = self.positives["unplug-replug"]

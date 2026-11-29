@@ -6,12 +6,12 @@ import ipaddress
 
 if __package__:
     from .dp8382x_hil_protocol import (
-        COMMON_FIELDS, DP83822, PHY_ID2, TERMINAL_STATUS, U32_MAX, U64_MAX, ProtocolError, copper_straps_match, identity, integer,
+        COMMON_FIELDS, DP83822, PHY_ID2, TERMINAL_STATUS, U32_MAX, U64_MAX, ProtocolError, dp83822_straps_match, identity, integer,
     )
     from .dp8382x_hil_serial import fixture_identifier
 else:
     from dp8382x_hil_protocol import (
-        COMMON_FIELDS, DP83822, PHY_ID2, TERMINAL_STATUS, U32_MAX, U64_MAX, ProtocolError, copper_straps_match, identity, integer,
+        COMMON_FIELDS, DP83822, PHY_ID2, TERMINAL_STATUS, U32_MAX, U64_MAX, ProtocolError, dp83822_straps_match, identity, integer,
     )
     from dp8382x_hil_serial import fixture_identifier
 
@@ -112,6 +112,8 @@ class Case:
 
 CASES = {
     row.id: row for row in (
+        Case("fiber-refresh", "observation", "declared IF/HF optical profile and stopped management owner",
+             feature_mutation=True),
         Case("observe", "observation", "board and exclusive management owner"),
         Case("cold-boot", "observation", "authorized power/boot record and prior boot"),
         Case("int-pin", "observation", "wired INT pin and identified edge instrument"),
@@ -298,6 +300,7 @@ class Campaign:
         self.expected = expected
         self.backend = expected["backend"]
         self.p22 = expected["variant"] in DP83822
+        self.fx = expected.get("medium") == "fiber"
         if "clock_profile" in declaration and not self.p22:
             raise ProtocolError("DP83822 clock profile requires an exact-part declaration")
         self.p25 = expected["variant"] == "DP83825I"
@@ -378,7 +381,7 @@ class Campaign:
 
     def cases(self):
         failure = self.failed
-        record = self.primary_record if self.feature else self.last
+        record = self.primary_record if self.feature or self.spec.id == "fiber-refresh" else self.last
         if failure:
             record = failure.record
         verdict = failure.verdict if failure else "PASS" if self.success else "INCONCLUSIVE"
@@ -484,9 +487,11 @@ class Campaign:
         require(identity(local, self.expected) == identity(self.session, self.expected), local,
                 "local board and session identity disagree")
         caps = yield from self.read("capabilities")
-        require(matches(caps.fields, valid=1, modes=15, interfaces=7 if self.p22 else 2 if self.p25 else 3, copper=1,
+        require(matches(caps.fields, valid=1, modes=12 if self.fx else 15, interfaces=7 if self.p22 else 2 if self.p25 else 3, copper=1,
                         fiber=int(self.expected["variant"] in ("DP83822IF", "DP83822HF")), gigabit=0), caps,
                 "current exact-part capability evidence required")
+        if self.fx:
+            require(matches(caps.fields, copper_modes=15, fiber_modes=12), caps, "per-medium mode masks missing")
         identity_fields = DEVICE
         if self.p25:
             identity_fields = {**DEVICE, **bits("sor1_valid rcsr_valid straps_stale"), "sor1": WORD, "rcsr": WORD}
@@ -505,6 +510,66 @@ class Campaign:
             require(payload(first) == payload(after), after, "cached snapshot group changed whole-bus counters")
         return (after, local, caps, device, health, slot, settings, link, app)
 
+    def fiber_refresh(self):
+        """Check explicit restart sampling, preserving the separate restoration verdict."""
+        medium = yield from self.read("fiber medium", {**bits("valid stale"), "cr2": WORD})
+        require(matches(medium.fields, valid=1, stale=0) and int(medium.fields["cr2"]) & 0x4000,
+                medium, "live CR2 must independently select 100BASE-FX")
+        straps = yield from self.read("fiber straps", {**bits("valid sor1_valid sor2_valid stale boot_fx sd_strap"),
+                                                      "sor1": WORD, "sor2": WORD})
+        sor1, sor2 = int(straps.fields["sor1"]), int(straps.fields["sor2"])
+        board = self.session.fields
+        boot = board["boot_medium"]
+        require(matches(straps.fields, valid=1, stale=0, sor1_valid=1, sor2_valid=1,
+                        boot_fx=int(boot == "fiber"), sd_strap=int(boot == "fiber" and bool(sor1 & 0x0200))) and
+                dp83822_straps_match(sor1, sor2, board["interface"], int(board["address"]), board.get("rmii_role"), boot),
+                straps, "inconsistent boot medium, SD strap, address or interface")
+        desired = yield from self.profile("desired")
+        observed = yield from self.profile("observed")
+        require(payload(desired) == payload(observed) and
+                matches(desired.fields, valid=1, stale=0, trust="VERIFIED", mode="forced", modes=0,
+                        speed_mbps=100, pause_sym=0, pause_asym=0, flags=0), observed,
+                "verified forced optical profile must be recoverable before maintenance")
+        poll = yield from self.read("link read 12", {**LINK, "observation": ("untracked",)})
+        require(matches(poll.fields, valid=1, stale=0, up=0, resolved=0, advertised_valid=0, partner_valid=0,
+                        pause_valid=0, policy_mask=12), poll, "ordinary optical status must remain untracked")
+        # The restart can be accepted even if its terminal record is lost.
+        self.may_change = True
+        result = yield from self.command("fiber refresh 1000", "operation")
+        self.primary_record = result
+        self.may_change = bool(result.op)
+        try:
+            sample = yield from self.read("fiber sample")
+            # The saved token proves the two words came from this operation. Partial
+            # samples remain in the transcript even when the primary failed.
+            require(clean(result) and result.op and matches(result.fields, core_status="OK", mutation_completed=1,
+                    mutation_possible=1, reset_accepted=1, effective_reset="restart", cleanup_owed=0, temporary=0),
+                    result, "explicit optical restart failed or was not accepted")
+            require(matches(sample.fields, sample_token=result.op, first_valid=1, first=0, second_valid=1, second=4,
+                            observed_up=1, force_known=1,
+                            observed_valid=1) and int(sample.fields["observed_us"]) <= int(sample.fields["time_us"]) + 1
+                    and (not int(desired.fields["fef_owned"]) or sample.fields["force"] == desired.fields["force"]),
+                    sample, "refresh lacks correlated complete observation")
+        except AssertionFailed as error:
+            self.failed = error
+        if self.may_change:
+            self.restoration = "INCONCLUSIVE"
+            try:
+                yield from self.config("configuration verify", False, True)
+                after = yield from self.profile("observed", True)
+                require(payload(observed) == payload(after), after, "optical profile changed across refresh")
+                after = yield from self.profile("desired", True)
+                require(payload(desired) == payload(after), after, "optical ownership changed across refresh")
+                require((yield from self.slot(True)).fields["cleanup_owed"] == "0", self.last, "cleanup debt remains")
+                yield from self.ready_health(True)
+            except AssertionFailed as error:
+                self.cleanup_failure = str(error)
+                self.restoration = error.verdict
+                if self.failed is None:
+                    self.failed = error
+            else:
+                self.restoration = "PASS"
+
     def passive(self, before):
         rejection = yield from self.command("registers write c22 24 65536")
         require(not payload(rejection) and matches(rejection.fields, primary="INVALID_PARAM", detail=0, reason="range",
@@ -516,6 +581,9 @@ class Campaign:
 
     def profile(self, scope, cleanup=False):
         schema = {**CONFIG, "flags": (0, 4095)} if self.p22 else CONFIG
+        if self.fx:
+            schema = {**schema, **bits("sd_owned sd_low fef_owned force disable_gen disable_detect drive_owned"),
+                      "drive_code": (0, 15)}
         return (yield from self.read("configuration " + scope, schema, cleanup=cleanup))
 
     def profiles(self, cleanup=False, unavailable="FAIL"):
@@ -602,10 +670,10 @@ class Campaign:
         if self.p25:
             self.check_role(row)
         elif self.p22:
-            require(copper_straps_match(int(row.fields["sor1"]), int(row.fields["sor2"]),
+            require(dp83822_straps_match(int(row.fields["sor1"]), int(row.fields["sor2"]),
                                         self.expected["interface"], self.expected["address"],
-                                        self.session.fields.get("rmii_role")),
-                    row, "latched straps disagree with the declared copper board or RMII clock role")
+                                        self.session.fields.get("rmii_role"), self.session.fields.get("boot_medium", "copper")),
+                    row, "latched straps disagree with the declared boot medium, interface or RMII clock role")
 
     def vod(self):
         row = yield from self.read("registers read mmd 31 0x030E")
@@ -790,6 +858,10 @@ class Campaign:
             require(self.backend in ("sim-mdio", BASIC, OWNER), None, "application owner schema unavailable", "BLOCKED")
             require(d["polling"] == "exclusive" or spec.id == "cold-boot", None,
                     "concurrent polling requires command-attributed accounting", "BLOCKED")
+            if self.fx:
+                require(spec.id in ("observe", "fiber-refresh"), None, "case requires a copper fixture", "BLOCKED")
+            if spec.id == "fiber-refresh":
+                require(self.fx and self.backend == "sim-mdio", None, "simulated IF/HF optical board required", "BLOCKED")
             if self.feature:
                 gate = self.feature_gate()
                 require(gate is None, None, gate, "BLOCKED")
@@ -802,7 +874,9 @@ class Campaign:
                 require(self.session.boot != d["previous_boot"] and self.session.req == 1, self.session,
                         "cold-start record requires a distinct boot and first request")
             before = yield from self.entry()
-            if spec.id == "observe":
+            if spec.id == "fiber-refresh":
+                yield from self.fiber_refresh()
+            elif spec.id == "observe":
                 yield from self.passive(before)
             elif spec.id == "cold-boot":
                 yield from self.profiles(unavailable="BLOCKED")
@@ -833,6 +907,6 @@ class Campaign:
             self.success = self.failed is None
         except AssertionFailed as error:
             self.failed = error
-        if self.may_change and self.feature is None:
+        if self.may_change and self.feature is None and spec.id != "fiber-refresh":
             yield from self.restore(saved)
         yield None

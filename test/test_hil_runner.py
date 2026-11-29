@@ -285,7 +285,7 @@ class RunnerTests(unittest.TestCase):
         status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", *role_options,
                                   "--nonce", NONCE, "--out-dir", self.path, "--run", "wrong-role")
         self.assertEqual(status, 1, error)
-        for variant, interface, medium in (("DP83822IF", "MII", "fiber"), ("DP83822H", "RMII", ""),
+        for variant, interface, medium in (("DP83822IF", "RGMII", "fiber"), ("DP83822I", "MII", "fiber"), ("DP83822H", "RMII", ""),
                                            ("DP83826I", "RGMII", ""), ("DP83822", "MII", "copper")):
             expected = {**EXPECTED_CONTEXT, "variant": variant, "interface": interface}
             if medium:

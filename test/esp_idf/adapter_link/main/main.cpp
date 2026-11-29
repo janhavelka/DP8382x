@@ -139,6 +139,8 @@ void runFixture() {
   PhyConfig config{};
   config.core.variant = Variant::DP8382X_FIXTURE_VARIANT;
   config.core.interface = MacInterface::RMII;
+  const bool fiber = config.core.variant == Variant::DP83822IF || config.core.variant == Variant::DP83822HF;
+  config.core.medium = fiber ? Medium::FIBER : Medium::COPPER;
   if (isDp83822(config.core.variant)) {
     config.core.dp83822Led1Mode = 1;
     config.core.rmiiClock = RmiiClock::LEADER_25MHZ;
@@ -187,18 +189,19 @@ void runFixture() {
   }
   if (error == ESP_OK && status.ok()) {
     LinkSettings settings{};
-    settings.advertisement.technologyMask = LINK_100_FULL;
+    if (fiber) { settings = forcedFiberSettings(Duplex::FULL); }
+    else { settings.advertisement.technologyMask = LINK_100_FULL; }
     status = fixture.phy->startConfigure(settings, operationBudget(), token);
     if (status.inProgress()) status = finishOperation(token);
-    showStatus("Configure 100/full AN", status);
+    showStatus(fiber ? "Configure 100/full FX" : "Configure 100/full AN", status);
   }
   if (error == ESP_OK && status.ok()) {
     const auto reconciliation = fixture.phy->reconcileSdkState(nowUs() + 1000000U);
-    showNativeStatus("Reconcile AN SDK state", reconciliation);
+    showNativeStatus("Reconcile SDK state", reconciliation);
     status = reconciliation.coreStatus;
     error = reconciliation.sdkError;
   }
-  if (error == ESP_OK && status.ok()) {
+  if (error == ESP_OK && status.ok() && !fiber) {
     // Both pause advertisement bits were already verified clear above. This
     // typed owner route avoids the pinned ioctl's bool/uint32_t width defect.
     error = fixture.phy->setFlowControl(false, 0U, nowUs() + 1000000U);
@@ -217,29 +220,30 @@ void runFixture() {
   }
   if (error == ESP_OK && status.ok()) {
     uint16_t configuration = 0;
-    status = fixture.phy->readMmd(31U, 0x0018U, configuration,
-                                  {nowUs() + 1000000U, 4U});
-    showStatus("Owner MMD31:0x0018 read", status);
+    const uint16_t address = fiber ? 0x000AU : 0x0018U;
+    status = fixture.phy->readMmd(31U, address, configuration, {nowUs() + 1000000U, 4U});
+    showStatus(fiber ? "Owner CR2 medium read" : "Owner MMD31:0x0018 read", status);
     if (status.ok()) std::printf("MMD value=0x%04X\n", static_cast<unsigned>(configuration));
   }
-  if (error == ESP_OK && status.ok()) error = showSdkCachedSettings(true);
+  if (error == ESP_OK && status.ok()) error = showSdkCachedSettings(!fiber);
   if (error == ESP_OK && status.ok()) {
     error = fixture.phy->start(nowUs() + 1000000U);
-    std::printf("AN framework start: %s\n", esp_err_to_name(error));
+    std::printf("Framework start: %s\n", esp_err_to_name(error));
     if (error == ESP_OK) vTaskDelay(pdMS_TO_TICKS(100));
   }
   if (error == ESP_OK && status.ok()) {
     error = fixture.phy->stop(nowUs() + 1000000U);
-    std::printf("AN framework stop: %s\n", esp_err_to_name(error));
+    std::printf("Framework stop: %s\n", esp_err_to_name(error));
   }
   if (error == ESP_OK && status.ok()) {
     LinkSettings settings{};
     settings.mode = LinkMode::FORCED;
     settings.forced = {LinkSpeed::MBPS_10, Duplex::HALF};
     settings.crossover.pairSelection = PairSelection::MDI;
+    if (fiber) { settings = forcedFiberSettings(Duplex::HALF); }
     status = fixture.phy->startConfigure(settings, operationBudget(), token);
     if (status.inProgress()) status = finishOperation(token);
-    showStatus("Configure forced 10/half", status);
+    showStatus(fiber ? "Configure forced 100/half FX" : "Configure forced 10/half", status);
   }
   if (error == ESP_OK && status.ok()) {
     const auto reconciliation = fixture.phy->reconcileSdkState(nowUs() + 1000000U);

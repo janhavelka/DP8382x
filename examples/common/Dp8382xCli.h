@@ -169,6 +169,8 @@ struct Identity {
   uint32_t baud{0}; ///< UART line speed in bit/s, zero when inapplicable or unknown.
   RmiiClock rmiiClock{RmiiClock::UNSPECIFIED}; ///< RMII reference role, required for DP83825I and optional for DP83822.
   Medium medium{Medium::COPPER}; ///< Declared PHY medium reported in DP83822 session identity.
+  Dp83822BootMedium bootMedium{Dp83822BootMedium::AS_WIRED}; ///< Board-declared power-on medium for software selection.
+  bool signalDetectWired{false}; ///< Module SD output is physically wired to the PHY, per application.
 };
 
 /// @brief One fixed-memory CLI per application stream.

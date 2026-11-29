@@ -311,7 +311,53 @@ void p22StoppedInterfaceAdmission(Fixture& fixture) {
     assert(!retained.desiredValid && clocks == 0 && fixture.mac.frames.size() == frames);
 }
 
+void p22OpticalLifecycle() {
+    for (auto grade : {Variant::DP83822IF, Variant::DP83822HF}) {
+        Host::reset();
+        Fixture f;
+        f.config.core.variant = grade;
+        f.config.core.medium = Medium::FIBER;
+        f.config.core.interface = MacInterface::RMII;
+        f.config.core.rmiiClock = RmiiClock::LEADER_25MHZ;
+        f.config.core.phyAddress = 1;
+        f.config.core.dp83822Led1Mode = 4;
+        f.mac.registers[3] = 0xA240;
+        f.mac.registers[10] = 0x4082;
+        f.mac.extended[0x0467] = 0x0BE3;
+        f.mac.registers[1] = 4;
+        f.mac.registers[16] = 5;
+        f.create();
+        BoardControl board;
+        board.setReset = [](void*, bool) { return ESP_OK; };
+        board.assertionUs = 10;
+        board.maxPolls = 1024;
+        assert(f.owner->prepareBoard(board, Host::state().nowUs + 400000) == ESP_OK);
+        assert(f.owner->install(f.handle) == ESP_OK);
+        OperationToken token;
+        assert(f.owner->startInitialize({ResetKind::NONE}, {{Host::state().nowUs + 1000000, 128}, 10, 16}, token).inProgress());
+        f.finish(token);
+        for (auto duplex : {Duplex::HALF, Duplex::FULL}) {
+            f.configure(forcedFiberSettings(duplex));
+            bool an = true;
+            assert(esp_eth_ioctl(f.handle, ETH_CMD_G_AUTONEGO, &an) == ESP_OK && !an);
+            const auto before = f.mac.frames.size();
+            assert(f.start() == ESP_OK);
+            Host::tickTimers();
+            assert(!f.journal().publishedTuple.up && f.mac.frames.size() >= before + 8);
+            bool checked = false;
+            assert(f.owner->withAdmissionEvidence(&checked, [](void* context, const LinkSnapshot& link,
+                    const SettingsSnapshot&, const HealthSnapshot&, bool ready, uint64_t) noexcept {
+                assert(!ready && !link.changeTracked && !link.resolvedModeValid && !link.pauseValid);
+                *static_cast<bool*>(context) = true;
+            }).ok() && checked);
+            for (size_t i = before; i < f.mac.frames.size(); ++i) { assert(!f.mac.frames[i].write); }
+            assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
+        }
+    }
+}
+
 void factory() {
+    p22OpticalLifecycle();
     for (auto grade : {Variant::DP83822I, Variant::DP83822H, Variant::DP83822IF, Variant::DP83822HF}) {
         Host::reset();
         Fixture f;

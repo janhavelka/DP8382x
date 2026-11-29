@@ -81,12 +81,14 @@ struct DeviceIdentity {
 /// features, the SDK or physical fixtures have been implemented or qualified.
 struct Capabilities {
   bool valid{false}; ///< All remaining fields require this flag.
-  uint8_t linkModeMask{0}; ///< LINK_* source-supported technology bits.
+  uint8_t linkModeMask{0}; ///< LINK_* modes on the selected operating medium.
   uint8_t interfaceMask{0}; ///< INTERFACE_* source-supported MAC interface bits.
   bool copper{false}; ///< Copper medium documented for the accepted part.
   bool fiber{false}; ///< Fiber medium documented for the accepted part.
   bool gigabit{false}; ///< Gigabit speed documented for the accepted part.
   Variant declaredVariant{Variant::UNKNOWN}; ///< Board ordering grade associated with this accepted capability set.
+  uint8_t copperLinkModeMask{0}; ///< Copper LINK_* bits.
+  uint8_t fiberLinkModeMask{0}; ///< Optical LINK_* bits for the declared grade.
 };
 
 /// @brief Current negotiation evidence, separate from link and transport success.
@@ -135,6 +137,7 @@ struct LinkSnapshot {
   uint16_t rawPhycr{0}; ///< Independent RX/TX pause cross-check, not the pause algorithm.
   uint16_t rawBmsrFinal{0}; ///< Final consistency sample; latch-low detects intervening loss.
   uint16_t rawPhystsFinal{0}; ///< Final link/AN/applicable-mode consistency sample.
+  bool changeTracked{true}; ///< False for ordinary FX reads; raw link bits may remain fixed through loss and return.
 };
 
 /// @brief First detected inconsistency in the last backend report.
@@ -301,7 +304,8 @@ enum class OperationKind : uint8_t {
   COLLISION_STOP, ///< Clear and verify the owned collision stimulus.
   CALIBRATION_RECOVERY, ///< One CDCR contingency and bounded HARD completion.
   QUALITY_CONFIGURE, ///< Owned quality, TX and hardware link-loss policy.
-  INTERFACE_CONFIGURE ///< Direct interface/clock mutation owns restoration debt, without a job token.
+  INTERFACE_CONFIGURE, ///< Direct interface/clock mutation owns restoration debt, without a job token.
+  FIBER_REFRESH ///< Foreground FX digital restart and two BMSR samples.
 };
 /// @brief One retained operation slot.
 enum class OperationState : uint8_t {
@@ -620,6 +624,13 @@ Status validateConfiguration(const LinkSettings& settings, const ConfigureOption
 /// @param[in] options Negotiation wait and next-page policy.
 /// @return OK or the local admission error, without I/O, clock access or state changes.
 Status validateConfiguration(Variant variant, const LinkSettings& settings, const ConfigureOptions& options) noexcept;
+/// @brief Check a complete medium-specific request before any operation or I/O.
+/// @param[in] variant Exact board-declared ordering part.
+/// @param[in] medium Board-declared operating medium.
+/// @param[in] settings Persistent link intent.
+/// @param[in] options Optional negotiation wait and next-page settings.
+/// @return Local validation status.
+Status validateConfiguration(Variant variant, Medium medium, const LinkSettings& settings, const ConfigureOptions& options) noexcept;
 /// @brief Current foundational configuration evidence, separate from desired intent.
 enum class ConfigurationTrust : uint8_t {
   UNKNOWN, ///< No established configuration evidence.
@@ -791,6 +802,9 @@ struct SettingsSnapshot {
   bool phycrValid{false}; ///< Raw PHYCR has been captured.
   bool cr3Valid{false}; ///< Raw CR3 has been captured.
   bool cr2Valid{false}; ///< Raw CR2 has been captured.
+  std::array<uint16_t, 3> rawFiber{}; ///< Polarity, far-end fault and drive readbacks in profile order.
+  uint8_t fiberValidMask{0}; ///< Completed optical words for this pass, one bit per rawFiber slot.
+  bool crossoverApplicable{true}; ///< False when an optical profile has no copper routing state.
   uint16_t rawVod{0}; ///< Latest independently returned mandatory VOD_CFG3 word.
   bool vodValid{false}; ///< Raw VOD was captured; aggregate trust still requires a complete pass.
 };
@@ -838,6 +852,7 @@ struct Dp83822Medium {
   bool valid{false}; ///< A complete word was returned in this observation.
   bool stale{true}; ///< Incomplete acquisition or invalidated device epoch.
   uint64_t observedAtUs{0}; ///< Conservative completion time in microseconds when current.
+  bool softwareSelected{false}; ///< This owner completed and verified selection in the current hardware epoch.
   /// @brief Decode the FX enable bit in a valid CR2 word.
   /// @return FIBER for bit 14 set, COPPER for bit 14 clear.
   Medium medium() const noexcept { return (cr2 & 0x4000U) ? Medium::FIBER : Medium::COPPER; }
@@ -1804,7 +1819,7 @@ public:
   /// @note SNLS647I 8-19/28/29/35/41/73/84. RCSR reads consume RC through the
   /// single collector. Failed accepted writes leave OP-9 debt; restoration uses
   /// a separately admitted startInitialize. No clock-source switch or retry is automatic.
-  /// On initialized DP83822 copper, settings must match the board and its live RCSR mode.
+  /// On initialized DP83822, settings must match the board and its live RCSR mode.
   /// Fixed RGMII shifts alone use six frames. An MII phase-only request reserves 14.
   /// GPIO routing and compatibility fields add an atomic RMW and verification per owned word.
   /// A possible unconfirmed W1S phase action requires a confirmed HARD reset before replay.
@@ -1947,6 +1962,18 @@ public:
   /// Like every instance call, this requires the serialized application owner.
   void resetStatistics() noexcept;
 
+  /// @brief Restart the optical circuitry and collect two BMSR words under the application owner.
+  /// @param[in] maintenanceAdmitted Explicit foreground authorization for link disruption.
+  /// @param[in] waitUs Positive application-selected settling interval in microseconds.
+  /// @param[in] budget Exclusive aggregate operation deadline and frame allowance.
+  /// @param[out] token Updated only on admission. Poll and consume through the shared slot.
+  /// @return IN_PROGRESS when admitted or a local admission error.
+  Status startFiberRefresh(bool maintenanceAdmitted, uint32_t waitUs, const OperationBudget& budget,
+                           OperationToken& token) noexcept;
+  /// @brief Copy raw refresh evidence without callbacks.
+  /// @return Token-correlated sample, including any independently returned first word.
+  FiberRefreshSnapshot fiberRefreshSnapshot() const noexcept { return _fiberRefresh; }
+
   /// @brief Admit a complete negotiated or forced profile without MDIO or clock callbacks.
   /// @param[in] settings AN advertisement or forced 10/100 half/full, coupled routing/mirror and extension.
   /// @param[in] options Optional bounded Clause 28 exchange/completion wait.
@@ -1985,13 +2012,15 @@ public:
 
   /// @brief Acquire current link in exactly ten reads, as one eight- and one two-frame batch.
   /// @param[out] snapshot Assigned only on complete coherent success; unchanged on every error.
-  /// @param[in] budget Exclusive deadline and at least ten frames; both batch bounds reserved upfront.
+  /// @param[in] budget Exclusive deadline and at least ten copper frames or four FX frames. Copper reserves both callbacks.
   /// @return OK also for cable down, BUSY/OBSERVATION_CHANGED for inconsistent bookends,
   /// or binding, initialization, owner, clock, budget or exact transport error/detail.
   /// @pre Serialize all instance access and all bus participants; initialized accepted identity required.
   /// @note SNLS647I tables 8-19/20/23..25/29/34/43 and IEEE 802.3 Table 28B-3.
   /// Reads BMSR twice, PHYSTS, BMCR, ANAR, ALNPAR, ANER, PHYCR, BMSR, PHYSTS.
   /// Destructive words belong to the existing collector, even on partial failure.
+  /// FX returns raw indication words with changeTracked false and withholds resolved
+  /// link, partner and pause evidence. Only startFiberRefresh issues an optical restart.
   /// No retry or implicit configuration. OP-14 reset waits/quiet floors and an
   /// active next-page consumer deny this read; semantic writes in a running
   /// operation suppress resolved mode/pause. Raw forced PHYSTS remains unqualified.
@@ -2467,8 +2496,16 @@ private:
     DRAIN, READ_ANAR, READ_BMCR, READ_CR1, READ_PHYCR, READ_CR3, READ_CR2,
     APPLY_CR1, APPLY_PHYCR, APPLY_CR3, APPLY_CR2, APPLY_ANAR, APPLY_BMCR,
     VERIFY_ANAR, VERIFY_CR1, VERIFY_PHYCR, VERIFY_CR3, VERIFY_CR2, VERIFY_BMCR,
-    WAIT_BASE, READ_BASE, LOAD_PAGE, WAIT_PAGE, READ_PAGE, WAIT_COMPLETE, CLEAR_NP, VERIFY_CLEAR
+    FIBER_APPLY, FIBER_VERIFY, WAIT_BASE, READ_BASE, LOAD_PAGE, WAIT_PAGE, READ_PAGE, WAIT_COMPLETE, CLEAR_NP, VERIFY_CLEAR
   };
+  uint8_t _fiberRow{};
+  uint32_t _fiberWaitUs{};
+  FiberRefreshSnapshot _fiberRefresh{};
+  void _nextFiberRow(bool write) noexcept;
+  MdioBatch _fiberSettingsBatch(uint8_t row, bool write) const noexcept;
+  MdioBatch _fiberRefreshBatch() const noexcept;
+  Status _advanceFiberRefresh(Status status, bool called) noexcept;
+  Status _admitFiberRefresh(const IoBudget& budget, uint64_t upper) const noexcept;
   ConfigStep _configStep{ConfigStep::DRAIN};
   bool _configuring{false};
   OperationKind _cleanupOwner{OperationKind::NONE};
@@ -2480,7 +2517,7 @@ private:
   uint16_t _pageEventRaw{0};
   enum class InitStep : uint8_t {
     IDENTIFY, SOR1, SOR2, CHECK_RESET, CHECK_PHYRCR, COMMAND, WAIT_EXISTING, WAIT_PHYRCR, WAIT_COMMAND,
-    REIDENTIFY, RESOR1, RESOR2, APPLY, VERIFY, COPPER_MEDIUM, RECHECK_MEDIUM, CHECK_MMD3, WAIT_MMD3, P22_INTERFACE_MODE
+    REIDENTIFY, RESOR1, RESOR2, APPLY, VERIFY, COPPER_MEDIUM, RECHECK_MEDIUM, CHECK_MMD3, WAIT_MMD3, P22_INTERFACE_MODE, SELECT_MEDIUM
   };
   OperationSnapshot _operation{};
   OperationResult _result{};
@@ -2524,7 +2561,9 @@ private:
   void _markEvidenceDiscontinuous() noexcept;
   void _invalidateLink() noexcept;
   Status _admitDp83822Observation() const noexcept;
-  Status _dp83822BoardStatus() const noexcept;
+  Medium _dp83822BootMedium() const noexcept;
+  Status _dp83822Ready() const noexcept;
+  Status _dp83822BoardStatus(bool allowBoot = false) const noexcept;
   Status _dp83822CopperReady() const noexcept;
   MdioBatch _dp83822StrapBatch() const noexcept;
   void _retainDp83822Straps(const MdioBatch& batch, Status status) noexcept;
@@ -2553,7 +2592,7 @@ private:
   }
   Status _admitPin2Output() const noexcept;
   ConfigurationMismatch _clockRoleMismatch() const noexcept;
-  void _invalidateDp83822Copper() noexcept;
+  void _invalidateDp83822Board() noexcept;
   void _invalidateDp83822Pcs() noexcept;
   void _invalidateResetEvidence(bool configurationLost) noexcept;
   MdioBatch _configurationBatch() const noexcept;

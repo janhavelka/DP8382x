@@ -97,6 +97,9 @@ Status DP8382x::_validateInterface(const InterfaceSettings& settings) const noex
   }
   if (settings.isolate && !settings.isolationOwned) { return interfaceConfig("Isolation requires explicit ownership"); }
   if (p22) {
+    if (_config.medium == Medium::FIBER && recoveredClock(settings)) {
+      return interfaceConfig("Recovered clock requires a change-tracked partner indication");
+    }
     const bool mii = settings.interface == MacInterface::MII;
     const bool rmii = settings.interface == MacInterface::RMII;
     const bool rgmii = settings.interface == MacInterface::RGMII;
@@ -390,7 +393,7 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
     if (isDp83822(_config.variant)) {
       // Recheck conditional writes under the same controller hold as their sample.
       auto& target=batch.frames[batch.frameCount-1U];
-      if (address==0x0A) { target.requiredMask=0x4000; } // Live CR2 still selects copper.
+      if (address==0x0A) { target.requiredMask=0x4000; target.requiredValue=_config.medium == Medium::FIBER ? 0x4000 : 0; }
       if (address==0) { target.requiredMask=0x8A00; }
       if (address==0x11) { target.requiredMask=4; }
       if (address==0x0462 && _p22MuxValid) {
