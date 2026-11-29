@@ -1,5 +1,7 @@
 # Prompt 65 — DP83822IF/HF 100BASE-FX
 
+**COMPLETE for revision-0 IF/HF optical software on MII and RMII.** The final checks cover forced 100 Mbit/s half and full duplex. Both grades still need physical qualification. [Final verification](#phase-d-final-verification)
+
 ## Phase (a) assessment
 
 **IN PROGRESS.** The three assigned procedures are `fiber-mode`, `fiber-fault` and `fiber-drive`. Prompt 62 supplies the field inventory and source decisions, prompt 63 the shared identity, strap, reset and collector paths, and prompt 64 the copper interface and clock owner. The wrapper verified prompt 64's completion commit `c71476350b61a868e4e66491657964d80511b6b4` on 2026-11-29. Phase (a) entered on clean `main` tracking `origin/main`, zero ahead and behind, with an empty index diff. [Prompt](../../prompts/65-p22-fiber.md) · [Ledger](../../registers/dp83822.json) · [62](62-p22-source-subtypes.md) · [63](63-p22-copper-core.md) · [64](64-p22-interface-clock.md#phase-d-final-verification)
@@ -218,3 +220,34 @@ Windows x86-64, GCC 15.1.0, Ninja Release, CMake 4.0.1 and Python 3.12.10. All w
 | Physical | NOT RUN. Q14 still needs identified IF and HF modules, wiring and polarity, both duplexes, path loss/return, peer FEF observations and swing measurements. FX/RGMII applicability remains open. |
 
 Phase (c) is complete. Phase (d) starts by confirming the wrapper's commit and synchronization receipt for these checked files. The full prompt remains in progress.
+
+## Phase (d) final verification
+
+On 2026-11-30 the wrapper recorded `main` equal to `origin/main` at `e943a313b33b4a50eda612059f39410c508a4d98` at 00:18:01 Prague time. The parent, commit title and all 13 changed paths matched the phase (c) request. The index and worktree were clean for the final builds. Two fresh read-only reviewers checked the portable acceptance cases and the SDK, CLI and fixture evidence in parallel. Both found the documented software scope covered. The lead checked the test registrations, original TI PDF hashes and tables, replay receipts and linked images. The three clean sibling revisions still matched the phase (a) source table.
+
+The `fiber-mode` tests exercised both grades on MII, RMII leader and RMII follower in both forced duplexes. They covered strap and software selection, reset and restoration, and the bounded maintenance restart with two collector reads. Ordinary polling left optical link untracked. `fiber-fault` covered all eight combinations of force-link, FEF generation disable and FEF detection disable. `fiber-drive` exercised all 16 LDCTRL settings while preserving the copper fields. [Procedure matrix](../../feature-coverage.md#dp83822if-and-dp83822hf-optical-operation)
+
+### Final local results
+
+Windows x86-64, WinLibs GCC 15.1.0, CMake 4.0.1, Ninja 1.12.1 and Python 3.12.10. Reproduction uses the phase (b) commands and build directories. The logs below are under `build/p65-d/`.
+
+| Evidence layer | Result on the synchronized commit |
+| --- | --- |
+| Portable host and CLI | PASS. Reconfigured and built `build/p63-baseline` as Ninja Release with tests ON. Full CTest with `-j 4 --output-on-failure --no-tests=error` passed 639/639 in 172.05 s, including the copper/family, optical, CLI, campaign and interruption regressions. See `release-ctest.log`. |
+| UBSan trap | PASS. Rebuilt the optical and identity targets in `build/p64-ubsan`. All 13 selected CTests passed. The optical suite executed 14,507 checks with zero failures. See `ubsan-ctest.log`. |
+| Offline campaign replay | PASS. Ran `run-fixture --suite campaign --case fiber-refresh` on the compiled host fixture for IF/RMII leader, copper boot without SD wiring, and HF/RMII follower, optical boot with SD. Each captured 23 commands and passed `verify-artifacts` against its saved transcript. The fixture identity was explicitly simulated. See `replay/dp83822if.json` and `replay/dp83822hf.json`. |
+| Portable and source-package consumers | PASS. Both tests-OFF consumers in `build/p63-consumer` passed. A fresh export copied and byte-checked 33 tracked files. Its separate tests-OFF application built and passed 1/1 from `export/out`, exercising forced half duplex, I-grade rejection and the 976 mVpp code. See `consumer-ctest.log`, `package-files.log` and `package-ctest.log`. |
+| Native host, pinned SDK | PASS. Rebuilt the four phase (b) native test targets and ran the factory and CLI selection in `build/p60-tests`, 23/23 passed. IF and HF on RMII leader exercised both duplexes. Fixed-high status inputs at SDK start and on timer polls produced reads only and kept published link down and readiness closed. See `native-ctest.log`. |
+| Python and documentation | PASS. Standalone discovery ran 306 tests with 67 fixture-dependent skips. Doxygen checked 305 HTML pages and rejected both negative fixtures. Ledger, version, reference integrity and diff whitespace checks passed. See `python-discovery.log`, `doxygen.log`, `ledger.log`, `version.log` and `references.log`. |
+| Remote CI | NOT RUN. The first-execution CI checkpoint is prompt 71. |
+| Physical | NOT RUN. Q14 is pending for each of the 12 IF/HF interface-role/duplex rows above. It requires identified modules, SD wiring and polarity, independent DUT/peer observations of RX/TX loss and return, FEF and force-link behavior, and measured swing for each claimed code. FX/RGMII applicability remains open on both grades. [Fixture requirements](../../hardware-validation.md#dp83822if-and-hf-optical-fixtures) |
+
+### ESP32-P4 image links
+
+**PASS.** The project wrapper `scripts/idf.cmd` rebuilt all three P4 images against ESP-IDF v6.1 commit `fff9895c82d744c7237be8847347bdd1b07c6643`. Each generated identity header recorded the full tested SHA and a clean tree. The SHA was present in every binary and ELF. The adapter's board-execution flag was false and both examples had board readiness disabled. `identity-hashes.log` records binary and ELF hashes alongside the identity. The three wrapper logs are `sdk-64l.log`, `sdk-56b.log` and `sdk-56o.log`.
+
+| Linked image | Bytes | SHA-256 |
+| --- | ---: | --- |
+| DP83822IF RMII leader adapter | 439248 | `93cf9779fab0e3f5ab379ad245fff25cc558fc6e9657611892ab017217a7b0c0` |
+| DP83826I basic CLI | 757888 | `6bd6d6e132e860585144c56f3c392f849271027dcb1146db8bfd9601ec61a16a` |
+| DP83826I owner CLI | 636304 | `adba0606000112e34b1a52e587bb892a6aba6ae3313ea2842846e4d683a28d70` |

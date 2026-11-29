@@ -60,8 +60,8 @@ on RGMII. The ESP32-P4 adapter accepts MII and RMII. Board wiring determines
 which transitions and GPIO clock outputs the application can admit.
 [Interface and clock controls](interface-clock.md#dp83822-boot-interface)
 
-The IF/HF straps can encode FX and RGMII together. Their combined operating
-conditions remain open for prompt 65. Each copper declaration has executing
+The IF/HF straps can encode FX and RGMII together. That combination remains
+outside the admitted optical profiles pending exact-part evidence. Each copper declaration has executing
 startup, link and configuration tests on all three interfaces. Physical
 qualification is pending for every grade and medium. Prompts 66 and 67 own
 diagnostics and power, wake and pin controls respectively.
