@@ -21,8 +21,8 @@ Copper startup requires a board declaration for LED_1 strap mode 1 or 4.
 Boards can declare the expected boot interface separately from the intended
 MAC wiring. With a transition grant, startup applies and verifies the target interface across a digital restart when required.
 On initialized copper, `readDp83822Interface` samples the live MAC interface
-and retains the FIFO flags consumed by the same read. On a strapped RGMII
-board, `configureInterface` programs and verifies independent fixed 3.5 ns
+and retains the FIFO flags consumed by the same read. With RGMII wiring and
+RGMII active, `configureInterface` programs and verifies independent fixed 3.5 ns
 RX and TX shifts. On MII it applies a four-bit TX clock phase code. The
 same owner configures RMII elasticity and clocks, compatibility fields,
 isolation and the three GPIO clock outputs under explicit pin grants.

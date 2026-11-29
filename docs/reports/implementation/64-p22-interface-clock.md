@@ -2,7 +2,7 @@
 
 ## Phase (a) assessment
 
-Prompt 64 is **IN PROGRESS**. The two assigned procedures are
+At phase (a) entry, prompt 64 was **IN PROGRESS**. The two assigned procedures are
 `mac-interface` and `clock-phase` for revision-0 DP83822I, H, IF and HF.
 On 2026-11-28 the wrapper verified the prompt 63 completion commit
 `8d01295baa3be81241c4dce824d477724c935ebc` on both `main` and
@@ -527,3 +527,111 @@ git diff --check
 
 Phase (c) is finished. After the wrapper verifies the review commit, phase
 (d) can run final local checks and record the prompt verdict.
+
+## Phase (d) final verification
+
+The wrapper verified clean `main` and `origin/main` at the phase (c) commit
+`78ef666dbc1e05c5ae8221ef4eda11b4efd2bb1c` on 2026-11-29. The index and
+worktree were clean, with zero commits ahead or behind. The software scope is
+the two revision-0 copper procedures below on DP83822I, H, IF and HF.
+Prompt 62 supplied the exact-part tables and prompt 63 the copper startup,
+reset and FIFO collector.
+
+| Procedure | What the final checks exercised |
+| --- | --- |
+| `mac-interface` | MII, RGMII and both RMII clock roles. The mode tests distinguish strap-selected RMII from the software entry, check the literal 0462=4300 and 001F=4000 sequence, and interrupt all 26 entry frames and all 22 frames of each exit. They verify lower mux restoration, role-only repair, release errors, separate HARD recovery and the FIFO evidence consumed by RCSR reads. |
+| `clock-phase` | All 16 prior/target pairs for the fixed RGMII shifts, all 16 MII TXCPSR operands, six documented GPIO clock sources, reserved selectors and pin conflicts. The tests check register readback and retained action evidence. The native factory tests confirm that P4 rejects RGMII before callbacks and the portable interface mask remains 7. |
+
+The [phase (a) sibling audit](#read-only-sibling-audit) lists the exact
+headers, implementations, CLI examples, runners and tests reopened at the same
+three clean revisions. Their validation and declared-capability conventions
+apply to the portable code. Native admission uses the pinned P4 MAC. The
+original SNLS505H PDF matched the SHA-256 in the silicon assessment. Two
+agents used the session model for disjoint build and provenance checks. One
+verified the three P4 images. The other checked the pinned host adapter and
+both consumer build paths. The lead verified the portable tests, offline
+replay and documents, and compared the agents' receipts with their build logs.
+
+### Local results
+
+Windows x86-64, WinLibs GCC 15.1.0, CMake 4.0.1, Ninja 1.12.1 and
+Python 3.12.10. Firmware used ESP-IDF v6.1
+`fff9895c82d744c7237be8847347bdd1b07c6643` and the RISC-V 15.2.0 toolchain.
+
+| Layer | Final evidence |
+| --- | --- |
+| Portable Release | PASS 637/637 in 160.74 s, including the original-family regressions, all DP83822 registrations and the compiled CLI, campaign, soak and interruption suites. Log in `build/p64-d-release.log`. |
+| DP83822 UBSan trap | PASS 29/29 in 0.67 s. The `p22_clock` and `p22_collector` suites executed 55,340 and 473,420 checks respectively. The first build command named a nonexistent configuration-test target. The registered copper tests use `dp8382x_quality_tests`. Building the five actual executables ran the complete selection. |
+| Compiled CLI and offline replay | The feature suite runs and replays the 16 grade/interface cases and checks restoration. A separate saved DP83822HF follower run of `interface-rmii50` passed execution, restoration and `verify-artifacts`. Its 34 commands produced a 13,799-byte transcript with SHA-256 `489ca3da71ed4940e0c6f6d6a1cbc80924f51956768fb009331a7a90cc68c1ca` in `build/p64-d-replay/hf-rmii50.txt`. The fixture used an explicit simulated identity. |
+| Pinned native host | PASS 15/15 factory and CLI registrations in 0.23 s. The build verified all 45 pinned SDK inputs. Factory and stopped-owner tests exercise rejection and preserve caller outputs. |
+| Portable consumer | PASS 2/2 in 0.11 s with library tests OFF. |
+| Source-package consumer | PASS 1/1 in 0.06 s. Each of the 31 files in the fresh source package matched its source SHA-256. The standalone application compiled and linked the public transition grant, MII phase and GPIO fields, and checked unbound rejection. File hashes are in `build/p64-d-export/sha256.txt`. |
+| Standalone Python | PASS. Discovery ran 303 tests, with 239 passing and 64 skipped. The compiled CLI cases ran through CTest. |
+| Documentation and integrity | PASS. Doxygen checked 300 generated HTML pages and rejected both negative fixtures. The reference verifier checked 29 vendor payloads, 27 extracts and local links. The ledger, generated version and diff whitespace checks passed. |
+| ESP32-P4 firmware links | PASS 3/3. Each ELF and binary contains the clean phase (c) SHA. The table below identifies the board declarations and binaries. |
+| Remote CI | NOT RUN. Prompt 71 owns the first remote checkpoint. |
+| Physical qualification | NOT RUN for all four grades. The fixed shifts, MII phase increments, GPIO clocks, TX_CLK handover and the leader-output transient on software follower entry still need identified hardware and measurement. Lower-field restoration and RMII exit follow the recorded inferences. Prompt 65 owns IF/HF optical operation and the unresolved FX plus RGMII combination. |
+
+| P4 project and declared wiring | Bytes | Binary SHA-256 |
+| --- | ---: | --- |
+| Adapter link, DP83822IF RMII leader, 25 MHz XI and external reference into MAC | 433488 | `8d6d0142fff11d8d96ffd3d800b455f8ea5457a7c8b4a48b7e593ffb05c1671c` |
+| Basic Ethernet with shared CLI, DP83826I RMII | 746256 | `3ad198977d5fa690743464cabceaad506400de9676908ac0d2bd00f405468e3c` |
+| Owner example with shared CLI, DP83826I RMII | 624528 | `06ceb8559c29f4129bb05a06149d507fd79d7358b476b1045c4eefa6db3c5ba4` |
+
+### Reproduction
+
+Use the phase (c) native-host, Python and documentation commands above.
+Configure and build the portable Release suite, then run every registration.
+The separate UBSan Release build uses
+`-fsanitize=undefined -fsanitize-undefined-trap-on-error` in `CMAKE_CXX_FLAGS`.
+
+```powershell
+cmake -S . -B build/p63-baseline -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON
+cmake --build build/p63-baseline --parallel 4
+ctest --test-dir build/p63-baseline -j 3 --output-on-failure --no-tests=error
+cmake --build build/p64-ubsan --parallel 3 --target dp8382x_interrupt_tests dp8382x_identity_tests dp8382x_reset_tests dp8382x_link_tests dp8382x_quality_tests
+ctest --test-dir build/p64-ubsan -R '^p22_' -V --no-tests=error
+```
+
+The saved follower example uses the same fixture options as the grade matrix.
+Use a fresh output directory when reproducing the run.
+
+```powershell
+$sample = '0123456789abcdef0123456789abcdef01234567'
+$opts = @(
+  '--suite','campaign','--case','interface-rmii50','--target','host','--backend','sim-mdio',
+  '--variant','DP83822HF','--fixture-variant','DP83822HF','--interface','RMII',
+  '--rmii-role','follower','--fixture-rmii-role','follower','--address','1',
+  '--firmware',$sample,'--fixture-identity',$sample,'--clock','simulated',
+  '--console','host-stdio','--baud','0','--operating-mode','none','--medium','copper',
+  '--polling','exclusive','--board','compiled-P64','--authorization','offline-qualification',
+  '--reinitialize','--run','hf-rmii50','--out-dir','build/p64-d-replay'
+)
+python -S tools/dp8382x_hil_runner.py run-fixture build/p63-baseline/test/cli/dp8382x_cli_fixture.exe @opts
+python -S tools/dp8382x_hil_runner.py verify-artifacts build/p64-d-replay/hf-rmii50.json
+```
+
+For the source-package consumer, copy the tracked `CMakeLists.txt`,
+`LICENSE`, `library.json`, `idf_component.yml` and non-Markdown files under
+`include/` and `src/` into `build/p64-d-export/package`, preserving paths.
+The phase (c) application is in the adjacent `application` directory.
+Configure it into `build/p64-d-export/out` with Ninja, Release,
+`DP8382X_BUILD_TESTS=OFF` and `DP8382X_BUILD_PINNED_IDF_TESTS=OFF`.
+Build and run CTest in that output directory. For the two ordinary consumer
+tests, use `test/consumer` as source and `build/p63-consumer` as output.
+
+For the DP83822IF image, run the phase (b) adapter command above. With the
+same process-local SDK environment, run the following two example links.
+The board readiness gates were off. The identity, binary hashes and ELF
+hashes are recorded in `build/p64-d-sdk/identity-hashes.log`.
+
+```powershell
+scripts/idf.cmd -C examples/esp_idf/basic -B C:/esp/build/dp8382x-loop/56b build
+scripts/idf.cmd -C examples/esp_idf/owner -B C:/esp/build/dp8382x-loop/56o build
+```
+
+**Prompt 64 is COMPLETE for revision-0 copper interface and clock software.**
+The README and variant guide now describe the active RGMII wiring requirement
+and the P4 interface boundary. The implementation, public contracts, feature
+coverage, CLI, fixture and changelog entries remain at the reviewed checkpoint.
+The wrapper records and synchronizes the documentation commit after this run.

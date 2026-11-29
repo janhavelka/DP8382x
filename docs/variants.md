@@ -25,7 +25,7 @@ gates. Later variants must qualify these independently.
 | DP83826E | Declared original extended-temperature grade | SNLS647I above | Same core procedures as I. Declared-E host, SDK and physical evidence are recorded separately in the [qualification report](reports/implementation/56-e-support.md) |
 | DP83826AI / DP83826AE | Revision-4 core/link, diagnostics and optional controls | [SNLS783A, Oct 2025](reference/source/TI-DP83826AI-AE-SNLS783A.pdf) | Shared revision-4 policy and procedures. AI is rated −40 to +85 °C, AE −40 to +105 °C. Each grade needs its own qualification. |
 | DP83825I | Revision-0 RMII, copper link and exact-part features | [SNLS638C, Apr 2026](reference/source/TI-DP83825I-SNLS638C.pdf) | Declare the 25 MHz leader or 50 MHz follower. The [feature matrix](feature-coverage.md#dp83825i-procedures) maps register ownership, tested operations and open source decisions |
-| DP83822I / H / IF / HF | Revision-0 copper startup, reset, configuration, link and interrupts | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) | One register map, four board-declared grades, separate copper and optical qualification. [Exact-part ledger](registers/dp83822.json) |
+| DP83822I / H / IF / HF | Revision-0 copper startup, reset, link configuration and observation, interrupts, MAC interface and clock controls | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) | One register map, four board-declared grades, separate copper and optical qualification. [Exact-part ledger](registers/dp83822.json) |
 
 The DP8382x name follows the family grouping used in TI's
 [compliance/debug guide](reference/source/TI-DP8382x-Compliance-SNLA266B.pdf).
@@ -54,10 +54,17 @@ LED_1 strap mode. Read CR2[14] separately to establish the current medium.
 | DP83822IF | −40 to +85 °C | MII, RMII, RGMII | Forced 100, half/full duplex over MII or RMII |
 | DP83822HF | −40 to +125 °C | MII, RMII, RGMII | Forced 100, half/full duplex over MII or RMII |
 
-The FX and RGMII straps can be encoded together. Their combined operating
-conditions remain open. Each copper declaration has executing startup, link and configuration tests on
-all three interfaces. Physical qualification is pending for every grade and medium. Prompts 63–67 own copper core,
-interface and clock, fiber, diagnostics, and power/wake/pins respectively.
+For each grade, the portable copper driver supports MII TX clock phase,
+RMII leader and follower settings, and independent fixed RX and TX shifts
+on RGMII. The ESP32-P4 adapter accepts MII and RMII. Board wiring determines
+which transitions and GPIO clock outputs the application can admit.
+[Interface and clock controls](interface-clock.md#dp83822-boot-interface)
+
+The IF/HF straps can encode FX and RGMII together. Their combined operating
+conditions remain open for prompt 65. Each copper declaration has executing
+startup, link and configuration tests on all three interfaces. Physical
+qualification is pending for every grade and medium. Prompts 66 and 67 own
+diagnostics and power, wake and pin controls respectively.
 [Source decisions and test cases](registers/dp83822.json)
 
 ## Identifiers appearing in software
