@@ -361,6 +361,23 @@ class CompiledCampaignTests(unittest.TestCase):
                     continue
                 self.assertNotEqual(replay(data, rows), "PASS")
 
+    def test_optical_sample_time_belongs_to_the_refresh(self):
+        data, raw = self.positives["fiber-refresh"]
+        rows = decoded(raw)
+        admitted, terminal = [r for r in rows if r.cmd == "fiber.refresh"]
+        sample = next(r for r in rows if r.cmd == "fiber.sample")
+        earliest = int(admitted.fields["time_us"]) + 1000
+        latest = int(terminal.fields["time_us"]) + 1
+        self.assertLess(earliest, latest)
+        for instant, expected in ((0, "FAIL"), (earliest - 1, "FAIL"), (earliest, "PASS"),
+                                  (latest, "PASS"), (latest + 1, "FAIL")):
+            with self.subTest(instant=instant):
+                sample.fields["observed_us"] = str(instant)
+                self.assertEqual(replay(data, rows), expected)
+        admitted.fields["deadline_us"] = terminal.fields["deadline_us"] = str(latest)
+        sample.fields["observed_us"] = str(latest)
+        self.assertEqual(replay(data, rows), "FAIL")
+
     def test_optical_suite_rejects_copper_and_replays_software_selection(self):
         opts = ("--variant", "DP83822HF", "--fixture-variant", "DP83822HF", "--operating-mode", "none",
                 "--fixture-medium", "fiber", "--medium", "fiber", "--rmii-role", "leader",

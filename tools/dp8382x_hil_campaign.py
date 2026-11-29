@@ -535,7 +535,8 @@ class Campaign:
                         pause_valid=0, policy_mask=12), poll, "ordinary optical status must remain untracked")
         # The restart can be accepted even if its terminal record is lost.
         self.may_change = True
-        result = yield from self.command("fiber refresh 1000", "operation")
+        wait_us = 1000
+        result = yield from self.command(f"fiber refresh {wait_us}", "operation")
         self.primary_record = result
         self.may_change = bool(result.op)
         try:
@@ -547,9 +548,16 @@ class Campaign:
                     result, "explicit optical restart failed or was not accepted")
             require(matches(sample.fields, sample_token=result.op, first_valid=1, first=0, second_valid=1, second=4,
                             observed_up=1, force_known=1,
-                            observed_valid=1) and int(sample.fields["observed_us"]) <= int(sample.fields["time_us"]) + 1
-                    and (not int(desired.fields["fef_owned"]) or sample.fields["force"] == desired.fields["force"]),
+                            observed_valid=1) and
+                    (not int(desired.fields["fef_owned"]) or sample.fields["force"] == desired.fields["force"]),
                     sample, "refresh lacks correlated complete observation")
+            # The compiled owner emits admission before polling the restart. Its
+            # observation includes at most one microsecond of simulated clock lag.
+            observed_us = int(sample.fields["observed_us"])
+            require(result.admitted_at_us is not None and
+                    result.admitted_at_us + wait_us <= observed_us <= int(result.fields["time_us"]) + 1 and
+                    observed_us < int(result.fields["deadline_us"]),
+                    sample, "optical observation time falls outside the refresh interval")
         except AssertionFailed as error:
             self.failed = error
         if self.may_change:

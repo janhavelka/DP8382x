@@ -4,7 +4,7 @@
 import argparse
 import base64
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import json
 import math
@@ -323,6 +323,9 @@ class CampaignSession(Session):
             raise ProtocolError("campaign record clock is unavailable")
         if record.cmd not in TIMED_COMMANDS and fields["deadline_valid"] != "0":
             raise ProtocolError("campaign cached record carries a deadline")
+        admission = self.results[-1].admission
+        if admission is not None and admission.fields["time_valid"] == "1":
+            record = replace(record, admitted_at_us=int(admission.fields["time_us"]))
         self.campaign.advance(record)
         self._queue()
 

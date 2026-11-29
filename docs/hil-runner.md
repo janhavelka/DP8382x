@@ -469,6 +469,9 @@ The exclusive `fiber-refresh` campaign requires the host `sim-mdio` producer.
 It captures the live CR2 and strap snapshots, checks the forced profile and
 untracked ordinary link read, requests a 1000 microsecond digital restart refresh, and
 checks the latch-low first sample, high second sample and operation token.
+Replay requires the sample timestamp to follow admission by at least the
+requested wait, precede the operation deadline and fall no later than the
+terminal timestamp plus the simulated clock's one-microsecond lag.
 It verifies the saved profile and released slot after the operation. All words
 and results are simulated. Optical loss, signaling and drive measurements
 require separate physical evidence. Copper feature and link campaigns report

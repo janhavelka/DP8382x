@@ -63,6 +63,7 @@ class Record:
     """A decoded record, with original protocol strings and typed correlation fields."""
 
     fields: dict[str, str]
+    admitted_at_us: int | None = None  # Session metadata from the matching admission record.
 
     @property
     def boot(self) -> int:

@@ -172,3 +172,19 @@ artifact interpretation against the original tables.
 | SDK link | PASS for the IF RMII leader adapter with board execution disabled. The dirty `dd61354` image is 438848 bytes, SHA-256 `366b7856e0e8af771487a2a70a8a4690f64742c74a39fcd9707c48ec6d0303b4`. The basic and owner DP83826I P4 CLI examples also linked, 757488 and 635904 bytes respectively. |
 | Remote CI | NOT RUN. First-execution remote CI belongs to prompt 71. |
 | Physical | NOT RUN. Both grades need the Q14 module, wiring, duplex, path-loss and return traces, FEF peer observations and per-code measurements. FX/RGMII remains source-gated. |
+
+## Phase (c) review of explicit refresh
+
+The wrapper verified the implementation at `23a093232da54eed2e4b9d048675f2d21b4d44f4`. Two parallel read-only reviewers examined the core restart and the CLI campaign in the diff from `dd61354`. SNLA437A §2.3.4 requires the restart before sampling BMSR. SNLS505H table 8-30 identifies the command. The application supplies the settling interval. The sibling revisions and conventions in the phase (a) table still match the clean reference checkouts.
+
+The compiled IF/RMII campaign accepted three altered sample timestamps with a genuine token and unchanged BMSR words. Values of 0, 46,061 and 50,080 µs all replayed as PASS. The recorded admission and 1,000 µs wait put the earliest possible sample at 46,062 µs. The terminal timestamp and simulated clock lag put its latest bound at 50,079 µs. Replay now carries the matching admission timestamp into the terminal record and checks both bounds and the exclusive deadline. The cached sample command may run later. A timing failure retains its own primary verdict through profile verification.
+
+On Windows x86-64, the focused regression below reproduced all three false positives before the fix. It passed after the fix, including the interval boundaries and deadline equality. The Release fixture and portable optical test built in `build/p63-baseline`.
+
+```powershell
+python -S test/test_hil_campaign.py --fixture build/p63-baseline/test/cli/dp8382x_cli_fixture.exe --work-dir build/p63-baseline/test/cli CompiledCampaignTests.test_optical_sample_time_belongs_to_the_refresh
+```
+
+Release CTest passed 5/5 in 155.70 s with the selection `^(cli_(hil_(campaign|interruptions|soak)|fiber_transcript)|p22_fiber_operations)$`. Standalone Python discovery ran 306 tests with 67 fixture-dependent skips. Reference verification passed for 29 vendor payloads, 27 extracts and 2,584 local links. The tracked diff passed its whitespace check.
+
+**Next phase (c) slice.** The core reviewer traced a separate discrepancy in `DP8382x::_retainEvidence`. An attempted PHYRCR restart with a valid receipt certifying zero effect still invalidates link and marks counter and interrupt evidence discontinuous. Extend `interruptedRefresh()` at cut 5 with primed link and collector history, compare definite rejection with uncertain or accepted writes, then fix the cache invalidation and run the portable optical tests. The remaining prompt-wide implementation review is open. Portable/package consumer, SDK link, remote CI and physical checks were NOT RUN in this slice. Optical Q14 remains pending on IF and HF.
