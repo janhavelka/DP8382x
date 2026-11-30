@@ -151,3 +151,21 @@ Logs are in `build/p66-c/`. Use the phase (a) build directories and commands. Th
 | Remote CI and physical | NOT RUN. Remote verification belongs to prompt 71. Physical TDR/ALCD calibration, cross-pair behavior, FX, break timing, repeater reach, electrical levels and compliance waveforms require identified fixtures. |
 
 The first full regression run exposed a fixture launcher that treated the soak controller as a single campaign, and a tuning case that reused an existing gated quality name. The launcher now uses the declared variant, and the dedicated tuning cases preserve the earlier quality gate. The full Release receipt above includes both fixes. Phase (d) starts at the wrapper-verified review checkpoint and includes the fresh exported consumer.
+
+## Phase (d) exported consumer
+
+**PASS, 1/1.** The wrapper recorded main equal to origin/main at `15f3deeb52d3f81cf6a07df65186b6f341616e19` at 10:48:01 Prague time on 2026-11-30. The phase (c) title, parent `72047aafc53bf5454ee6614d796e77f3a32ac12f` and all 24 paths matched its commit request. The index and worktree were clean when the consumer ran.
+
+The fresh `build/p66-d/export/package` contained 34 files from that commit. The inputs were `CMakeLists.txt`, `library.json`, `idf_component.yml`, `LICENSE`, and the tracked headers and C++ sources under `include/` and `src/`. Each copy matched the SHA-256 of its committed blob before and after the build. The compilation database listed all 17 portable sources and the separate consumer. Ninja's compiler dependency records placed every checkout-local input inside the export, including the public diagnostic header.
+
+The C++ consumer included `DP8382x/Dp83822Cable.h` and linked `DP8382x::DP8382x` from the adjacent package. Its CMake project requested C++11 and checked that the public target supplied at least C++17. Release-active return checks called `decodeDp83822Peak` on a complete, fresh manual capture with CDCR 0002. The literal words at 0182, 0187 and 018A were 331D, C42A and 0050. RD1 decoded to location 51, seven-bit magnitude 68, negative polarity, a cross-pair indication and 36.31 m. Disabling cross detection cleared both decoded cross fields while preserving 0050. Clearing the final result-valid bit returned RESULT_NOT_AVAILABLE. The distance is the SNLA253 example estimate. [Cable interpretation](../../cable.md#dp83822-copper-diagnostics)
+
+Windows x86-64, GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1. Reproduce from the fresh application and package with:
+
+```powershell
+cmake -S build/p66-d/export/application -B build/p66-d/export/out -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build/p66-d/export/out --parallel 4
+ctest --test-dir build/p66-d/export/out -V --output-on-failure --no-tests=error
+```
+
+The manifest, dependency audit and command logs are `package-files.log`, `package-dependencies.log`, `package-configure.log`, `package-build.log` and `package-ctest.log` under `build/p66-d/`. The remaining phase (d) host, native and real SDK checks are pending. Remote CI belongs to 71. Physical qualification remains NOT RUN.
