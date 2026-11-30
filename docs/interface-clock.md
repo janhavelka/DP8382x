@@ -429,3 +429,13 @@ repeater link or compliant electrical timing.
 profile's odd-nibble-disable bit and GENCFG IPG. Enabling Fast Link Drop on
 DP83826 requires declared and observed MII. DP83825I supports it on RMII.
 Both profiles preserve one another's masks and share restoration.
+
+## DP83822 RMII repeater wiring
+
+For each copper side, declare the board clock role, crossed RX_DV/data wiring,
+stable reference, frame size and FIFO tolerance. The application can select a
+leader and follower or two followers sharing an external 50 MHz reference.
+Set both `repeater` and `rxDv` and grant `repeaterWiringAdmitted`. Isolation,
+recovered RX clock and FIFO bypass conflict with this profile. Local register
+verification covers one PHY. Peer wiring, COL timing and reach require a
+separate observation. [SNLS505H figures 7-7 and 7-8](reference/source/TI-DP83822-SNLS505H.pdf)

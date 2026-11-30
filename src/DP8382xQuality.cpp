@@ -1,6 +1,7 @@
 /// @file DP8382xQuality.cpp
 /// @brief Owned quality/TX/link-loss profiles and unscaled MSE observations.
 #include <DP8382x/DP8382x.h>
+#include <DP8382x/CommandTable.h>
 
 namespace DP8382x {
 namespace {
@@ -370,7 +371,12 @@ Status DP8382x::readSignalQuality(SignalQualitySnapshot& snapshot,const IoBudget
   if (_stopped) { return fail(qualityBusy(BusyDetail::CONTROLLER_QUARANTINED)); }
   if (!capabilities().valid) { return fail(Status::Error(Err::NOT_INITIALIZED,"Accepted identity required for raw MSE")); }
   const auto context=_link;
-  if (_config.variant == Variant::DP83825I) {
+  const bool p22 = isDp83822(_config.variant);
+  if (p22) {
+    const auto ready = _dp83822CopperReady();
+    if (!ready.ok()) { return fail(ready); }
+  }
+  if (_config.variant == Variant::DP83825I || p22) {
     // SDAA081 2.3.3 requires a powered, connected link partner. A previous
     // diagnostic loopback or a historical coherent pass cannot qualify it.
     if (_operation.state == OperationState::RUNNING || _operation.temporaryMayBeActive ||
@@ -378,19 +384,30 @@ Status DP8382x::readSignalQuality(SignalQualitySnapshot& snapshot,const IoBudget
         (_power.desiredValid && (_power.desired.disablePll || _power.desired.activeSleep)) ||
         !context.valid || context.stale || !context.linkUp || context.temporaryMayBeActive ||
         (context.rawBmcr & 0xCC00U) != 0U) {
-      return fail(Status::Error(Err::RESULT_NOT_AVAILABLE,"DP83825I MSE requires a fresh connected link in normal power"));
+      return fail(Status::Error(Err::RESULT_NOT_AVAILABLE,"MSE requires a fresh connected link in normal power"));
     }
   }
   const auto identity=_identity;
-  const auto status=_execute(_mmdBatch(0x0218,FrameKind::READ,0),budget,nullptr,false,Traffic::MANAGED);
+  auto batch = _mmdBatch(0x0218,FrameKind::READ,0);
+  if (p22) {
+    // Sample link and medium in the same controller hold as the MSE word.
+    // The shared collector retains PHYSTS latches even on a later failure.
+    batch.frames[batch.frameCount++] = {FrameKind::READ, cmd::REG_PHYSTS, 0, 0, NO_READ_INDEX};
+    batch.frames[batch.frameCount++] = {FrameKind::READ, cmd::REG_CR2, 0, 0, NO_READ_INDEX};
+  }
+  const auto status=_execute(batch,budget,nullptr,false,p22 ? Traffic::DP83822_MANAGED : Traffic::MANAGED);
   if (!status.ok()) { return fail(status); }
+  if (p22 && (!_link.valid || _link.stale || (_transport.lastBatch.frames[4].value & 1U) == 0U ||
+              (_transport.lastBatch.frames[5].value & 0x4000U) != 0U)) {
+    return fail(Status::Error(Err::RESULT_NOT_AVAILABLE,"Copper link context changed during MSE observation"));
+  }
   SignalQualitySnapshot next;
   next.rawMse=_transport.lastBatch.frames[3].value;
-  if (_config.variant == Variant::DP83825I) {
+  if (_config.variant == Variant::DP83825I || p22) {
     // Table 2-6 uses strict inequalities. Both printed boundaries are gaps.
     if (next.rawMse < 0x020AU) { next.quality = MseQuality::EXCELLENT; }
     else if (next.rawMse > 0x033BU) { next.quality = MseQuality::POOR; }
-    else if (next.rawMse > 0x020AU && next.rawMse < 0x033BU) { next.quality = MseQuality::GOOD; }
+    else if (p22 || (next.rawMse > 0x020AU && next.rawMse < 0x033BU)) { next.quality = MseQuality::GOOD; }
   }
   next.valid=true; next.stale=false; next.timeValid=true;
   next.observedAtUs=_lastTimeUs+_config.transport.bounds.clockLagUs;

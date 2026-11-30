@@ -379,6 +379,12 @@ class CliCoverageTests(unittest.TestCase):
                     self.assertIn("`result`", cells[6])
                     self.assertIn(feature_checks[command], checks)
         self.assertLessEqual(STAGE_44_ROUTES, documented)
+        # Keep exact-grade routes out of the older family's applicability rows.
+        guide = (ROOT / "docs/feature-coverage.md").read_text(encoding="utf-8")
+        exact = guide.split("### DP83822 diagnostic procedures", 1)[1]
+        for command, check in re.findall(r"^\| `([^`]+)` \| `([^`]+)` \|$", exact, re.M):
+            self.assertEqual(feature_checks[command], check)
+            documented.add(command)
         self.assertLessEqual(feature_checks.keys(), documented)
         for identifier in ("access", "negotiation", "crossover"):
             self.assertIn("native_cli_reconciliation", rows[identifier][7])

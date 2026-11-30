@@ -122,6 +122,29 @@ class CompiledFeatureTests(unittest.TestCase):
                         result, data, raw = self.run_case(name, "-p25-" + role, args)
                         self.assertEqual((result, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
 
+    def test_p22_loopback_and_repeater_replay(self):
+        for name in ("loopback-mii", "loopback-pcs-in", "loopback-pcs-out", "loopback-external",
+                     "repeater-leader", "repeater-follower"):
+            role = name.removeprefix("repeater-") if name.startswith("repeater-") else None
+            args = ["--fixture-variant", "DP83822HF", "--variant", "DP83822HF",
+                    "--interface", "RMII" if role else "MII", "--operating-mode", "none", "--medium", "copper"]
+            if role:
+                args += ["--rmii-role", role, "--fixture-rmii-role", role]
+            with self.subTest(name=name):
+                code, data, raw = self.run_case(name, "-p22", args)
+                self.assertEqual((code, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
+                self.assertEqual(replay(data, decoded(raw)), "PASS")
+
+    def test_p22_mse_and_replay(self):
+        for grade in ("DP83822I", "DP83822H", "DP83822IF", "DP83822HF"):
+            with self.subTest(grade=grade):
+                args = ["--fixture-variant", grade, "--variant", grade, "--interface", "MII",
+                        "--operating-mode", "none", "--medium", "copper"]
+                code, data, raw = self.run_case("mse", "-" + grade, args)
+                self.assertEqual((code, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
+                self.assertEqual(replay(data, decoded(raw)), "PASS")
+                self.assertIn(b"quality=3", raw)
+
     def test_p22_interface_clock_profiles_and_replay(self):
         cases = (("interface-mii", "MII", None), ("interface-rgmii", "RGMII", None),
                  ("interface-rmii25", "RMII", "leader"), ("interface-rmii50", "RMII", "follower"))

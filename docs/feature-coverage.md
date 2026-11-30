@@ -834,3 +834,20 @@ The analog owner accepts complete documented fields and preserves unowned bits u
 | fiber-drive | LDCTRL bits 11:8, 16 codes with preserved copper fields and readback | Per-code differential swing measurements pending. |
 
 [Procedure evidence and test matrix](reports/implementation/65-p22-fiber.md)
+
+### DP83822 diagnostic procedures
+
+The loopback, BIST, cable and quality suites exercise the four exact grades.
+The compiled diagnostic transcript checks SNLA383 profiles and split-field
+electrical patterns. The repeater campaign verifies the local RMII profile.
+For source gates, register literals and physical evidence see the
+[prompt 66 report](reports/implementation/66-p22-diagnostics.md).
+
+| DP83822-only CLI command | Executing CTest |
+| --- | --- |
+| `diagnostics tdr` | `cli_diagnostic_transcript` |
+| `diagnostics alcd` | `cli_diagnostic_transcript` |
+| `diagnostics tdr-status` | `cli_diagnostic_transcript` |
+| `diagnostics peak` | `cli_diagnostic_transcript` |
+| `controls tuning` | `cli_pin_transcript` |
+| `controls tuning-status` | `cli_pin_transcript` |

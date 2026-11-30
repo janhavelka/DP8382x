@@ -8,16 +8,54 @@ Consume each result before admitting the next operation. The application owns
 dwell, normal-traffic quiescence and external stimulus; the controller lock covers
 one batch and is released before waits. `bistSnapshot()` is passive.
 
-Start requires fresh identity for the declared DP83826I, E, AI or AE, initialization, a VERIFIED desired
+Start requires fresh identity for the declared part, initialization, a VERIFIED desired
 profile and `options.loopback.maintenanceAdmitted`. Persistent desired settings
 remain unchanged. Normal line operation uses `useLoopback=false`: it does not
-pretend an external-loop fixture exists. Optional digital, analog and external
+require an external-loop fixture. Optional digital, analog and external
 loopback reuse [the existing loopback procedure](loopback.md). SNLS647I 8.3.15
 does not establish BIST routing for the same PHY's MII/PCS/reverse loops; those
-combinations reject before I/O. Digital requires admitted HARD exit, analog its
+combinations reject before I/O. DP83826 digital requires admitted HARD exit, analog its
 100-ohm termination, and external loopback an actual fixture.
 
-## Settings and source limits
+## DP83822 PRBS
+
+On I, H, IF and HF copper, select `GENERATOR` for continuous PRBS transmit,
+`CHECKER` for receive, `GENERATOR_CHECKER` for both, or `OFF`. The generation
+and checking enables occupy BISCR[12] and [13] independently. The counter
+saturates at FF or wraps according to [14]. Packet length accepts all 11-bit
+codes. Set `ipgCode` to any raw value from 0 to 255, or pass `raw=N` in
+the CLI IPG argument. The byte-form default of 500 selects the documented
+code 7D. Other byte durations await source clarification. Lock, read-clear loss and activity come from BISCR
+0016[11:9]. The collector retains consumed loss and partial capture evidence.
+Each acquisition observes link status, reads the opening BISCR word, issues
+one 001B[15] pulse at the selected IPG, reads the locked error byte, and
+reads the closing BISCR word. Missing link or lost history leaves the test
+inconclusive. A baseline-delimited, locked, linked and traffic-correlated
+configured sample with known time, no missed history and a count below
+saturation can clear `intervalUncertain`. Wrapping leaves the total uncertain.
+The application owns the independent session and stop budgets.
+[SNLS505H §7.4.9 and tables 8-22, 8-27 and 8-28](reference/source/TI-DP83822-SNLS505H.pdf)
+
+`BistProcedure::CONFIGURED` selects ordinary line, digital, analog or
+external-fixture operation. Each guide mode below separately requires
+maintenance and HARD-reset admission, a 100 Mbit/s request, 1518 packet
+bytes and a 500-byte IPG. The reset owner checks identity and straps and
+honors the bus quiet floor before setting forced 100/full.
+
+| Procedure | Setup and observations |
+| --- | --- |
+| `ANALOG_GUIDE` | Use both engines, saturating count and both RJ45 terminations. After forced 2100, write 0016=0108, vendor 030B=3380 and 0016=3108. An explicit acquisition pulses 001B=807D and reads 001B. Once the opaque 030B write may have landed, stop restores the documented state and reports outstanding cleanup. A hard reset alone supplies no independent restoration evidence for this field. |
+| `PARTNER_REVERSE` | On the separately owned peer, select OFF/saturate, declare partner readiness, reverse loop and its reset FIFO code 1. The peer programs 0016=0110 after HARD and forced 2100, then verifies the selector. |
+| `PARTNER_GUIDE` | On the source, select both engines, wrapping count and line operation. The source programs 0016=7100 after HARD and forced 2100. Supply `BistObservation::partnerReverseVerified` only after the peer owner has verified its end. The first local BISCR verification after this declaration anchors a new one-second minimum before the capture. Without the declaration, raw evidence remains inconclusive. Stop each PHY with its own operation and budget. |
+
+The CLI path names are `analog-guide`, `partner-reverse` and `partner-guide`.
+Their fixture flags are 18, 20 and 16. Use `diagnostics bist-read peer` on the
+source following peer verification. The guide's 0017 lock address and
+3B04 readback conflict with table 8-22. The implementation uses 0016 and
+checks the requested selector independently of the hardware status.
+[SNLA437A §§2.5.2–3](reference/source/TI-DP83822-Troubleshooting-SNLA437A.pdf)
+
+## DP83826 settings and source limits
 
 | Setting | Meaning and admission |
 | --- | --- |

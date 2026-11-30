@@ -16,6 +16,7 @@ struct Wire { FrameKind kind; uint8_t reg; uint16_t value, target, devad; uint64
 struct Controller {
   std::array<uint16_t,32> words{};
   std::array<uint16_t,0x500> ext{};
+  std::array<uint16_t,64> pcs{}, an{};
   std::array<Wire,8192> trace{};
   uint16_t selector{0},address{0},id2{test::enhancedId2()};
   MacInterface boardInterface{MacInterface::MII};
@@ -35,10 +36,14 @@ struct Controller {
     words[1]=0x0024;words[5]=0x0101;words[6]=1;words[16]=0x15;
     words[25]=0x8001;words[22]=0x0100;words[30]=0x0102;words[23]=boardInterface==MacInterface::MII?0x0041:0x0061;
     ext[0x0303]=ext[0x0304]=ext[0x0306]=8;ext[0x0305]=0x000B;
+    if (isDp83822(test::declaredVariant)) {
+      id2=0xA240; ext[0x0467]=0x0FC3; words[30]=2;
+    }
     ext[0x117]=0x8147;ext[0x131]=0x2284;ext[0x2A]=0x7998;ext[0x030E]=0x8400;ext[0x04A1]=0x1000;ext[0x04D1]=0x0080;
   }
   Config config(uint32_t phy=1) {
     Config c;c.variant=test::declaredVariant;c.interface=boardInterface;c.phyAddress=phy;
+    if (isDp83822(c.variant)) { c.dp83822Led1Mode=1; }
     c.transport={this,execute,clock,{8,4,1}};return c;
   }
   static uint64_t clock(void* context) noexcept {
@@ -47,6 +52,9 @@ struct Controller {
     return bus.now;
   }
   uint16_t read(uint16_t target,uint16_t devad=31) {
+    if (devad==3 || devad==7) {
+      CHECK(target<64); return target<64 ? (devad==3 ? pcs[target] : an[target]) : 0xffff;
+    }
     CHECK(devad==31);
     if(target==2)return 0x2000;
     if(target==3)return id2;
@@ -67,10 +75,13 @@ struct Controller {
     return value;
   }
   void write(uint8_t reg,uint16_t value) {
-    if(reg==13) { CHECK((value&0xBFE0U)==0U && (value&31U)==31U);selector=value;return; }
+    if(reg==13) { CHECK((value&0xBFE0U)==0U && ((value&31U)==31U || (value&31U)==3U || (value&31U)==7U));selector=value;return; }
     if(reg==14 && (selector&0x4000U)==0U) { address=value;return; }
     const uint16_t target=reg==14?address:uint16_t{reg};++mutations;
     const uint16_t devad=reg==14?static_cast<uint16_t>(selector&31U):uint16_t{31};
+    if (devad==3 || devad==7) {
+      CHECK(target<64); if (target<64) { (devad==3 ? pcs : an)[target]=value; } return;
+    }
     CHECK(devad==31);
     if(target==31 && value==0x8000) { ++hard;defaults();return; }
     if(target==0 && value==0x8000) { words[0]=0x3100;words[9]=words[10]=words[17]=0;words[23]=boardInterface==MacInterface::MII?0x0041:0x0061;return; }
@@ -574,9 +585,40 @@ void bounds() {
   CHECK(expired.startCompliance(options(),empty,token).inProgress());CHECK(expired.pollOperation(token).is(Err::OPERATION_TIMEOUT));
   CHECK(expiry.frames==count);take(expired,token);
 }
+// Every selector, read, data write and reset boundary in the complete SNLA383 pass.
+void p22CableBreakFailures() {
+  test::declaredVariant=Variant::DP83822IF;
+  Controller reference; Driver good; ready(good,reference);
+  const auto first=reference.frames;
+  const auto mode=options(ComplianceMode::CABLE_BREAK_EEE_OFF);
+  const auto started=start(good,reference,mode);
+  CHECK(complete(good,reference,started).cleanupOwed);
+  const auto total=reference.frames-first;
+  unsigned opaque=0;
+  for (unsigned i=0;i<total;++i) {
+    if (semantic(reference.trace[first+i]) && reference.trace[first+i].target==0x0101U) { opaque=i; break; }
+  }
+  CHECK(opaque && opaque<total);
+  for (bool accepted : {false,true}) for (unsigned offset=0;offset<total;++offset) {
+    Controller bus; Driver phy; ready(phy,bus);
+    bus.failFrame=static_cast<int>(bus.frames+offset); bus.acceptedFailure=accepted;
+    const auto t=start(phy,bus,mode);
+    CHECK(drain(phy,bus,t).is(Err::MDIO_TIMEOUT));
+    const auto failed=take(phy,t);
+    CHECK(!failed.persistentRestored && bus.calls==bus.releases);
+    if (offset>opaque || (offset==opaque && accepted)) {
+      CHECK(failed.cleanupOwed);
+      OperationToken reset;
+      CHECK(phy.startInitialize({ResetKind::HARD},budget(),reset).inProgress());
+      CHECK(!drain(phy,bus,reset).ok());
+      const auto debt=take(phy,reset);
+      CHECK(debt.cleanupOwed && !debt.persistentRestored && !phy.isInitialized());
+    }
+  }
+}
 } // namespace
 int main(int argc,char** argv) {
-  const test::Suite suites[]={ {"traces",vectors},{"admission",invalid},{"failures",failures},{"lifecycle",cancellation},
+  const test::Suite suites[]={ {"p22_break",p22CableBreakFailures},{"traces",vectors},{"admission",invalid},{"failures",failures},{"lifecycle",cancellation},
     {"collision",collision},{"calibration",calibration},{"timing",bounds} };
   return test::runVariantSuites(argc,argv,suites);
 }

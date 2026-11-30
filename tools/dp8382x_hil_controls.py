@@ -219,6 +219,12 @@ def p22_control(name):
         common.update(observed_mode=3)
         base = interface("rgmii 0 0 1518 50 0 keep keep", 0x63, rcsr=0x0A41, **common)
         target = interface("rgmii 3 0 1518 50 0 keep keep", 0x63, rcsr=0x1241, **common)
+    elif name.startswith("repeater-"):
+        leader = name == "repeater-leader"
+        mode = "rmii25" if leader else "rmii50"
+        common.update(observed_mode=2, rcsr=0x60 if leader else 0xE0)
+        base = interface(f"{mode} 0 0 1518 50 0 keep keep", 0x63, **common)
+        target = interface(f"{mode} 16 0 1518 50 0 keep keep", 0x63, **common)
     else:
         leader = name == "interface-rmii25"
         mode = "rmii25" if leader else "rmii50"
@@ -395,6 +401,8 @@ def direct(row, schema, expected):
         # mode, performs the phase RMW/apply and verifies the stable operand.
         # RMII also configures two GPIO words. RGMII uses one RMW + direct read.
         frames, calls = {1: (14, 5), 2: (25, 7), 3: (6, 2)}[expected["observed_mode"]]
+        if expected["observed_mode"] == 2 and "ioctrl1" not in expected:
+            frames, calls = 7, 3  # Crossed repeater wiring uses the dedicated RX_DV pin.
         evidence(row, dict(attempted=frames, completed=frames, transactions=calls),
                  "DP83822 clock profile has the wrong wire or transaction count")
 
@@ -723,8 +731,8 @@ def mse(c, saved):
     yield from link100(c, saved)
     observed = int(c.last.fields["observed_us"])
     before = yield from c.transport()
-    schema = {**MSE, "quality": (0, 3)} if c.p25 else MSE
-    expected = {"quality": 3} if c.p25 else {}
+    schema = {**MSE, "quality": (0, 3)} if c.p25 or c.p22 else MSE
+    expected = {"quality": 3} if c.p25 or c.p22 else {}
     row = yield from inspect(c, "controls mse", schema, dict(**expected, valid=1, stale=0, raw_mse=0x1234,
                              observed_valid=1, context_valid=1, context_stale=0, context_up=1, last_status="OK"))
     require(max(observed, int(before.fields["time_us"])) < int(row.fields["observed_us"]) <=
@@ -732,7 +740,7 @@ def mse(c, saved):
     yield from inspect(c, "controls mse-status", schema, payload(row))
     after = yield from c.transport()
     require(all(int(after.fields[name]) - int(before.fields[name]) == count
-                for name, count in (("attempted", 4), ("completed", 4), ("batches", 1))),
+                for name, count in (("attempted", 6 if c.p22 else 4), ("completed", 6 if c.p22 else 4), ("batches", 1))),
             after, "MSE read plus passive cached copy did not consume exactly one MMD transaction")
 
 

@@ -659,7 +659,8 @@ Status DP8382x::bind(const Config& config) noexcept {
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
   _quality = {}; _signalQuality = {}; _qualityWorking = _qualityTailPending = false;
   _vodTrimAccepted = false;
-  _analog = {}; _analogWorking = _analogTailPending = false;
+  _p22BreakOpaque = _bistOpaqueGainPossible = false;
+  _p22Tuning = {}; _analog = {}; _analogWorking = _analogTailPending = false;
   _electrical = {}; _electricalWorking = _electricalRestart = false;
   _interface = {}; _p25TimingApplied = false; _interfaceResult = {}; _interfaceWorking = _interfaceDirect = _interfaceTailPending = false;
   _lpi = {}; _lpiSession = _lpiForceOwned = _lpiWorking = false;
@@ -668,6 +669,7 @@ Status DP8382x::bind(const Config& config) noexcept {
   _autorun = {};
   _autorunTailPending = false;
   _cableCalibration = false;
+  _p22Cable = {};
   _cableSession = _cableWorking = _cableRestoreTail = _cableCurrent = false;
   _bistSession = _bistWorking = _bistRestoreTail = _bistCapturePending = false;
   _loopSession = _loopWorking = _loopRestoreTail = false;
@@ -717,7 +719,8 @@ Status DP8382x::end() noexcept {
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
   _quality = {}; _signalQuality = {}; _qualityWorking = _qualityTailPending = false;
   _vodTrimAccepted = false;
-  _analog = {}; _analogWorking = _analogTailPending = false;
+  _p22BreakOpaque = _bistOpaqueGainPossible = false;
+  _p22Tuning = {}; _analog = {}; _analogWorking = _analogTailPending = false;
   _electrical = {}; _electricalWorking = _electricalRestart = false;
   _interface = {}; _p25TimingApplied = false; _interfaceResult = {}; _interfaceWorking = _interfaceDirect = _interfaceTailPending = false;
   // Abandonment authorizes local detach, never a claim that hardware stopped.
@@ -728,6 +731,7 @@ Status DP8382x::end() noexcept {
   _autorun = {};
   _autorunTailPending = false;
   _cableCalibration = false;
+  _p22Cable = {};
   _cableSession = _cableWorking = _cableRestoreTail = _cableCurrent = false;
   _bistSession = _bistWorking = _bistRestoreTail = _bistCapturePending = false;
   _loopSession = _loopWorking = _loopRestoreTail = false;
@@ -1108,6 +1112,7 @@ ConfigurationMismatch DP8382x::_clockRoleMismatch() const noexcept {
 }
 
 void DP8382x::_invalidateEvidence() noexcept {
+  _p22Cable.fresh=false;
   _dp83822Medium.stale = true;
   _dp83822Medium.softwareSelected = false;
   _functionalMode.established = false; _eee.pcsControlValid = false;
@@ -1189,6 +1194,7 @@ Status DP8382x::invalidateDeviceState(InvalidationReason reason) noexcept {
     _operation.cleanupOwed = false;
   }
   if (reason == InvalidationReason::EXTERNAL_RESET || reason == InvalidationReason::EXTERNAL_POWER_ON) {
+    _p22BreakOpaque = _bistOpaqueGainPossible = false;
     _operation.temporaryMayBeActive = false;
     _lpiSession = _lpiForceOwned = false; _lpi.forcedLpi = ForcedLpi::OFF;
     _loopSession = _loopWorking = _loopRestoreTail = false;
@@ -1478,6 +1484,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       continue; // Distinct MMD namespace; never alias BMSR/BISCR or vendor state.
     }
     if (target && frame.kind == FrameKind::READ && completed) {
+      if (address == cmd::REG_BMSR && _cableWorking && _p22Cable.alcd && _p22Cable.commandAccepted &&
+          _operation.kind == OperationKind::CABLE_START && (receipt.value & 4U) == 0U) {
+        _p22Cable.linkLossObserved = true;
+      }
       if (isDp83822(_config.variant) && !_identity.stale &&
           ((address == cmd::REG_PHYIDR1 && receipt.value != _identity.id1) ||
            (address == cmd::REG_PHYIDR2 && receipt.value != _identity.id2))) {
@@ -1695,6 +1705,9 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         // A sound no-attempt denial still leaves history intact.
         if (receipt.effectPossible || receipt.completed || receipt.valueValid ||
             _transport.violation != TransportViolation::NONE) {
+          if (isDp83822(_config.variant) && address == cmd::REG_BISCR && _bistSession) {
+            _bistRcHistoryLost = true;
+          }
           // Table 8-27 uses a write to lock and clear the counter. A failed
           // read of its exposed word does not itself consume an interval.
           if (!(isDp83822(_config.variant) && address == cmd::REG_BICSR1)) { sample.historyLost = true; }
@@ -1714,8 +1727,9 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
     if (target && address == 0x001BU && frame.kind == FrameKind::READ && completed) { _bistCapturePending = false; }
     // The optical refresh owner handles its restart from the audited command
     // receipt. A rejected attempt alone does not interrupt collector history.
+    const bool activeLinkCapture = _polling && _cableWorking && _cableStep == CableStep::ALCD_START && address == 0x0155;
     const bool opticalRestart = _polling && _operation.kind == OperationKind::FIBER_REFRESH && address == cmd::REG_PHYRCR;
-    if (target && frame.kind == FrameKind::WRITE && !opticalRestart &&
+    if (target && frame.kind == FrameKind::WRITE && !opticalRestart && !activeLinkCapture &&
         (receipt.attempted || receipt.completed || receipt.valueValid || receipt.effectPossible ||
          _transport.violation != TransportViolation::NONE)) {
       _invalidateLink();
@@ -1880,12 +1894,19 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
   // Raw transactions retain their independent access policy.
   const bool p22Operation = operation && (_operation.kind == OperationKind::INITIALIZE ||
       _operation.kind == OperationKind::FIBER_REFRESH || _operation.kind == OperationKind::VERIFY || _operation.kind == OperationKind::CONFIGURE ||
+      _operation.kind == OperationKind::LOOPBACK_START || _operation.kind == OperationKind::LOOPBACK_STOP ||
+      _operation.kind == OperationKind::BIST_START || _operation.kind == OperationKind::BIST_ACQUIRE ||
+      _operation.kind == OperationKind::BIST_STOP || _operation.kind == OperationKind::CABLE_START ||
+      _operation.kind == OperationKind::CABLE_STOP || _operation.kind == OperationKind::COMPLIANCE_START ||
+      _operation.kind == OperationKind::COMPLIANCE_STOP || _operation.kind == OperationKind::COLLISION_START ||
+      _operation.kind == OperationKind::COLLISION_STOP || _operation.kind == OperationKind::ANALOG_CONFIGURE ||
       _operation.kind == OperationKind::QUALITY_CONFIGURE || _operation.kind == OperationKind::INTERRUPT_CONFIGURE ||
       _operation.kind == OperationKind::INTERRUPT_TEST_START || _operation.kind == OperationKind::INTERRUPT_TEST_STOP);
   if (isDp83822(_config.variant) && operation &&
-      (_configuring || _qualityWorking || _interruptWorking || _interfaceWorking || _initStep == InitStep::COMMAND ||
+      (_configuring || _qualityWorking || _analogWorking || _electricalWorking || _loopWorking || _bistWorking ||
+       _cableWorking || _interruptWorking || _interfaceWorking || _initStep == InitStep::COMMAND ||
        _initStep == InitStep::SELECT_MEDIUM || _initStep == InitStep::P22_INTERFACE_MODE)) {
-    const bool beforeReset = !_configuring && !_featureProcedureActive() && _operation.kind == OperationKind::INITIALIZE &&
+    const bool beforeReset = !_configuring && !_featureProcedureActive() && (_operation.kind == OperationKind::INITIALIZE || _result.reset == ResetKind::HARD) &&
         (_initStep == InitStep::COMMAND || _initStep == InitStep::SELECT_MEDIUM);
     const auto board = _dp83822BoardStatus(beforeReset);
     if (!board.ok()) { return board; }
@@ -2106,7 +2127,7 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
   _eeeRecipePending = _config.variant != Variant::DP83825I && _eee.desiredValid && _eee.desired.enabled;
   if (_loopSession) {
     const auto& saved = _loopback.options;
-    _result.loopback = {saved.mode, saved.speed, false, false, saved.mode == LoopbackMode::DIGITAL && _config.variant != Variant::DP83825I, 0, false};
+    _result.loopback = {saved.mode, saved.speed, false, false, saved.mode == LoopbackMode::DIGITAL && _config.variant != Variant::DP83825I && !isDp83822(_config.variant), 0, false};
     // A new HARD reloads fields even if an earlier, incomplete stop already
     // verified this tail. Replay all saved session state after every reset.
     if (_result.reset == ResetKind::HARD) { _loopRestoreTail = true; }
@@ -2115,7 +2136,7 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
     _result.bist = _bist.measurement;
     if (_result.reset == ResetKind::HARD) { _bistRestoreTail = true; }
   }
-  if (_cableSession && _result.reset == ResetKind::HARD) { _cableRestoreTail = true; }
+  if (_cableSession && _result.reset == ResetKind::HARD) { _cableRestoreTail = !isDp83822(_config.variant) || !_p22Cable.alcd; }
   _setInitStep(InitStep::IDENTIFY);
   token = _operation.token;
   return _operation.status;
@@ -2417,6 +2438,11 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
   _operation.state = OperationState::RESULT_PENDING;
   _operation.phase = OperationPhase::COMPLETE;
   _operation.nextPollValid = false;
+  if (_result.persistentRestored && (_p22BreakOpaque || _bistOpaqueGainPossible)) {
+    _result.persistentRestored=false; _operation.cleanupOwed=true; _initialized=false;
+    _settings.trust=ConfigurationTrust::DIRTY;
+    if (status.ok()) { status=Status::Error(Err::CONFIG_MISMATCH,"Opaque DP83822 recipe requires external restoration evidence"); }
+  }
   _operation.status = status;
   if (_result.persistentRestored && _operation.kind != OperationKind::VERIFY) {
     // Readiness includes every owned restoration tail, not just VOD/link proof.
@@ -2557,6 +2583,12 @@ Status DP8382x::_finishInitSettings() noexcept {
     return _finishOperation(Status::Error(Err::CONFIG_MISMATCH, "VOD_CFG3 verification failed"));
   }
   _identity = _result.identity;
+  if (isDp83822(_config.variant) && _operation.kind==OperationKind::COMPLIANCE_START) {
+    const auto mode=_electrical.compliance.mode;
+    _setElectricalStep(mode==ComplianceMode::CABLE_BREAK || mode==ComplianceMode::CABLE_BREAK_EEE_OFF ?
+                       ElectricalStep::P22_BREAK_LINK : ElectricalStep::P22_MODE);
+    return _operation.status;
+  }
   if (_settings.desiredValid || _operation.kind == OperationKind::COMPLIANCE_START) {
     _beginConfiguration(false);
     return _operation.status;
@@ -2759,6 +2791,7 @@ Status DP8382x::_anchorQuiet() noexcept {
 }
 
 void DP8382x::_invalidateDp83822Board() noexcept {
+  _p22Cable.fresh = false;
   _initialized = false;
   _invalidateLink();
   _interface.modeValid = false;
@@ -2774,6 +2807,7 @@ void DP8382x::_invalidateDp83822Board() noexcept {
 }
 
 void DP8382x::_invalidateDp83822Pcs() noexcept {
+  _p22Cable.fresh = false;
   _initialized = false;
   _invalidateLink();
   _markEvidenceDiscontinuous();
@@ -2786,6 +2820,7 @@ void DP8382x::_invalidateDp83822Pcs() noexcept {
 }
 
 void DP8382x::_invalidateResetEvidence(bool configurationLost) noexcept {
+  _p22Cable.fresh = false;
   _invalidateLink();
   if (configurationLost || _config.variant == Variant::DP83825I) {
     _straps = {};
@@ -2982,6 +3017,10 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
         if (uncertain || target.attempted || target.effectPossible || target.completed || target.valueValid) {
           // 3:0000[15] clears IEEE PCS, MMD3 and MMD7; preserve the
           // independently established vendor table and its opaque EEE prefix.
+          if (isDp83822(_config.variant) && (_operation.kind==OperationKind::COMPLIANCE_START ||
+              _operation.kind==OperationKind::BIST_START)) {
+            _operation.cleanupOwed=true; _operation.temporaryMayBeActive=true; _cleanupOwner=_operation.kind;
+          }
           const auto mode = _functionalMode;
           const bool opaque = _eeeOpaqueValid;
           if (isDp83822(_config.variant) && _result.reset != ResetKind::HARD) {
@@ -3094,7 +3133,8 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       }
       _setInitStep(InitStep::RESOR1); break;
     case InitStep::COPPER_MEDIUM: case InitStep::RECHECK_MEDIUM: {
-      const bool initialize = _operation.kind == OperationKind::INITIALIZE;
+      const bool initialize = _operation.kind == OperationKind::INITIALIZE ||
+          (_result.reset == ResetKind::HARD && _operation.kind != OperationKind::VERIFY);
       if (initialize && _initStep == InitStep::RECHECK_MEDIUM && _result.commandAccepted &&
           _result.reset == ResetKind::HARD && _dp83822Medium.medium() != _dp83822BootMedium()) {
         _invalidateDp83822Board();

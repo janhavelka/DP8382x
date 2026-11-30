@@ -313,3 +313,13 @@ stay up after DUT TX loss. Repeat with force-link explicitly recorded.
 Measure differential swing for each claimed LDCTRL code. FX/RGMII requires
 an exact-part applicability decision or a separately identified optical trace.
 [Optical procedure and sources](reports/implementation/65-p22-fiber.md)
+
+### DP83822 prompt 66
+
+Physical TDR distance, reflection amplitude, ALCD length, optical loopback,
+compliance waveforms and repeater reach remain NOT RUN. For a cable-break
+run record both PHY identities and link modes, the break-machine timing,
+whether 04D1 was written, both link histories and the reset/restoration
+disposition. SNLA383 uses a disruption indication below 15 ?s and stable
+recovery within 30 ms forced or 5 s with AN. A completed MDIO script alone
+cannot supply those measurements.

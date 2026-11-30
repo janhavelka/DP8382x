@@ -476,3 +476,10 @@ It verifies the saved profile and released slot after the operation. All words
 and results are simulated. Optical loss, signaling and drive measurements
 require separate physical evidence. Copper feature and link campaigns report
 BLOCKED for an optical declaration before issuing their first device command.
+
+DP83822 diagnostic campaigns select the exact grade, copper medium and fixture.
+The `mse` case requires a resolved 100/full partner. `loopback-mii`,
+`loopback-pcs-in`, `loopback-pcs-out` and `loopback-external` use the compiled
+fixture's stopped owner. The RMII repeater cases require matching declared
+and simulated clock roles. Replay retains the original campaign declaration
+and checks the same endpoint and restoration receipts.

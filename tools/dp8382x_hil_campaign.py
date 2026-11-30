@@ -153,6 +153,7 @@ FIXTURE_ACTIONS = {
 }
 DECLARATION_FIELDS = {"case", "board", "authorization", "mode", "polling", "peer", "peer_profile", "cable",
                       "power_record", "previous_boot", "intervention_timeout_ms", "reinitialize"}
+P22_DIAGNOSTIC_CASES = {"mse", "repeater-leader", "repeater-follower", "loopback-mii", "loopback-pcs-in", "loopback-pcs-out", "loopback-external"}
 P22_CLOCK_CASES = {"interface-mii", "interface-rgmii", "interface-rmii25", "interface-rmii50"}
 
 
@@ -179,8 +180,9 @@ def all_cases():
 
 def validate_declaration(values):
     """Check admission inputs before I/O and again during evidence replay."""
-    if (type(values) is not dict or values.keys() not in (DECLARATION_FIELDS, DECLARATION_FIELDS | {"clock_profile"}) or
+    if (type(values) is not dict or values.keys() not in (DECLARATION_FIELDS, DECLARATION_FIELDS | {"clock_profile"}, DECLARATION_FIELDS | {"diagnostic_profile"}) or
             type(values["case"]) is not str or values["case"] not in all_cases() or
+            ("diagnostic_profile" in values and (values["diagnostic_profile"] != "dp83822" or values["case"] not in P22_DIAGNOSTIC_CASES)) or
             ("clock_profile" in values and (values["clock_profile"] != "dp83822" or values["case"] not in P22_CLOCK_CASES)) or
             values["mode"] not in ("basic", "enhanced", "none") or values["polling"] not in ("exclusive", "concurrent") or
             not all(fixture_identifier(values[key]) for key in ("board", "authorization")) or
@@ -301,7 +303,7 @@ class Campaign:
         self.backend = expected["backend"]
         self.p22 = expected["variant"] in DP83822
         self.fx = expected.get("medium") == "fiber"
-        if "clock_profile" in declaration and not self.p22:
+        if ("clock_profile" in declaration or "diagnostic_profile" in declaration) and not self.p22:
             raise ProtocolError("DP83822 clock profile requires an exact-part declaration")
         self.p25 = expected["variant"] == "DP83825I"
         if self.p25 and self.spec.id not in getattr(self.feature, "P25_CASES", ()):
@@ -316,7 +318,7 @@ class Campaign:
             self.part_control = self.feature.a_control(self.spec.id, declaration["mode"])
         elif self.p25 and self.spec.group == "controls" and self.spec.id in self.feature.P25_CASES:
             self.part_control = self.feature.p25_control(self.spec.id, expected["rmii_role"])
-        elif self.p22 and declaration.get("clock_profile") == "dp83822":
+        elif self.p22 and (declaration.get("clock_profile") == "dp83822" or self.spec.id.startswith("repeater-") and "diagnostic_profile" in declaration):
             self.part_control = self.feature.p22_control(self.spec.id)
         elif self.p22:
             self.baseline = ()
@@ -340,19 +342,19 @@ class Campaign:
         """Return the prerequisite that prevents the selected feature from running."""
         # Historical DP83822 feature sessions reported a source gate directly
         # after the handshake. Replay those receipts under their original plan.
-        if self.p22 and self.declaration.get("clock_profile") != "dp83822":
+        if self.p22 and self.declaration.get("clock_profile") != "dp83822" and self.declaration.get("diagnostic_profile") != "dp83822":
             return "DP83822 feature campaign needs its exact-part baseline and verifier"
         if self.spec.id == "interface-rgmii" and (not self.p22 or self.expected["interface"] != "RGMII"):
             return "case requires the DP83822 RGMII fixture"
-        if self.p22 and self.spec.id in ("interface-rmii25", "interface-rmii50"):
-            role = "leader" if self.spec.id == "interface-rmii25" else "follower"
+        if self.p22 and self.spec.id in ("interface-rmii25", "interface-rmii50", "repeater-leader", "repeater-follower"):
+            role = "leader" if self.spec.id in ("interface-rmii25", "repeater-leader") else "follower"
             if self.expected.get("rmii_role") != role:
                 return f"DP83822 clock campaign requires the declared RMII {role} role"
         if self.p25 and self.spec.id not in getattr(self.feature, "P25_CASES", ()):
             return "No DP83825I campaign baseline and verifier for this procedure"
         if (self.expected["target"], self.backend) != ("host", "sim-mdio"):
             return "qualified native feature grant and independent measurement route unavailable"
-        rmii_supported = self.p25 and self.spec.id in ("collision-10", "collision-100", "quality")
+        rmii_supported = (self.p25 and self.spec.id in ("collision-10", "collision-100", "quality")) or (self.p22 and self.spec.id == "mse")
         if self.spec.id in getattr(self.feature, "MII_CASES", ()) and self.expected["interface"] != "MII" and not rmii_supported:
             return "case requires the MII fixture"
         if self.spec.id in getattr(self.feature, "RMII_CASES", ()) and self.expected["interface"] != "RMII":

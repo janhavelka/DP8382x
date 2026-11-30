@@ -10,6 +10,10 @@ namespace {
 constexpr uint16_t addresses[] = {0x0170,0x0173,0x0175,0x0176,0x0177,0x0178,0x0456};
 constexpr uint16_t masks[] = {0x7770,0xFFFF,0x380F,0x001F,0x1F00,0x0007,0x0600};
 constexpr uint8_t recipeFields[] = {0,1,2,5,6};
+// SNLS505H table 8-51 and SNLA253 section 2.3.1, in programming order.
+constexpr uint16_t p22Addresses[] = {0x0170, 0x0171, 0x0173, 0x0177};
+constexpr uint16_t p22Masks[] = {0x7700, 0x000F, 0xFF00, 0x1F00};
+constexpr uint16_t p22Recipe[] = {0, 0x000C, 0xFF00, 0x1800};
 // Independently transcribed data from SNLA428 table 2-1, not its sample code.
 constexpr uint16_t recipeWords[][6] = {
   {0x5C12,0x5C12,0x5C22,0x5E32,0x5E42,0x5E52},
@@ -92,7 +96,13 @@ Status interpretCable(const CableResult& result, double delay, CableDiagnosis& d
 }
 
 Status DP8382x::_admitCable(const OperationBudget& budget, bool stop) const noexcept {
-  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
+  if (isDp83822(_config.variant)) {
+    if (_config.medium != Medium::COPPER) { return _dp83822FeatureGate(); }
+    if (!stop) {
+      const auto ready = _dp83822CopperReady();
+      if (!ready.ok()) { return ready; }
+    }
+  }
   if (budget.pollIntervalUs == 0U || budget.maxStalledPolls == 0U) {
     return Status::Error(Err::INVALID_PARAM, "Invalid cable polling budget", static_cast<int32_t>(ParamDetail::BUDGET_RANGE));
   }
@@ -107,6 +117,7 @@ Status DP8382x::_admitCable(const OperationBudget& budget, bool stop) const noex
 }
 
 Status DP8382x::startCableTest(const CableSettings& settings, const OperationBudget& budget, OperationToken& token) noexcept {
+  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
   if (_interface.desiredValid && _interface.desired.isolationOwned && _interface.desired.isolate) {
     return invalid("Release owned MAC isolation before manual cable capture");
   }
@@ -132,6 +143,7 @@ Status DP8382x::startCableTest(const CableSettings& settings, const OperationBud
   token = _operation.token; return _operation.status;
 }
 Status DP8382x::startCableAcquire(const OperationBudget& budget, OperationToken& token) noexcept {
+  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
   const auto admission = _admitCable(budget, false); if (!admission.ok()) { return admission; }
   if (!_initialized || !capabilities().valid) { return Status::Error(Err::NOT_INITIALIZED, "Fresh initialized identity required"); }
   if (!_cableSession || !_cableCurrent || !_cable.result.samples[_cableRun].triggerAccepted) {
@@ -146,12 +158,85 @@ Status DP8382x::startCableAcquire(const OperationBudget& budget, OperationToken&
   _setCableStep(CableStep::WAIT);
   token = _operation.token; return _operation.status;
 }
+Status decodeDp83822Peak(const Dp83822CableSnapshot& capture, bool receivePair, uint8_t peak,
+                        Dp83822Peak& result) noexcept {
+  if (peak < 1U || peak > 5U) { return Status::Error(Err::INVALID_PARAM, "Peak must be in 1..5"); }
+  if (capture.alcd || !capture.fresh || !capture.commandAccepted || !capture.statusValid ||
+      (capture.statusWord & 0x8003U) != 2U || capture.validMask != 0x07FFU ||
+      (receivePair ? capture.bypassRd : capture.bypassTd) ||
+      (capture.autorun && (!capture.linkDropObserved || !capture.busyObserved))) {
+    return Status::Error(Err::RESULT_NOT_AVAILABLE, "Correlated complete SNLA253 capture required");
+  }
+  const unsigned index = (receivePair ? 5U : 0U) + peak - 1U;
+  const unsigned shift = (index & 1U) * 8U;
+  const auto flags = capture.words[10];
+  Dp83822Peak out;
+  out.location = static_cast<uint8_t>(capture.words[index / 2U] >> shift);
+  const uint32_t magnitudes = capture.words[5U + index / 2U];
+  out.amplitude = static_cast<uint8_t>((magnitudes >> shift) & 0x7FU);
+  out.negative = (flags & (1U << ((receivePair ? 6U : 11U) + peak - 1U))) != 0U;
+  out.crossed = (flags & (receivePair ? 0x10U : 0x20U)) != 0U;
+  out.excess = (flags & (receivePair ? 0x04U : 0x08U)) != 0U;
+  const double intermediate = out.location * 0.8621 - 8.0;
+  const double metres = intermediate + (70.0 - intermediate) * 0.01;
+  if (out.location != 0x0CU && out.amplitude != 0x0CU && metres >= 0.0) {
+    out.estimateValid = true; out.metres = metres;
+  }
+  result = out;
+  return Status::Ok();
+}
+
+Status DP8382x::startDp83822Tdr(const Dp83822TdrOptions& options, const OperationBudget& budget,
+                               OperationToken& token) noexcept {
+  return _startDp83822Cable(options, false, budget, token);
+}
+
+Status DP8382x::startDp83822Alcd(bool maintenanceAdmitted, const OperationBudget& budget,
+                                OperationToken& token) noexcept {
+  Dp83822TdrOptions options; options.maintenanceAdmitted = maintenanceAdmitted;
+  return _startDp83822Cable(options, true, budget, token);
+}
+
+Status DP8382x::_startDp83822Cable(const Dp83822TdrOptions& options, bool alcd,
+                                  const OperationBudget& budget, OperationToken& token) noexcept {
+  if (!isDp83822(_config.variant)) { return _unsupportedFeature(); }
+  const auto admission = _admitCable(budget, false);
+  if (!admission.ok()) { return admission; }
+  if (!options.maintenanceAdmitted || (!alcd && !options.peerQuiet)) { return invalid("Cable maintenance or quiet-peer admission missing"); }
+  if (options.averaging > 6U || (options.bypassTd && options.bypassRd)) {
+    return Status::Error(Err::INVALID_PARAM, "Invalid TDR averaging or empty pair selection");
+  }
+  if (_operation.cleanupOwed || _operation.temporaryMayBeActive) { return busyCable(BusyDetail::CLEANUP_REQUIRED); }
+  if (!_settings.desiredValid || _settings.trust != ConfigurationTrust::VERIFIED) { return invalid("Verified copper profile required"); }
+  const auto available = nonzeroBudget(budget); if (!available.ok()) { return available; }
+  _beginOperation(OperationKind::CABLE_START, budget);
+  _cable = {}; _cable.result.session = _operation.token;
+  _cable.result.recipe = CableRecipe::RAW; _cable.result.autorun = options.autorun;
+  _cable.result.requestedMask = 1;
+  _p22Tdr = options; _p22Cable = {}; _p22Cable.sessionToken = _operation.token.value;
+  _p22Cable.alcd = alcd; _p22Cable.autorun = options.autorun;
+  _p22Cable.bypassTd = options.bypassTd; _p22Cable.bypassRd = options.bypassRd;
+  _cableSession = true; _cableRestoreTail = !alcd; _cableCurrent = false;
+  _cableRun = _cableField = 0;
+  _setCableStep(CableStep::IDENTIFY);
+  token = _operation.token; return _operation.status;
+}
+
+Dp83822CableSnapshot DP8382x::dp83822CableSnapshot() const noexcept { return _p22Cable; }
+
 Status DP8382x::stopCableTest(const OperationBudget& budget, OperationToken& token) noexcept {
   const auto admission = _admitCable(budget, true); if (!admission.ok()) { return admission; }
   const auto budgetStatus = nonzeroBudget(budget); if (!budgetStatus.ok()) { return budgetStatus; }
   _beginOperation(OperationKind::CABLE_STOP, budget);
-  _cableRestoreTail = true;
-  _setCableStep(CableStep::STOP_IDENTITY);
+  _cableRestoreTail = !isDp83822(_config.variant) || !_p22Cable.alcd;
+  if (isDp83822(_config.variant)) {
+    // HARD's own preflight reacquires identity, straps and medium before
+    // mutation. A previous interrupted reset can have invalidated all three.
+    _cableWorking = false; _result.reset = ResetKind::HARD; _result.commandRequired = true;
+    _setInitStep(InitStep::IDENTIFY);
+  } else {
+    _setCableStep(CableStep::STOP_IDENTITY);
+  }
   token = _operation.token; return _operation.status;
 }
 CableSnapshot DP8382x::cableSnapshot() const noexcept {
@@ -159,6 +244,7 @@ CableSnapshot DP8382x::cableSnapshot() const noexcept {
 }
 Status DP8382x::startConfigureCableAutorun(const CableAutorunOptions& options,
     const OperationBudget& budget, OperationToken& token) noexcept {
+  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
   if (!options.maintenanceAdmitted) { return invalid("Autorun policy requires maintenance admission"); }
   const auto admission = _admitCable(budget, false); if (!admission.ok()) { return admission; }
   if (_operation.cleanupOwed || _operation.temporaryMayBeActive) { return busyCable(BusyDetail::CLEANUP_REQUIRED); }
@@ -175,6 +261,7 @@ Status DP8382x::startConfigureCableAutorun(const CableAutorunOptions& options,
   token = _operation.token; return _operation.status;
 }
 Status DP8382x::startCableAutorunAcquire(const OperationBudget& budget, OperationToken& token) noexcept {
+  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
   const auto admission = _admitCable(budget, false); if (!admission.ok()) { return admission; }
   if (_operation.temporaryMayBeActive) { return busyCable(BusyDetail::CLEANUP_REQUIRED); }
   if (!_initialized || !capabilities().valid) { return Status::Error(Err::NOT_INITIALIZED, "Initialize before autorun observation"); }
@@ -194,6 +281,11 @@ void DP8382x::_setCableStep(CableStep step) noexcept {
   if (step == CableStep::WAIT) { _operation.phase = OperationPhase::WAIT; }
 }
 uint16_t DP8382x::_cableValue(uint8_t field) const noexcept {
+  if (isDp83822(_config.variant)) {
+    return field ? p22Recipe[field] : static_cast<uint16_t>(
+        (_p22Tdr.crossDisable ? 0x4000U : 0U) | (_p22Tdr.bypassTd ? 0x2000U : 0U) |
+        (_p22Tdr.bypassRd ? 0x1000U : 0U) | (uint32_t{_p22Tdr.averaging} << 8U));
+  }
   if (_cable.settings.recipe == CableRecipe::SNLA428) {
     if (field <= 2U) { return recipeWords[field][_cableRun]; }
     if (field == 5U) { return recipeWords[3][_cableRun]; }
@@ -217,6 +309,45 @@ MdioBatch DP8382x::_cableBatch() const noexcept {
     batch.frameCount = 5;
     batch.frames[4] = {FrameKind::WRITE,0x0E,value,static_cast<uint16_t>(~mask),3}; return batch;
   };
+  if (isDp83822(_config.variant)) {
+    switch (_cableStep) {
+      case CableStep::TRIGGER: return direct(0x1E, FrameKind::WRITE, 0x8000);
+      case CableStep::SAVE: case CableStep::VERIFY: case CableStep::VERIFY_RESTORE:
+        return _mmdBatch(p22Addresses[_cableField], FrameKind::READ, 0);
+      case CableStep::APPLY: case CableStep::RESTORE: {
+        const auto mask = p22Masks[_cableField];
+        const auto bits = _cableStep == CableStep::RESTORE ? _cableSaved[_cableField] : _cableValue(_cableField);
+        return modify(p22Addresses[_cableField], mask, static_cast<uint16_t>(bits & mask));
+      }
+      case CableStep::P22_ARM: {
+        auto b = direct(9); b.frameCount = 2;
+        b.frames[1] = {FrameKind::WRITE, 9, 0x0100, 0xFEFF, 0, 0x0100, 0};
+        return b;
+      }
+      case CableStep::RESTORE_BMCR: case CableStep::P22_ARM_VERIFY: return direct(9);
+      case CableStep::P22_ARM_LINK: case CableStep::P22_LINK_DROP: return direct(0x10);
+      case CableStep::ALCD_LINK_BASELINE: {
+        auto b=direct(1); b.frameCount=2; b.frames[1]=b.frames[0]; return b;
+      }
+      case CableStep::ALCD_LINK_FINAL: {
+        if (!_p22Cable.alcd) { return direct(0x10); }
+        auto b=direct(1); b.frameCount=2; b.frames[1]={FrameKind::READ,0x10,0,0,NO_READ_INDEX}; return b;
+      }
+      case CableStep::P22_RESULT: return _mmdBatch(static_cast<uint16_t>(0x0180 + _cableField), FrameKind::READ, 0);
+      case CableStep::ALCD_PREFLIGHT: case CableStep::ALCD_WAIT: return _mmdBatch(0x0155, FrameKind::READ, 0);
+      case CableStep::ALCD_START: {
+        auto b = _mmdBatch(0x0155, FrameKind::READ, 0);
+        b.frameCount = 5;
+        // Table 8-50 makes the reserved low nibble writable. Preserve it and
+        // keep all read-only status bits neutral in the single W1S data frame.
+        b.frames[4] = {FrameKind::WRITE, 0x0E, 0x8000, 0x000F, 3, 0x1000, 0};
+        return b;
+      }
+      case CableStep::ALCD_PGA: return _mmdBatch(0x0215, FrameKind::READ, 0);
+      case CableStep::ALCD_FAGC: return _mmdBatch(0x021D, FrameKind::READ, 0);
+      default: break;
+    }
+  }
   switch (_cableStep) {
     case CableStep::IDENTIFY: case CableStep::STOP_IDENTITY: {
       auto batch = direct(2); batch.frameCount = 2; batch.frames[1] = {FrameKind::READ,3,0,0,NO_READ_INDEX}; return batch;
@@ -258,11 +389,13 @@ MdioBatch DP8382x::_cableBatch() const noexcept {
       return batch;
     }
     case CableStep::POLICY_VERIFY: return direct(9);
+    default: break;
   }
   return {};
 }
 
 Status DP8382x::_advanceCable(Status status, bool called, const MdioBatch& batch) noexcept {
+  if (isDp83822(_config.variant)) { return _advanceP22Cable(status, called, batch); }
   auto& capture = _cable.result;
   auto& sample = capture.samples[_cableRun];
   const auto completed = _result.failingBatch.completedFrames;
@@ -462,6 +595,162 @@ Status DP8382x::_advanceCable(Status status, bool called, const MdioBatch& batch
       _result.persistentRestored = true;
       if (_operation.kind != OperationKind::VERIFY) { _initialized = true; }
       return _finishOperation(Status::Ok());
+    default: return _finishOperation(invalid("Unexpected cable step"));
+  }
+  return _operation.status;
+}
+Status DP8382x::_advanceP22Cable(Status status, bool called, const MdioBatch& batch) noexcept {
+  const uint8_t last = static_cast<uint8_t>(batch.frameCount - 1U);
+  const auto& receipt = _transport.lastBatch.frames[last];
+  const bool delivered = called && _result.failingBatch.completedFrames == batch.frameCount;
+  const auto value = receipt.value;
+  const bool command = _cableStep == CableStep::ALCD_START || _cableStep == CableStep::TRIGGER ||
+                       _cableStep == CableStep::P22_ARM;
+  if (called && batch.frames[last].kind == FrameKind::WRITE) {
+    const bool possible = receipt.effectPossible || delivered || _transport.violation != TransportViolation::NONE;
+    _result.mutationAttempted |= receipt.attempted;
+    _result.mutationPossible |= possible;
+    _result.mutationCompleted |= delivered;
+    if (possible) {
+      _operation.temporaryMayBeActive = _operation.cleanupOwed = true;
+      _cleanupOwner = OperationKind::CABLE_START;
+    }
+    if (command) {
+      _p22Cable.commandAccepted = delivered;
+      _p22Cable.commandPossible = possible;
+      _p22Cable.commandTimeValid = delivered && !_transport.clockInvalid;
+      if (_p22Cable.commandTimeValid) { _p22Cable.commandAtUs = _lastTimeUs + _config.transport.bounds.clockLagUs; }
+    }
+  }
+  // Retain every delivered data frame even on callback release or deadline failure.
+  if (delivered && batch.frames[last].kind == FrameKind::READ) {
+    switch (_cableStep) {
+      case CableStep::ALCD_PREFLIGHT: case CableStep::CDCR:
+      case CableStep::WAIT: case CableStep::BOOKEND: case CableStep::ALCD_WAIT:
+        if ((_cableStep == CableStep::ALCD_PREFLIGHT && !_p22Cable.alcd) ||
+            (_cableStep == CableStep::CDCR && _p22Cable.alcd)) { break; }
+        _p22Cable.statusValid = true; _p22Cable.statusWord = value;
+        _p22Cable.statusTimeValid = !_transport.clockInvalid;
+        _p22Cable.statusAtUs = _p22Cable.statusTimeValid ? _lastTimeUs + _config.transport.bounds.clockLagUs : 0;
+        if (_cableStep == CableStep::WAIT && ((value & 0x8002U) != 2U)) { _p22Cable.busyObserved = true; }
+        if (_cableStep == CableStep::ALCD_WAIT && (value & 0x1000U)) { _p22Cable.busyObserved = true; }
+        break;
+      case CableStep::P22_RESULT:
+        _p22Cable.words[_cableField] = value;
+        _p22Cable.validMask |= static_cast<uint16_t>(1U << _cableField); break;
+      case CableStep::ALCD_PGA: _p22Cable.pgaWord = value; _p22Cable.pgaValid = true; break;
+      case CableStep::ALCD_FAGC: _p22Cable.fagcWord = value; _p22Cable.fagcValid = true; break;
+      case CableStep::LINK: case CableStep::P22_ARM_LINK: _p22Cable.linkUpObserved |= (value & 1U) != 0; break;
+      case CableStep::P22_LINK_DROP: _p22Cable.linkDropObserved |= (value & 1U) == 0; break;
+      default: break;
+    }
+    if ((_cableStep == CableStep::BMCR && (value & 0x8000U)) ||
+        (_cableStep == CableStep::PHYRCR && (value & 0xC000U))) {
+      _invalidateResetEvidence((value & 0x8000U) != 0);
+      if (status.ok()) { status = invalid("Unexpected reset during cable operation"); }
+    }
+  }
+  if (!status.ok()) { return _finishOperation(status); }
+  switch (_cableStep) {
+    case CableStep::IDENTIFY:
+      if (!_initialized) { return _finishOperation(invalid("Identity changed before cable test")); }
+      _setCableStep(CableStep::BMCR); break;
+    case CableStep::BMCR:
+      if ((value & 0xCC80U) != 0U) { return _finishOperation(invalid("Reset, power, isolation or loopback active")); }
+      _setCableStep(CableStep::PHYRCR); break;
+    case CableStep::PHYRCR: _setCableStep(CableStep::CR1); break;
+    case CableStep::CR1:
+      if (value & 0x0100U) { return _finishOperation(invalid("An independent TDR auto-run owner is armed")); }
+      _setCableStep(CableStep::BISCR); break;
+    case CableStep::BISCR:
+      if (value & 0x325FU) { return _finishOperation(invalid("BIST or loopback active")); }
+      _setCableStep(CableStep::LINK); break;
+    case CableStep::LINK:
+      if (((value & 1U) != 0U) != (_p22Cable.alcd || _p22Cable.autorun)) {
+        return _finishOperation(invalid("Live link does not meet the measurement prerequisite"));
+      }
+      _setCableStep(CableStep::CDCR); break;
+    case CableStep::CDCR:
+      if (value & 0x8000U) { return _finishOperation(invalid("Prior manual TDR command active")); }
+      _setCableStep(CableStep::ALCD_PREFLIGHT); break;
+    case CableStep::ALCD_PREFLIGHT:
+      if (value & 0x1000U) { return _finishOperation(invalid("Prior active-link command busy")); }
+      _setCableStep(_p22Cable.alcd ? CableStep::ALCD_LINK_BASELINE : CableStep::SAVE); break;
+    case CableStep::ALCD_LINK_BASELINE:
+      if (!(value & 4U)) { return _finishOperation(invalid("Current BMSR link down before ALCD")); }
+      _setCableStep(CableStep::ALCD_START); break;
+    case CableStep::SAVE:
+      _cableSaved[_cableField] = value;
+      if (!_cableField && (value & 0x0700U) == 0x0700U) {
+        return _finishOperation(invalid("Cannot restore reserved TDR averaging code"));
+      }
+      if (++_cableField == 4U) { _cableField = 0; _setCableStep(CableStep::APPLY); }
+      break;
+    case CableStep::APPLY:
+      if (++_cableField == 4U) { _cableField = 0; _setCableStep(CableStep::VERIFY); }
+      break;
+    case CableStep::VERIFY: case CableStep::VERIFY_RESTORE: {
+      const bool restoring = _cableStep == CableStep::VERIFY_RESTORE;
+      const auto mask = p22Masks[_cableField];
+      const uint16_t expected = static_cast<uint16_t>((restoring ? _cableSaved[_cableField] : _cableValue(_cableField)) & mask);
+      if ((value & mask) != expected) {
+        _result.mismatch = {true, true, 31, p22Addresses[_cableField], mask, expected, value};
+        return _finishOperation(Status::Error(Err::CONFIG_MISMATCH, "SNLA253 control verification failed"));
+      }
+      if (++_cableField < 4U) { if (restoring) { _setCableStep(CableStep::RESTORE); } break; }
+      _cableField = 0;
+      if (restoring) {
+        _cableRestoreTail = false; _cable.result.stopped = true;
+        _result.persistentRestored = true; _settings.trust = ConfigurationTrust::VERIFIED; _initialized = true;
+        return _finishOperation(Status::Ok());
+      }
+      _setCableStep(_p22Cable.autorun ? CableStep::P22_ARM : CableStep::TRIGGER); break;
+    }
+    case CableStep::P22_ARM: _setCableStep(CableStep::P22_ARM_VERIFY); break;
+    case CableStep::P22_ARM_VERIFY:
+      if (!(value & 0x0100U)) { return _finishOperation(Status::Error(Err::CONFIG_MISMATCH, "TDR arm readback failed")); }
+      _setCableStep(CableStep::P22_ARM_LINK); break;
+    case CableStep::P22_ARM_LINK:
+      if (!(value & 1U)) { return _finishOperation(invalid("Link lost before arm was confirmed")); }
+      _setCableStep(CableStep::P22_LINK_DROP); return _waitOperation();
+    case CableStep::P22_LINK_DROP:
+      if (value & 1U) { return _waitOperation(); }
+      _setCableStep(CableStep::WAIT); break;
+    case CableStep::TRIGGER: _setCableStep(CableStep::WAIT); return _waitOperation();
+    case CableStep::WAIT:
+      if ((value & 0x8002U) != 2U || (_p22Cable.autorun && !_p22Cable.busyObserved)) { return _waitOperation(); }
+      // Retain the eleven result words even when CDCR says the measurement failed.
+      _cable.result.samples[0].failed = (value & 1U) != 0;
+      _setCableStep(CableStep::P22_RESULT); break;
+    case CableStep::P22_RESULT:
+      if (++_cableField == 11U) { _setCableStep(CableStep::BOOKEND); }
+      break;
+    case CableStep::BOOKEND:
+      if ((value & 0x8003U) != 2U || _cable.result.samples[0].failed) {
+        return _finishOperation(Status::Error(Err::RESULT_NOT_AVAILABLE, "TDR failed or CDCR changed during capture"));
+      }
+      _setCableStep(CableStep::ALCD_LINK_FINAL); break;
+    case CableStep::ALCD_START: _setCableStep(CableStep::ALCD_WAIT); return _waitOperation();
+    case CableStep::ALCD_WAIT:
+      if ((value & 0x1000U) || !_p22Cable.busyObserved) { return _waitOperation(); }
+      _setCableStep(CableStep::ALCD_PGA); break;
+    case CableStep::ALCD_PGA: _setCableStep(CableStep::ALCD_FAGC); break;
+    case CableStep::ALCD_FAGC: _setCableStep(CableStep::ALCD_LINK_FINAL); break;
+    case CableStep::ALCD_LINK_FINAL:
+      if (((value & 1U) != 0U) != _p22Cable.alcd || _p22Cable.linkLossObserved ||
+          (_p22Cable.alcd && !(_transport.lastBatch.frames[0].value & 4U))) {
+        return _finishOperation(Status::Error(Err::RESULT_NOT_AVAILABLE, "Link changed during cable measurement"));
+      }
+      _p22Cable.fresh = true; _cable.result.stale = false; _cable.result.complete = true;
+      if (_p22Cable.alcd) {
+        _result.persistentRestored = true; _operation.temporaryMayBeActive = false; _cableSession = false;
+      }
+      return _finishOperation(Status::Ok());
+    case CableStep::RESTORE_BMCR:
+      if (value & 0x0100U) { return _finishOperation(Status::Error(Err::CONFIG_MISMATCH, "TDR auto-run still armed after HARD")); }
+      _cableField = 0; _setCableStep(CableStep::RESTORE); break;
+    case CableStep::RESTORE: _setCableStep(CableStep::VERIFY_RESTORE); break;
+    default: return _finishOperation(invalid("Unexpected DP83822 cable step"));
   }
   return _operation.status;
 }

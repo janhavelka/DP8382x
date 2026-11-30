@@ -112,3 +112,13 @@ next dependent write. Raw observation success and interrupted-operation failure
 remain distinct. A quarantined-controller MSE request performs no I/O, leaves
 caller output unchanged, and marks the previous cached value stale at its old
 timestamp with the rejection status.
+
+## DP83822 channel quality
+
+Read a current copper link with `readLinkStatus` before `readSignalQuality`.
+The latter holds the controller for six frames to sample vendor 0218, PHYSTS
+and CR2. A lost link, changed medium or temporary diagnostic stimulus
+invalidates the measurement. SNLA437A table 2-11 classifies raw values below
+020A as excellent, 020A through 033B inclusive as good and higher values as
+poor. `signalQualitySnapshot()` copies the retained value and timestamps.
+Hardware thresholds at 0121, 0122 and 0123 have separate tuning ownership.

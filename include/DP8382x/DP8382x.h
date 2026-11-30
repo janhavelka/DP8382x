@@ -3,6 +3,7 @@
 #pragma once
 
 #include <DP8382x/Config.h>
+#include <DP8382x/Dp83822Cable.h>
 
 /// @brief Portable PHY driver and copied transport observations.
 namespace DP8382x {
@@ -369,10 +370,10 @@ struct InitializeOptions {
 };
 /// @brief SNLS647I 8.3.14 paths; the historical MII name also admits RMII.
 enum class LoopbackMode : uint8_t {
-  MII, ///< BMCR 14 plus speed-specific BISCR companion.
-  PCS_INPUT, ///< 10 Mbit/s PCS input path.
+  MII, ///< BMCR 14; DP83822 uses no BISCR loop selector for this path.
+  PCS_INPUT, ///< 10 Mbit/s PCS input path; DP83822 also supports 100 Mbit/s.
   PCS_OUTPUT, ///< PCS output path at 10 or 100 Mbit/s.
-  DIGITAL, ///< 100/full exact companion recipe; hard-reset exit required.
+  DIGITAL, ///< Digital path; DP83822 uses BISCR 2 at either speed. DP83826 requires HARD exit.
   ANALOG, ///< Analog path with application-attested 100-ohm termination.
   REVERSE, ///< Live partner traffic returned to the line.
   EXTERNAL ///< Admitted external fixture, with internal paths disabled.
@@ -386,7 +387,7 @@ struct LoopbackOptions {
   bool termination100Ohm{false}; ///< Required for ANALOG and DP83825I REVERSE. The application supplies the terminations.
   bool partnerReady{false}; ///< Required for REVERSE; live link is also checked.
   bool externalFixture{false}; ///< Required for EXTERNAL; no internal path proof is implied.
-  bool allowHardResetExit{false}; ///< Permits the DP83826 digital-loop HARD exit and strap resampling. DP83825I uses a regular stop.
+  bool allowHardResetExit{false}; ///< Permits DP83826 digital HARD exit, or a guided DP83822 BIST HARD at entry.
   uint8_t reverseFifoDepth{0}; ///< REVERSE code 0/1/2/3 means 4/5/6/8 nibbles; otherwise zero.
 };
 /// @brief Retained session observations, not measured packet or electrical results.
@@ -406,12 +407,20 @@ struct LoopbackSnapshot {
   bool controlsVerified{false}; ///< Activation completed; invalidation clears this evidence.
   bool temporaryMayBeActive{false}; ///< Hardware may remain overridden; stop/HARD required.
 };
-/// @brief All table 8-40 PRBS encodings; counter wrapping is independent.
+/// @brief PRBS engine selection. DP83822 bit 12 alone enables its continuous generator.
 enum class BistMode : uint8_t {
   OFF, ///< Generator and checker disabled; no traffic result.
   SINGLE_PACKET, ///< One constant-data packet; no checker.
   CHECKER, ///< Checker only, with application-provided stimulus.
-  GENERATOR_CHECKER ///< Continuous pseudo-random generator and checker.
+  GENERATOR_CHECKER, ///< Continuous pseudo-random generator and checker.
+  GENERATOR ///< DP83822 PRBS generator alone, BISCR[12] with checker disabled.
+};
+/// @brief Optional two-ended or analog DP83822 procedures from SNLA437A section 2.5.
+enum class BistProcedure : uint8_t {
+  CONFIGURED, ///< Program the selected path, count policy, packet length and gap.
+  ANALOG_GUIDE, ///< HARD, 100/full, analog and opaque 030B gain. Restoration needs external evidence.
+  PARTNER_GUIDE, ///< Local HARD, 100/full and PRBS generator/checker. Peer attests at acquisition.
+  PARTNER_REVERSE ///< Remote HARD, 100/full and reverse loop. This end supplies no local PRBS result.
 };
 /// @brief Table 8-40 error-byte counter policy, not generator selection.
 enum class BistCounterMode : uint8_t {
@@ -420,18 +429,21 @@ enum class BistCounterMode : uint8_t {
 };
 /// @brief Copied diagnostic settings; no implicit hardware fixture action.
 struct BistOptions {
-  BistMode mode{BistMode::GENERATOR_CHECKER}; ///< Exact hardware encoding.
+  BistMode mode{BistMode::GENERATOR_CHECKER}; ///< Requested engine combination for the declared PHY.
   BistCounterMode counterMode{BistCounterMode::SATURATE}; ///< FF saturation or modulo wrapping.
   uint16_t packetBytes{1518}; ///< Table 8-46 raw field 0..2047; no minimum Ethernet-frame claim.
-  uint16_t interPacketGapBytes{500}; ///< Table 8-45: multiples of four, 0..1020 bytes.
+  uint16_t interPacketGapBytes{500}; ///< DP83826 byte request in multiples of four. DP83822 accepts the documented 500-byte default or ipgCode.
   uint64_t observationUs{1000}; ///< Minimum us after activation/complete acquisition; failed captures do not rearm it.
   bool useLoopback{false}; ///< Otherwise normal line operation, without claiming an external-loop fixture.
-  LoopbackOptions loopback{}; ///< Maintenance/speed admission; optional DIGITAL, ANALOG or EXTERNAL only.
+  LoopbackOptions loopback{}; ///< Maintenance/speed and fixture admission. PARTNER_REVERSE uses the peer's REVERSE path.
+  BistProcedure procedure{BistProcedure::CONFIGURED}; ///< Guided modes require explicit HARD permission and 100/full.
+  uint16_t ipgCode{0xFFFF}; ///< DP83822 raw IPG 0..255. Leave byte option at 500 when using a code. FFFF selects the byte option.
 };
 /// @brief Correlated external observations for this acquisition, not fixture availability.
 struct BistObservation {
   bool singlePacketObserved{false}; ///< Owner actually observed this epoch's single transmitted packet.
   bool externalStimulusObserved{false}; ///< Owner actually supplied/correlated checker stimulus in this epoch.
+  bool partnerReverseVerified{false}; ///< Peer owner verified 100/full and active reverse in this session before admission.
 };
 /// @brief Evidence verdict; no enum claims signal integrity or application delivery.
 enum class BistOutcome : uint8_t {
@@ -458,7 +470,7 @@ struct BistResult {
   uint8_t errorBytes{0}; ///< Eight-bit captured sample; meaningful only with counterValid.
   bool saturated{false}; ///< SATURATE mode and FF: count is a lower bound.
   bool wrapPossible{false}; ///< WRAP mode cannot prove an exact total, even for zero.
-  bool intervalUncertain{true}; ///< Repeat-latch/lock-history source gate remains open.
+  bool intervalUncertain{true}; ///< Missing interval, traffic or counter evidence. A qualified hardware sample does not establish delivery.
   bool historyLost{false}; ///< Capture/clear may have happened without a valid returned sample.
   bool timeValid{false}; ///< Capture upper timestamp valid; zero is permitted.
   uint64_t observedAtUs{0}; ///< Capture completion upper bound, microseconds.
@@ -1022,6 +1034,45 @@ enum class DspControl : uint8_t {
   LPI_FREEZE_GROUPS, ///< 031F named LPI loop control bits.
   THRESHOLD_SCALING ///< 033E named threshold scaling controls.
 };
+/// @brief Independently documented DP83822 copper controls, in native field units.
+enum class Dp83822TuningField : uint8_t {
+  TX_SWING, ///< 0403[7:4], 16 nominal 100BASE-TX levels, table 8-68.
+  TE_SWING, ///< 0403[3:0], 16 nominal 10BASE-Te levels.
+  DRIVER_CLASS, ///< 0404 full word, 0 selects class B and 1 class A.
+  MAC_IMPEDANCE, ///< 0461[4:1], 16 MAC RX series termination choices.
+  AVDD_DETECT, ///< 041F[12], 0 automatic or 1 board-confirmed 3.3 V.
+  VDDIO_DETECT, ///< 041F[11:10], 0 automatic or 3 board-confirmed 3.3 V.
+  EQUALIZER_ERROR_BYPASS, ///< CR3[12], ignore intermittent equalizer error.
+  EQUALIZER_COEFF_BYPASS, ///< CR3[9], bypass equalizer coefficient zero.
+  SCRAMBLER_BYPASS, ///< PHYSCR[11], explicitly bypass scrambling.
+  BAD_MSE, ///< 0121[14:0], raw bad-MSE recovery threshold.
+  GOOD_MSE1, ///< 0122[14:0], raw timing-loop threshold.
+  GOOD_MSE2, ///< 0123[14:0], raw link-up threshold.
+  FIXED_DC, ///< 0410[14], select fixed DC correction.
+  EQ_CAL_BYPASS ///< 0450[13], bypass equalizer calibration.
+};
+/// @brief Update one owned field while retaining the other DP83822 copper settings.
+struct Dp83822TuningUpdate {
+  Dp83822TuningField field{Dp83822TuningField::TX_SWING}; ///< Exact addressed function.
+  uint16_t code{0}; ///< Unshifted encoding, range checked for the selected field.
+  bool maintenanceAdmitted{false}; ///< Owner stopped MAC traffic and admitted the electrical fixture.
+  bool supplyOverrideAdmitted{false}; ///< Board owner confirms the actual rail when forcing detection.
+};
+/// @brief Accumulated DP83822 tuning intent, in AnalogSnapshot raw-word order.
+struct Dp83822TuningSettings {
+  std::array<uint16_t,12> masks{}; ///< Owned bits in 0403,0404,0461,041F,000B,0011,0121,0122,0123,0410,0450,unused.
+  std::array<uint16_t,12> values{}; ///< Desired native values within masks.
+};
+/// @brief Return the nominal MAC RX termination in hundredths of an ohm (SNLS505H table 8-80).
+/// @param[in] code Unshifted four-bit 0461 field.
+/// @return Nominal impedance, or zero for an invalid code.
+uint16_t dp83822MacImpedanceCentiOhms(uint8_t code) noexcept;
+
+/// @brief Return nominal LDCTRL amplitude in mVpp for copper TX or 10BASE-Te.
+/// @param speed Select 100 or 10 Mbit/s.
+/// @param code Four-bit LDCTRL encoding.
+/// @return SNLS505H table 8-68 nominal value, or zero for an invalid argument.
+uint16_t dp83822CopperSwingMvpp(LinkSpeed speed, uint8_t code) noexcept;
 /// @brief Persistent exact-part electrical intent; SNLS647I tables 8-73/79..81/86.
 struct AnalogSettings {
   bool amplitudeOwned{false}; ///< Own both 100M VOD words; legal split-code transition is mandatory.
@@ -1071,7 +1122,10 @@ enum class ComplianceMode : uint8_t {
   NLP10, ///< Table 5-2 forced 10/full normal link pulses.
   PRBS10, ///< Table 5-4 PCS/BIST with owned BISCR 701F=7001.
   PATTERN10, ///< Table 5-5 COMPT exception: 0010|pattern 0..D.
-  COUNT100 ///< DP83825I five-bit count 0..31 from 0428[5] and 0027[3:0], table 7-35.
+  COUNT100, ///< Five-bit count, DP83825I table 7-35 or DP83822 table 8-76.
+  CABLE_BREAK, ///< SNLA383 copper script, uses the reset strap link policy.
+  CABLE_BREAK_EEE_OFF ///< Same script including the optional 04D1=0182 write.
+
 };
 /// @brief Explicit compliance fixture admission; dwell belongs to the application.
 struct ComplianceOptions {
@@ -1616,7 +1670,8 @@ public:
   /// @note SNLS647I 8.3.14, tables 8-19/35/40; SNLA423A pp18/20 restart selection.
   /// First attempted semantic write sets the temporary barrier. Failure/cancel does
   /// no cleanup I/O. A successful start releases the slot after takeResult; dwell
-  /// and traffic are application-owned. DIGITAL requires HARD on exit; 0123 overlaps EEE.
+  /// and traffic are application-owned. DP83826 digital exit requires HARD. On DP83822,
+  /// SNLS505H 7.4.8 admits all copper speeds/interfaces, and IF/HF FX supports reverse at 100.
   Status startLoopback(const LoopbackOptions& options, const OperationBudget& budget,
                        OperationToken& token) noexcept;
   /// @brief Admit stop and verified restoration of this binding's retained loopback session.
@@ -1625,7 +1680,7 @@ public:
   /// @return IN_PROGRESS or local rejection; a failed stop retains effects for explicit retry.
   /// @pre Owner has stopped diagnostic traffic; no operation result remains pending.
   /// @note Clears selectors, reuses initialization/profile replay, then verifies saved
-  /// temporary fields. DIGITAL uses HARD; other modes use NONE. No automatic retry.
+  /// temporary fields. DP83826 digital uses HARD; DP83822 uses NONE and replays saved routing.
   Status stopLoopback(const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Copy session evidence without bus/clock activity.
   /// @return Current temporary flag and retained start identity/options; no packet proof.
@@ -1636,7 +1691,9 @@ public:
   /// @param[in] budget Finite setup deadline/frame/poll allowance.
   /// @param[out] token Assigned only on admission; consume result before acquisition.
   /// @return IN_PROGRESS or local validation/lifecycle error; requires verified initialized profile.
-  /// @note Baseline capture clears old errors. Dwell is owner-driven; no PASS is inferred.
+  /// @note Configured setup captures and clears a baseline. DP83822 guide procedures use HARD,
+  /// forced 100/full and the SNLA437A control words. Only ANALOG_GUIDE writes opaque 030B.
+  /// Dwell and any peer belong to the application. Observe the shared HARD quiet floor.
   Status startBist(const BistOptions& options, const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Admit one observation after the configured minimum interval; no automatic resampling.
   /// @param[in] observation Current-epoch externally correlated traffic, never fixture attestation alone.
@@ -1644,7 +1701,8 @@ public:
   /// @param[out] token New token on admission; result.bist retains partial samples on failure.
   /// @return IN_PROGRESS or local error; requires active initialized session.
   /// @note Uses one atomic snapshot-write/read batch and the single collector. Zero errors
-  /// remain inconclusive under bist_result_semantics; bit 15-zero unlatch is never invented.
+  /// remain inconclusive under bist_result_semantics. A verified PARTNER_GUIDE peer starts
+  /// a new minimum one-second wait at the first local control observation after this call.
   Status startBistAcquire(const BistObservation& observation, const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Admit PRBS disable and full shared restoration, even after failed start/acquire.
   /// @param[in] budget New finite stop allowance; no hidden retry or automatic cleanup.
@@ -1679,6 +1737,24 @@ public:
   /// @brief Copy partial/historical cable evidence without MDIO or clock calls.
   /// @return Fixed capture storage and outstanding temporary-state flag.
   CableSnapshot cableSnapshot() const noexcept;
+  /// @brief Start one SNLA253 manual or link-drop autorun capture on an initialized copper PHY.
+  /// @param[in] options Copied controls, quiet-peer guarantee and disruptive maintenance admission.
+  /// @param[in] budget Aggregate frame/deadline and polling bounds for launch through capture.
+  /// @param[out] token Assigned only upon admission. Read dp83822CableSnapshot for partial evidence.
+  /// @return IN_PROGRESS on admission. Invalid controls, fiber and unavailable owners are rejected before I/O.
+  /// @details Use stopCableTest with a separate budget to HARD reset, replay and verify saved fields.
+  Status startDp83822Tdr(const Dp83822TdrOptions& options, const OperationBudget& budget,
+                        OperationToken& token) noexcept;
+  /// @brief Start a single active-link raw measurement. Busy then idle and linked bookends prove completion.
+  /// @param[in] maintenanceAdmitted Traffic is quiesced; owner accepts HARD recovery after an uncertain command.
+  /// @param[in] budget Aggregate frame, poll and deadline bounds.
+  /// @param[out] token Assigned only upon admission.
+  /// @return IN_PROGRESS or admission failure. Missing link, missed busy, or transfer failure withhold freshness.
+  /// @details A possible or accepted unfinished command requires separate stopCableTest recovery.
+  Status startDp83822Alcd(bool maintenanceAdmitted, const OperationBudget& budget, OperationToken& token) noexcept;
+  /// @brief Copy complete or partial last DP83822 cable acquisition without MDIO or clock callbacks.
+  /// @return Retained raw codes, validity and original token; a reset invalidates freshness.
+  Dp83822CableSnapshot dp83822CableSnapshot() const noexcept;
   /// @brief Admit explicit persistent CR1[8] policy configuration without bus/clock I/O.
   /// @param[in] options One enable flag and disruptive maintenance admission.
   /// @param[in] budget Finite aggregate deadline/frame/stall allowance.
@@ -1743,6 +1819,16 @@ public:
   /// @return IN_PROGRESS or local rejection; source-gated requests perform no I/O.
   /// @note Split MDIX codes use a verified low 8 bridge; cancellation retains OP-9 debt.
   Status startConfigureAnalog(const AnalogSettings& settings, const OperationBudget& budget, OperationToken& token) noexcept;
+  /// @brief Apply and verify a DP83822 copper tuning change in the existing analog operation slot.
+  /// @param[in] setting Field, unshifted code and board maintenance grant.
+  /// @param[in] budget Aggregate bound for capture, guarded RMW and readback.
+  /// @param[out] token Assigned only after admission. Failure after writes leaves verification owed.
+  /// @return IN_PROGRESS when admitted, otherwise a local validation or lifecycle error.
+  Status startConfigureDp83822Tuning(const Dp83822TuningUpdate& setting, const OperationBudget& budget, OperationToken& token) noexcept;
+  /// @brief Copy the accumulated DP83822 desired field image without I/O.
+  /// @return Owned masks and values. See analogSnapshot() for observed words and trust.
+  Dp83822TuningSettings dp83822TuningSettings() const noexcept { return _p22Tuning; }
+
   /// @brief Passive electrical configuration; no bus or clock calls.
   /// @return Desired, partial raw and verified state.
   AnalogSnapshot analogSnapshot() const noexcept { return _analog; }
@@ -1800,12 +1886,12 @@ public:
         snapshot.trust == ConfigurationTrust::VERIFIED;
     return snapshot;
   }
-  /// @brief One complete four-frame vendor MMD read, SNLS647I table 8-72.
+  /// @brief Read the raw channel MSE. DP83822 requires a fresh, connected copper link.
   /// @param[out] snapshot Unchanged unless the complete terminal read succeeds.
-  /// @param[in] budget Aggregate lock/controller allowance, minimum four frames.
+  /// @param[in] budget Aggregate allowance for four MMD frames and, on DP83822, two link/medium reads.
   /// @return Transport/admission status; failure leaves cached sample stale at its old time.
   /// @note Does not read destructive counters or convert raw MSE to SNR; cached
-  /// link context is not simultaneous. Source gate mse_address remains open.
+  /// link context carries its own timestamp. DP83822 uses the inclusive SNLA437A good band.
   Status readSignalQuality(SignalQualitySnapshot& snapshot, const IoBudget& budget) noexcept;
   /// @brief Passive raw quality observation; no I/O or clock read.
   /// @return Retained raw value, validity, staleness and original context.
@@ -2267,6 +2353,9 @@ private:
   enum class PinStep : uint8_t { INTERFACE, CLOCK_STATUS, MUX0, MUX3, APPLY, VERIFY, COMPLETE };
   enum class AnalogStep : uint8_t { PREFLIGHT, SNAPSHOT, BRIDGE_WRITE, BRIDGE_VERIFY, APPLY, VERIFY, COMPLETE };
   AnalogSnapshot _analog{};
+  Dp83822TuningSettings _p22Tuning{};
+  Status _startAnalog(const AnalogSettings& settings, const Dp83822TuningSettings* tuning,
+                      const OperationBudget& budget, OperationToken& token) noexcept;
   uint16_t _vodTrimWord{0}, _appliedVodTrim{0};
   bool _vodTrimAccepted{false};
   AnalogStep _analogStep{AnalogStep::COMPLETE};
@@ -2286,11 +2375,13 @@ private:
   uint16_t _analogVod3() const noexcept;
   enum class ElectricalStep : uint8_t { PREFLIGHT, COLLISION_WRITE, COLLISION_VERIFY, STIMULUS_WRITE, STIMULUS_VERIFY,
     COUNT_CLEAR, COUNT_VERIFY_CLEAR, COUNT_SELECT, COUNT_VERIFY_SELECT, COUNT_ENABLE, COUNT_VERIFY_ENABLE,
-    SCRAMBLER_WRITE, SCRAMBLER_VERIFY, CAL_READ, CAL_PAIR, COMPLETE };
+    P22_MODE, P22_PAIR, P22_VERIFY_PAIR, P22_BREAK_LINK, P22_BREAK_WORD, SCRAMBLER_WRITE, SCRAMBLER_VERIFY, CAL_READ, CAL_PAIR, COMPLETE };
   ElectricalSnapshot _electrical{};
   ElectricalStep _electricalStep{ElectricalStep::COMPLETE};
   bool _electricalWorking{false}, _electricalRestart{false};
   LinkSettings _electricalProfile{};
+  uint8_t _p22BreakIndex{0};
+  bool _p22BreakOpaque{false};
   Status _admitElectrical(const OperationBudget& budget, bool stop) const noexcept;
   void _setElectricalStep(ElectricalStep step) noexcept;
   void _beginComplianceActivation() noexcept;
@@ -2434,12 +2525,16 @@ private:
   uint16_t _interruptControlValue() const noexcept;
   enum class CableStep : uint8_t {
     IDENTIFY, BMCR, PHYRCR, CR1, BISCR, LINK, CDCR, SAVE,
-    APPLY, VERIFY, TRIGGER, WAIT, INDEX, AMPLITUDE, PEAK, BOOKEND,
+    APPLY, VERIFY, TRIGGER, WAIT, INDEX, AMPLITUDE, PEAK, P22_LINK_DROP, P22_RESULT,
+    ALCD_PREFLIGHT, ALCD_LINK_BASELINE, ALCD_START, ALCD_WAIT, ALCD_PGA, ALCD_FAGC, ALCD_LINK_FINAL,
+    P22_ARM, P22_ARM_VERIFY, P22_ARM_LINK, BOOKEND,
     STOP_IDENTITY, STOP_STATUS, STOP_COMMAND, STOP_VERIFY,
     RESTORE_BMCR, VERIFY_BMCR, RESTORE, VERIFY_RESTORE, POLICY_WRITE, POLICY_VERIFY
   };
   CableStep _cableStep{CableStep::BMCR};
   CableSnapshot _cable{};
+  Dp83822CableSnapshot _p22Cable{};
+  Dp83822TdrOptions _p22Tdr{};
   std::array<uint16_t, 7> _cableSaved{};
   uint16_t _cableSavedBmcr{0};
   uint8_t _cableRun{0}, _cableField{0};
@@ -2450,11 +2545,15 @@ private:
   void _setCableStep(CableStep step) noexcept;
   MdioBatch _cableBatch() const noexcept;
   Status _advanceCable(Status status, bool called, const MdioBatch& batch) noexcept;
+  Status _advanceP22Cable(Status status, bool called, const MdioBatch& batch) noexcept;
+  Status _startDp83822Cable(const Dp83822TdrOptions& options, bool alcd,
+                           const OperationBudget& budget, OperationToken& token) noexcept;
   Status _admitCable(const OperationBudget& budget, bool stop) const noexcept;
   uint16_t _cableValue(uint8_t field) const noexcept;
   enum class BistStep : uint8_t {
     SAVE_IPG, SAVE_PACKET, APPLY_IPG, APPLY_PACKET, VERIFY_IPG, VERIFY_PACKET,
     BASELINE, LINK, ENABLE, VERIFY_ENABLE, BEFORE, CAPTURE, AFTER,
+    GUIDE_ANALOG_SELECT, GUIDE_ANALOG_GAIN, GUIDE_ENABLE, GUIDE_PEER_FIFO, GUIDE_PEER_LINK, PARTNER_WAIT, LINK_CAPTURE,
     DISABLE, VERIFY_DISABLE, RESTORE_IPG, RESTORE_PACKET, VERIFY_RESTORE_IPG, VERIFY_RESTORE_PACKET
   };
   BistStep _bistStep{BistStep::SAVE_IPG};
@@ -2466,12 +2565,14 @@ private:
   bool _bistSavedIpgValid{false}, _bistSavedPacketValid{false};
   bool _bistActivity{false}, _bistLoss{false}, _bistCapturePending{false};
   bool _bistIntervalActivity{false}, _bistCapturedActivity{false};
+  bool _bistOpaqueGainPossible{false}, _bistGuideReset{false}, _bistRcHistoryLost{false};
   enum class LoopStep : uint8_t {
     IDENTIFY_STOP, READ_BMCR, READ_PHYRCR, READ_BISCR, READ_PHYSCR, CHECK_LINK,
     CLEAR_BMCR, CLEAR_BISCR, SET_FIFO, DIGITAL_BMCR, SET_BISCR, SET_MII,
     DIGITAL_0122, DIGITAL_0123, DIGITAL_0130, RESTART, WAIT_RESTART,
     VERIFY_BMCR, VERIFY_BISCR, VERIFY_ACTIVE_FIFO, RELINK, STOP_BMCR, STOP_BISCR,
-    RESTORE_BMCR, RESTORE_BISCR, RESTORE_FIFO, VERIFY_STOP_BMCR, VERIFY_STOP_BISCR, VERIFY_FIFO
+    RESTORE_BMCR, RESTORE_BISCR, RESTORE_FIFO, VERIFY_STOP_BMCR, VERIFY_STOP_BISCR, VERIFY_FIFO,
+    READ_PAIR, RESTORE_PAIR, VERIFY_PAIR
   };
   LoopStep _loopStep{LoopStep::READ_BMCR};
   LoopbackSnapshot _loopback{};
@@ -2479,6 +2580,7 @@ private:
   uint16_t _loopSavedBiscr{0};
   uint16_t _loopSavedBmcr{0};
   uint16_t _loopSavedPhyscr{0};
+  uint16_t _loopSavedPair{0}; ///< Saved DP83822 manual pair bit, including while Auto-MDIX ignores it.
   bool _loopSession{false};
   bool _loopWorking{false};
   bool _loopRestoreTail{false};
@@ -2603,7 +2705,7 @@ private:
   void _beginConfiguration(bool exchange) noexcept;
   const LinkSettings& _configurationTarget() const noexcept;
   bool _startingLoopback() const noexcept;
-  Status _startLoopback(const LoopbackOptions& options, const OperationBudget& budget, OperationToken& token, bool lineBist) noexcept;
+  Status _startLoopback(const LoopbackOptions& options, const OperationBudget& budget, OperationToken& token, bool lineBist, bool guideForcesSpeed = false) noexcept;
   void _setBistStep(BistStep step) noexcept;
   MdioBatch _bistBatch() const noexcept;
   Status _advanceBist(Status status, bool called, const MdioBatch& batch) noexcept;

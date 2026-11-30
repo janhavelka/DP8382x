@@ -137,7 +137,7 @@ inline bool decodeInterface(const FeatureArgs& args, bool p22, InterfaceSettings
   }
   const int clock = featureChoice(clockToken, "keep|clkout25|led1|pll|recovered");
   const int isolate = featureChoice(args[7], "keep|off|on");
-  if (wiring < 0 || clock < 0 || isolate < 0 || !featureNumber(args[1], 15, modeFlags) ||
+  if (wiring < 0 || clock < 0 || isolate < 0 || !featureNumber(args[1], p22 && (wiring==1 || wiring==2) ? 31U : 15U, modeFlags) ||
       !featureNumber(args[2], 3, elasticity) || !featureNumber(args[3], UINT32_MAX, bytes) ||
       !featureNumber(args[4], UINT16_MAX, ppm) || !featureNumber(args[5], p22 ? 255U : 31U, controls)) return false;
   settings.interface = wiring == 0 ? MacInterface::MII : wiring == 3 ? MacInterface::RGMII : MacInterface::RMII;
@@ -158,7 +158,7 @@ inline bool decodeInterface(const FeatureArgs& args, bool p22, InterfaceSettings
       settings.bypassRecoveredFifo=(modeFlags & 4U)!=0;
       settings.rmiiRxClk=(modeFlags & 8U)!=0;
     } else if (modeFlags) { return false; }
-    settings.repeater=settings.rxDv=false;
+    settings.repeater=settings.rxDv=(modeFlags & 16U)!=0;
     settings.enhancedRmii=(controls & 16U)!=0;
     settings.isolateMiiWhenLinked=(controls & 32U)!=0;
     settings.idleRxError=(controls & 64U)!=0;
@@ -369,7 +369,7 @@ inline void fields(const AnalogSnapshot& s, FeatureFields& out) {
 /// @param[in] s Current or cached sample. Invalid samples do not imply zero calibrated error.
 /// @param[out] out Raw measurement and provenance fields.
 inline void fields(const SignalQualitySnapshot& s, FeatureFields& out) {
-  const char* format = s.identity.declaredVariant == Variant::DP83825I ?
+  const char* format = s.identity.declaredVariant == Variant::DP83825I || isDp83822(s.identity.declaredVariant) ?
       " valid=%u stale=%u raw_mse=%u observed_valid=%u observed_us=%" PRIu64
       " context_valid=%u context_stale=%u context_up=%u last_status=%s quality=%u" :
       " valid=%u stale=%u raw_mse=%u observed_valid=%u observed_us=%" PRIu64
@@ -484,6 +484,26 @@ Status pinFeature(Access& io, Feature feature, const FeatureArgs& args, FeatureF
       const auto status = feature == Feature::MSE ? io.template read<&Core::readSignalQuality>(snapshot)
                                                  : io.template cached<&Core::signalQualitySnapshot>(snapshot);
       if (status.ok()) fields(snapshot, out);
+      return status;
+    }
+    case Feature::P22_TUNING: {
+      const int field=featureChoice(args[0],"tx-swing|te-swing|driver-class|impedance|avdd|vddio|eq-error|eq-coeff|scrambler|bad-mse|good-mse1|good-mse2|fixed-dc|eq-cal");
+      uint32_t code=0;
+      if (field<0 || !featureNumber(args[1],32767,code)) return featureInvalid();
+      if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED,"DP83822 tuning requires an exact grade");
+      const bool overrideRail=(field==4 || field==5) && code!=0;
+      if (!io.attest(overrideRail ? 3U : 1U)) return boardDenied(out);
+      const Dp83822TuningUpdate update{static_cast<Dp83822TuningField>(field),static_cast<uint16_t>(code),true,overrideRail};
+      return io.template start<&Core::startConfigureDp83822Tuning>(update);
+    }
+    case Feature::P22_TUNING_STATUS: {
+      if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED,"DP83822 tuning requires an exact grade");
+      AnalogSnapshot s{};
+      const auto status=io.template cached<&Core::analogSnapshot>(s);
+      if (status.ok()) out.set(" trust=%u stale=%u valid_mask=%u ldctrl=%u driver=%u impedance=%u rails=%u cr3=%u physcr=%u bad_mse=%u good_mse1=%u good_mse2=%u fixed_dc=%u eq_cal=%u",
+          unsigned(s.trust),unsigned(s.observedStale),unsigned(s.validMask),unsigned(s.raw[0]),unsigned(s.raw[1]),
+          unsigned(s.raw[2]),unsigned(s.raw[3]),unsigned(s.raw[4]),unsigned(s.raw[5]),unsigned(s.raw[6]),
+          unsigned(s.raw[7]),unsigned(s.raw[8]),unsigned(s.raw[9]),unsigned(s.raw[10]));
       return status;
     }
     case Feature::ANALOG: {

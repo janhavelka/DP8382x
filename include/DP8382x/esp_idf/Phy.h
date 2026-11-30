@@ -490,7 +490,11 @@ public:
   template<auto Method, class... Inputs>
   Status startFeature(const OperationBudget& budget, OperationToken& token, const Inputs&... inputs) noexcept {
     static_assert(isFeatureStart<Method>(), "Use the dedicated native route for this core operation");
-    const auto admitted = enterFeature(requiresFeatureSilence<Method>());
+    bool silence = requiresFeatureSilence<Method>();
+    if constexpr (sameProcedure<Method, &DP8382x::startBist>()) {
+      silence = ((inputs.procedure != BistProcedure::CONFIGURED) || ...);
+    }
+    const auto admitted = enterFeature(silence);
     if (!admitted.ok()) return admitted;
     const auto status = (_core.*Method)(inputs..., budget, token);
     constexpr bool observation = sameProcedure<Method, &DP8382x::startBistAcquire>() ||
@@ -645,7 +649,8 @@ private:
         &DP8382x::startConfigureInterrupts, &DP8382x::startInterruptTest, &DP8382x::stopInterruptTest,
         &DP8382x::startConfigurePower, &DP8382x::startConfigureEee,
         &DP8382x::startConfigureWake, &DP8382x::acknowledgeWake,
-        &DP8382x::startConfigureQuality, &DP8382x::startConfigureAnalog,
+        &DP8382x::startConfigureQuality, &DP8382x::startConfigureAnalog, &DP8382x::startConfigureDp83822Tuning,
+        &DP8382x::startDp83822Tdr, &DP8382x::startDp83822Alcd,
         &DP8382x::startCompliance, &DP8382x::stopCompliance, &DP8382x::startCollisionTest,
         &DP8382x::stopCollisionTest, &DP8382x::startCalibrationRecovery>();
   }

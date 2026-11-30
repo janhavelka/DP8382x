@@ -1,5 +1,59 @@
 # Manual cable capture
 
+## DP83822 copper diagnostics
+
+On DP83822I, H, IF and HF, initialize and verify the copper link profile before
+admitting a measurement. Quiesce application traffic, serialize the driver and
+provide an aggregate frame/deadline budget. Fiber admission fails before the
+clock or MDIO callbacks.
+
+`startDp83822Tdr(options, budget, token)` requires a disconnected or silent
+peer during measurement. Set `autorun=false` for manual launch on a down link.
+For a controlled link drop, set `autorun=true`, begin with a linked peer and
+arrange for it to stay quiet after disconnect. The operation saves the four
+owned vendor controls, selects TD/RD, cross-pair testing and averaging in 0170,
+then applies the three masked SNLA253 values in 0171, 0173 and 0177. It verifies
+the controls before issuing the manual command or arming CR1. The initial Done
+bit commonly reads one. Manual completion requires a delivered Start frame,
+Start clear and Done set. Autorun requires a verified arm, a linked observation
+after arming, link down and a pending diagnostic observation before completion.
+A missed transition expires the session budget with freshness unproved.
+
+Read `dp83822CableSnapshot()` before stopping. Its session token identifies the
+original start, and bit i in `validMask` identifies a delivered 0180+i word.
+The final successful observation requires all eleven words, successful CDCR
+bookends and a down link. A failed test can still deliver every raw word.
+`decodeDp83822Peak(snapshot, receivePair, peak, result)` decodes one of five
+peaks per enabled pair. For example, 0182 holds TD5 in the low byte and RD1
+in the high byte. Magnitudes use seven bits per byte. Polarity, cross detection
+and excess counts come from 018A. Location or amplitude code 0C suppresses
+distance interpretation. The SNLA253 location formula places sample 33 hex at
+about 36.31 metres. This estimates the distance to an impedance discontinuity.
+Interpreting it as cable length requires a known open end and an unbroken cable.
+Physical amplitude calibration and measured distance accuracy remain open.
+[TI SNLA253 §2.3](reference/source/TI-DP83822-TDR-SNLA253.pdf)
+
+`startDp83822Alcd(true, budget, token)` requires an active copper link. The
+owner verifies idle and issues the 0155[15] command once, preserving the
+writable reserved low nibble. It observes busy followed by idle, retains the
+0155 sum in bits 11:4, reads 0215 PGA bits 3:0 and 021D FAGC bits 11:0, and
+checks the link again. Baseline BMSR reads clear prior link-loss history. A
+new latched loss withholds freshness even if the link has already recovered.
+Each delivered gain word has independent validity.
+Idle with no observed busy leaves the sample inconclusive. No physical
+conversion or maximum silicon execution time is established.
+[SNLS505H tables 8-50, 8-66 and 8-67](reference/source/TI-DP83822-SNLS505H.pdf)
+
+Take the operation result before submitting `stopCableTest` with a separate
+budget. TDR requires stop after any possible tuning mutation, even after a
+successful capture. ALCD releases ownership after a verified successful
+measurement and otherwise retains possible command effects for recovery. Stop
+uses HARD reset and the driver's owned replay order. For TDR it also checks
+disarming and reads back the four saved fields. Keep both the primary result
+and the restoration result. A failed restoration leaves maintenance active.
+
+## DP83826 manual capture
+
 The [typed diagnostic CLI](cli.md#typed-diagnostics) exposes manual recipe and raw tuning, cached capture and interpretation, and separate autorun controls.
 
 `startCableTest`, `startCableAcquire` and `stopCableTest` use the existing

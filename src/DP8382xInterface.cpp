@@ -121,8 +121,13 @@ Status DP8382x::_validateInterface(const InterfaceSettings& settings) const noex
         (settings.bypassRecoveredFifo && !settings.rmiiRxClk)) {
       return interfaceConfig("Requested DP83822 field conflicts with its interface or clock source");
     }
-    if (settings.clockOutput != ClockOutput::UNOWNED || settings.rxDv || settings.observePin31 ||
-        settings.repeater || settings.repeaterWiringAdmitted) {
+    // Figures 7-7/8 use the dedicated RX_DV pin crossed to peer TX_EN.
+    // The board supplies both ends and either crossed leader clock or common XI.
+    if (settings.repeater && (!rmii || _config.medium != Medium::COPPER || !settings.rxDv ||
+        !settings.repeaterWiringAdmitted || settings.isolate || settings.bypassRecoveredFifo ||
+        settings.rmiiRxClk)) { return interfaceConfig("Repeater requires admitted crossed RX_DV and a stable RMII reference"); }
+    if (settings.clockOutput != ClockOutput::UNOWNED || settings.rxDv != settings.repeater || settings.observePin31 ||
+        settings.repeaterWiringAdmitted != settings.repeater) {
       return interfaceConfig("Requested output is outside the DP83822 profile");
     }
     if (!settings.dp83822CompatibilityOwned && (settings.enhancedRmii || settings.fastRxDv ||

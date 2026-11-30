@@ -36,13 +36,15 @@ inline bool loopOptions(Variant variant, LoopbackMode mode, LinkSpeed selectedSp
       if (flags != 0U && (flags != LINE_TRANSMIT || selectedSpeed != LinkSpeed::MBPS_100)) return false;
       break;
     case LoopbackMode::PCS_INPUT:
-      if (flags != 0U || selectedSpeed != LinkSpeed::MBPS_10) return false;
+      if (flags != 0U || (!isDp83822(variant) && selectedSpeed != LinkSpeed::MBPS_10)) return false;
       break;
     case LoopbackMode::PCS_OUTPUT:
       if (flags != 0U) return false;
       break;
     case LoopbackMode::DIGITAL:
-      if ((flags != HARD_EXIT && !(variant == Variant::DP83825I && flags == 0)) || selectedSpeed != LinkSpeed::MBPS_100) return false;
+      if (isDp83822(variant)) {
+        if (flags != 0U) return false;
+      } else if ((flags != HARD_EXIT && !(variant == Variant::DP83825I && flags == 0)) || selectedSpeed != LinkSpeed::MBPS_100) return false;
       break;
     case LoopbackMode::ANALOG:
       if (flags != TERMINATED) return false;
@@ -126,13 +128,15 @@ inline void electricalFields(const ElectricalSnapshot& state, FeatureFields& out
 
 template<class Access>
 Status startBist(Access& io, const FeatureArgs& args) {
-  const int mode = featureChoice(args[0], "off|single|checker|both");
+  const int mode = featureChoice(args[0], "off|single|checker|both|generator");
   const int counter = featureChoice(args[1], "saturate|wrap");
-  const int path = args.size() > 6U ? featureChoice(args[6], "line|digital|analog|external") : 0;
+  const int path = args.size() > 6U ? featureChoice(args[6], "line|digital|analog|external|analog-guide|partner-guide|partner-reverse") : 0;
   uint32_t bytes = 0, gap = 0, flags = 0;
   uint64_t observation = 0;
+  const bool code = args[3].substr(0, 4) == "raw=";
+  if (code && !isDp83822(io.variant())) return featureInvalid();
   if (mode < 0 || counter < 0 || path < 0 || !featureNumber(args[2], 2047, bytes) ||
-      !featureNumber(args[3], 1020, gap) || (gap % 4U) != 0U ||
+      !featureNumber(code ? args[3].substr(4) : args[3], code ? 255 : 1020, gap) || (!code && (gap % 4U) != 0U) ||
       !featureNumber(args[4], observation) || observation == 0U ||
       (args.size() > 7U && !featureNumber(args[7], 31, flags))) return featureInvalid();
   const auto selectedSpeed = speed(args[5]);
@@ -141,10 +145,23 @@ Status startBist(Access& io, const FeatureArgs& args) {
   options.mode = static_cast<BistMode>(mode);
   options.counterMode = static_cast<BistCounterMode>(counter);
   options.packetBytes = static_cast<uint16_t>(bytes);
-  options.interPacketGapBytes = static_cast<uint16_t>(gap);
+  if (code) options.ipgCode = static_cast<uint16_t>(gap);
+  else options.interPacketGapBytes = static_cast<uint16_t>(gap);
   options.observationUs = observation;
   options.useLoopback = path != 0;
-  if (options.useLoopback) {
+  if (path >= 4) {
+    if (!isDp83822(io.variant()) || flags != (path == 4 ? HARD_EXIT | TERMINATED :
+                                               path == 5 ? HARD_EXIT : HARD_EXIT | PEER_READY)) return featureInvalid();
+    options.procedure = path == 4 ? BistProcedure::ANALOG_GUIDE :
+                        path == 5 ? BistProcedure::PARTNER_GUIDE : BistProcedure::PARTNER_REVERSE;
+    options.useLoopback = path != 5;
+    options.loopback.mode = path == 4 ? LoopbackMode::ANALOG : path == 5 ? LoopbackMode::EXTERNAL : LoopbackMode::REVERSE;
+    options.loopback.speed = selectedSpeed;
+    options.loopback.allowHardResetExit = options.loopback.maintenanceAdmitted = true;
+    options.loopback.termination100Ohm = path == 4;
+    options.loopback.partnerReady = path == 6;
+    options.loopback.reverseFifoDepth = path == 6 ? 1 : 0;
+  } else if (options.useLoopback) {
     constexpr LoopbackMode paths[] = {LoopbackMode::EXTERNAL, LoopbackMode::DIGITAL, LoopbackMode::ANALOG,
                                       LoopbackMode::EXTERNAL};
     if (!loopOptions(io.variant(), paths[path], selectedSpeed, flags, 0, options.loopback)) return featureInvalid();
@@ -223,10 +240,10 @@ Status diagnosticFeature(Access& io, Feature feature, const FeatureArgs& args, F
     }
     case Feature::BIST_START: return diagnostic_detail::startBist(io, args);
     case Feature::BIST_READ: {
-      const int evidence = args.size() == 0 ? 0 : featureChoice(args[0], "none|single|stimulus|both");
+      const int evidence = args.size() == 0 ? 0 : featureChoice(args[0], "none|single|stimulus|both|peer");
       if (evidence < 0) return featureInvalid();
       if (evidence != 0 && !io.attest(static_cast<uint32_t>(evidence))) return featureDenied();
-      return io.template start<&Core::startBistAcquire>(BistObservation{(evidence & 1) != 0, (evidence & 2) != 0});
+      return io.template start<&Core::startBistAcquire>(BistObservation{(evidence & 1) != 0, (evidence & 2) != 0, evidence == 4});
     }
     case Feature::BIST_STOP: return io.template start<&Core::stopBist>();
     case Feature::BIST_STATUS: {
@@ -275,8 +292,47 @@ Status diagnosticFeature(Access& io, Feature feature, const FeatureArgs& args, F
       if (status.ok()) autorunFields(state, out);
       return status;
     }
+    case Feature::P22_TDR: {
+      const int trigger=featureChoice(args[0],"manual|auto"), pair=featureChoice(args[1],"td|rd|both");
+      const int cross=featureChoice(args[2],"cross|same");
+      uint32_t avg=0;
+      if (trigger<0 || pair<0 || cross<0 || !featureNumber(args[3],6,avg)) return featureInvalid();
+      if (!io.attest(3U)) return featureDenied();
+      Dp83822TdrOptions options{true,true,trigger==1,cross==1,pair==1,pair==0,static_cast<uint8_t>(avg)};
+      return io.template start<&Core::startDp83822Tdr>(options);
+    }
+    case Feature::P22_ALCD:
+      if (!io.attest(1U)) return featureDenied();
+      return io.template start<&Core::startDp83822Alcd>(true);
+    case Feature::P22_CABLE_STATUS:
+    case Feature::P22_PEAK: {
+      Dp83822CableSnapshot s{};
+      if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED,"DP83822 cable snapshot requires an exact grade");
+      const auto status=io.template cached<&Core::dp83822CableSnapshot>(s);
+      if (!status.ok()) return status;
+      if (feature==Feature::P22_PEAK) {
+        const int pair=featureChoice(args[0],"td|rd");
+        uint32_t index=0;
+        if (pair<0 || !featureNumber(args[1],5,index) || !index) return featureInvalid();
+        Dp83822Peak peak{};
+        const auto decoded=decodeDp83822Peak(s,pair==1,static_cast<uint8_t>(index),peak);
+        if (decoded.ok()) out.set(" location=%u amplitude=%u negative=%u crossed=%u excess=%u estimate_valid=%u estimate_mm=%ld",
+            unsigned(peak.location),unsigned(peak.amplitude),unsigned(peak.negative),unsigned(peak.crossed),
+            unsigned(peak.excess),unsigned(peak.estimateValid),static_cast<long>(peak.metres*1000.0));
+        return decoded;
+      }
+      out.set(" session_op=%" PRIu64 " alcd=%u autorun=%u fresh=%u status_valid=%u status_word=%u possible=%u accepted=%u busy=%u up=%u drop=%u loss=%u command_time_valid=%u command_us=%" PRIu64 " status_time_valid=%u status_us=%" PRIu64 " valid_mask=%u pga_valid=%u pga=%u fagc_valid=%u fagc=%u words=%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x",
+          s.sessionToken,unsigned(s.alcd),unsigned(s.autorun),unsigned(s.fresh),unsigned(s.statusValid),unsigned(s.statusWord),
+          unsigned(s.commandPossible),unsigned(s.commandAccepted),unsigned(s.busyObserved),unsigned(s.linkUpObserved),
+          unsigned(s.linkDropObserved),unsigned(s.linkLossObserved),unsigned(s.commandTimeValid),s.commandAtUs,
+          unsigned(s.statusTimeValid),s.statusAtUs,unsigned(s.validMask),unsigned(s.pgaValid),unsigned(s.pgaWord),
+          unsigned(s.fagcValid),unsigned(s.fagcWord),unsigned(s.words[0]),unsigned(s.words[1]),unsigned(s.words[2]),
+          unsigned(s.words[3]),unsigned(s.words[4]),unsigned(s.words[5]),unsigned(s.words[6]),unsigned(s.words[7]),
+          unsigned(s.words[8]),unsigned(s.words[9]),unsigned(s.words[10]));
+      return status;
+    }
     case Feature::COMPLIANCE_START: {
-      const int mode = featureChoice(args[0], "tx100|nlp10|prbs10|pattern10|count100");
+      const int mode = featureChoice(args[0], "tx100|nlp10|prbs10|pattern10|count100|cable-break|cable-break-eee-off");
       const int pair = featureChoice(args[1], "mdi|mdix");
       uint32_t pattern = 0, flags = 0;
       if (mode < 0 || pair < 0 || !featureNumber(args[2], mode == 4 ? 31U : mode == 3 ? 13U : 0U, pattern) ||

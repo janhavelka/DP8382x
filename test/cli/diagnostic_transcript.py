@@ -53,6 +53,76 @@ class DiagnosticTranscript(unittest.TestCase):
         self.assert_writes_in_order(writes(result.stderr), [(31, 0, 0x6100), (31, 0x16, 0x0144),
                                                            (31, 0x16, 0x0100), (31, 0, 0x2100)])
 
+    def test_dp83822_copper_cable_sessions(self):
+        for grade in ("DP83822I", "DP83822H", "DP83822IF", "DP83822HF"):
+            for alcd in (False, True):
+                with self.subTest(grade=grade, alcd=alcd):
+                    command = b"diagnostics alcd" if alcd else b"diagnostics tdr manual both cross 2"
+                    output = invoke(PROFILE + command + b"\ndiagnostics tdr-status\n" +
+                                    (b"" if alcd else b"diagnostics peak td 1\ndiagnostics cable-stop\n"),
+                                    "--variant", grade, "--mii", "--partner", "100-full" if alcd else "down", ATTEST, TRACE)
+                    rows = records(output.stdout)
+                    started = self.terminal(rows, 2)
+                    snap = self.terminal(rows, 3, cooperative=False)
+                    self.assertEqual((snap["fresh"], snap["session_op"], snap["accepted"]), ("1", started["op"], "1"))
+                    self.assertLessEqual(int(snap["command_us"]), int(snap["status_us"]))
+                    if alcd:
+                        self.assertEqual((snap["busy"], snap["pga_valid"], snap["fagc_valid"]), ("1", "1", "1"))
+                    else:
+                        self.assertEqual(int(snap["valid_mask"]), 2047)
+                        peak = self.terminal(rows, 4, cooperative=False)
+                        self.assertEqual(int(peak["location"]), 51)
+                    stop = started if alcd else self.terminal(rows, 5)
+                    self.assertEqual((stop["persistent_restored"], stop["cleanup_owed"]), ("1", "0"))
+
+    def test_dp83822_bist_guides(self):
+        profiles = (("both saturate 1518 raw=125 1000 100 analog-guide 18", 0x3108),
+                    ("both wrap 1518 raw=125 1000000 100 partner-guide 16", 0x7100),
+                    ("off saturate 1518 raw=125 1000000 100 partner-reverse 20", 0x0110))
+        for arguments, word in profiles:
+            with self.subTest(arguments=arguments):
+                output = invoke(PROFILE + f"diagnostics bist-start {arguments}\n".encode(),
+                                "--variant", "DP83822I", "--mii", ATTEST, TRACE)
+                self.terminal(records(output.stdout), 2)
+                self.assert_writes_in_order(writes(output.stderr), [(31,31,0x8000),(31,0,0x2100),(31,22,word)])
+
+    def test_dp83822_electrical_profiles(self):
+        recipe = [(0x1F,0x8000),(0xB,0x120F),(0x101,0x2082),(0x106,0xD4FD),(0x107,0x0605),
+                  (0x126,0x462B),(0x4D4,0x3322),(0x121,0x0A00),(0x122,0x0400),(0x123,0x0200),
+                  (0x10F,0x0100),(0x111,0x6009),(0x129,0x009F),(0x130,0x470A),(0x410,0x6000),
+                  (0x416,0x1070),(0x418,0x3F00),(0x450,0x2141),(0x3F,0xB40F),(0x40D,0x000E)]
+        for grade in ("DP83822I", "DP83822H", "DP83822IF", "DP83822HF"):
+            for optional in (False, True):
+                mode = "cable-break-eee-off" if optional else "cable-break"
+                output = invoke(PROFILE + f"diagnostics compliance-start {mode} mdi 0 3\n".encode() +
+                                b"diagnostics compliance-stop\nrecovery reinitialize\n", "--variant", grade, "--mii", ATTEST, TRACE)
+                rows = records(output.stdout)
+                self.assertEqual(self.terminal(rows, 2)["cleanup_owed"], "1")
+                self.assertEqual(self.terminal(rows, 3)["persistent_restored"], "0")
+                self.assertEqual(self.terminal(rows, 4, "CONFIG_MISMATCH")["cleanup_owed"], "1")
+                trace = [(reg, val) for dev, reg, val in writes(output.stderr) if dev == 31]
+                first = trace.index((0x1F,0x8000))
+                expected = recipe + ([(0x4D1,0x0182)] if optional else []) + [(0x1F,0x4000)]
+                self.assertEqual(trace[first:first+len(expected)], expected)
+            for mode, count in (("tx100",1),("nlp10",1),("prbs10",1),("pattern10",14),("count100",32)):
+                for code in range(count):
+                    pair = "mdix" if code % 2 or mode == "prbs10" else "mdi"
+                    with self.subTest(grade=grade,mode=mode,code=code):
+                        output = invoke(PROFILE + f"diagnostics compliance-start {mode} {pair} {code} 3\n".encode(),
+                                        "--variant", grade, "--mii", ATTEST, TRACE)
+                        self.terminal(records(output.stdout), 2)
+                        trace = writes(output.stderr)
+                        self.assert_writes_in_order(trace, [(31,0x1F,0x8000),
+                            (31,0,0x2100 if mode in ("tx100","count100") else 0x0100),
+                            (31,0x19,0x4021 if pair == "mdix" else 0x0021)])
+                        if mode == "prbs10":
+                            self.assert_writes_in_order(trace, [(31,0x16,0x7108),(31,0x1F,0x4000)])
+                        elif mode == "pattern10":
+                            self.assertIn((31,0x27,0x10|code),trace)
+                        elif mode == "count100":
+                            high = (code & 16) << 1
+                            self.assert_writes_in_order(trace, [(31,0x428,high),(31,0x27,code&15),(31,0x428,high|16)])
+
     def test_digital_loopback_exact_companion_recipe_and_hard_exit(self):
         result = invoke(PROFILE + b"diagnostics loopback-start digital 100 16\n"
                         b"diagnostics loopback-stop\n", ATTEST, TRACE)

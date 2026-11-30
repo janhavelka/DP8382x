@@ -88,3 +88,34 @@ scripts/idf.cmd -C test/esp_idf/adapter_link -B C:/esp/build/dp8382x-loop/64l -D
 scripts/idf.cmd -C examples/esp_idf/basic -B C:/esp/build/dp8382x-loop/56b build
 scripts/idf.cmd -C examples/esp_idf/owner -B C:/esp/build/dp8382x-loop/56o build
 ```
+
+## Phase (b) implementation
+
+The wrapper committed the two-file planning request as 86c1e3d148c59de49b9c0d3e09ad298082550dfc, parent 97aefae7fe5ea5b149b807cefd9d214e61dec553, and confirmed main equaled origin/main at 09:19:31 Prague time. The implementation and checks below use that base with the phase (b) worktree. The clean committed implementation SHA belongs to the next wrapper receipt.
+
+| Procedure | Implementation and executing evidence |
+| --- | --- |
+| Loopback and BIST | The existing owner now handles exact-grade copper paths, IF/HF optical reverse, raw IPG, independent generator/checker operation and all three SNLA437A guide roles. Each peer has its own owner. Acquisition after peer verification waits at least one second. A possibly consumed BISCR event survives release failure. A possible 030B gain write prevents a restored verdict after HARD. The three p22_loop_bist suites exercise both media, 2,048 packet sizes, all 256 gap codes, frame and release failures, cancellation and clock boundaries. |
+| TDR and ALCD | The separate cable snapshot retains token, timestamps, partial words and masks. Manual TDR waits for Start clear and Done set. Autorun correlates arming with a link drop and pending hardware. The packed TD5/RD1 boundary, seven-bit magnitudes, invalid samples and the 36.31 m example have literal tests. ALCD checks busy, completion and latched loss, then returns raw sum/PGA/FAGC. The p22_cable suite covers every primary and HARD restoration frame. |
+| Quality, DSP and electrical | Linked copper MSE uses a six-frame observation. The raw range 020A through 033B is inclusive. Fourteen persistent fields share the existing analog replay path. Each update preserves neighboring bits and subsequent updates retain earlier intent. Nominal mVpp and hundredths of an ohm follow the exact tables. Protected gain, filter and timer cells retain their ledger restrictions. The p22_quality_tuning suite checks four grades, numeric boundaries, no-link and partial-transfer failures. |
+| Cable-break and compliance | The 21/22-write script checks reset-strap link mode against the verified entry profile. An opaque write that may have landed preserves cleanup debt across software replay. The p22_cable_break_failures suite cuts each transfer in the full recipe. The compiled diagnostic transcript verifies both ordered scripts, all 14 pattern codes and all 32 split counts on each grade, plus the 7108 PRBS10 word and reset sequence. |
+| Repeater and fixture | The RMII interface owner verifies a locally admitted crossed side with leader or follower reference. The replay runner checks its exact frame count. The MSE and four loopback campaigns also use the exact-grade declaration, preserving replay of earlier recordings. CLI transcripts cover diagnostic starts, cached cable words, peak interpretation, tuning and opaque restoration. |
+
+Two implementation workers using the session model handled the separate cable and loopback/BIST state machines and their literal tests. The lead integrated the collector, public and native routes, remaining procedures, fixture and runner, and checked the combined diff against the entry brief. Independent implementation review belongs to phase (c). The full registered host suite includes the previous-family campaigns and interruption tests.
+
+No physical fixture was operated. Cable amplitude, ALCD conversion, analog accuracy, optical behavior, break timing, repeater reach and compliance waveforms remain unqualified. The two opaque recipes require external reset or power disposition and subsequent verification before normal traffic. Refer to the [cable](../../cable.md), [BIST](../../bist.md), [electrical](../../electrical.md) and [interface](../../interface-clock.md) guides for use and restoration.
+
+### Phase (b) verification receipts
+
+The verification commands above used the local GCC 15.1 Release and UBSan builds. Logs below are relative to build/p66-b. Each named CTest invocation used --output-on-failure and --no-tests=error.
+
+| Layer | Result and log |
+| --- | --- |
+| Host and fixture | PASS. cmake --build build/p63-baseline --parallel 4 and ctest --test-dir build/p63-baseline -j 4 completed 645/645, including CLI, campaign replay, interruptions, four-grade diagnostics and previous-family suites. See accepted-release-build.log and accepted-release.log. |
+| Instrumented host | PASS. GCC UBSan trap build; ctest --test-dir build/p64-ubsan -R '^p22_\|cli_diagnostic_transcript\|cli_pin_transcript' completed 38/38. See accepted-ubsan-build.log and accepted-ubsan.log. |
+| Native host and consumer | PASS. The four pinned native targets built and native_factory/native_cli_ completed 23/23. Both portable tests-OFF consumers passed. See final-native.log and final-consumer.log. Fresh export consumption is scheduled on reviewed inputs in phase (d). |
+| SDK link | PASS. The three ESP32-P4 builds using the pinned v6.1 wrapper completed. See link-64l.log, link-56b.log and link-56o.log. The IF/RMII leader adapter binary was 448400 bytes; the basic and owner binaries were 776112 and 654528 bytes. linked-images.log contains six SHA-256 digests and confirms the base SHA in both ELF and binary for all three worktree builds. |
+| Python and documentation | PASS. Python discovery ran 308 tests, 69 skipped by that invocation. The compiled fixture CTests ran separately. Doxygen checked 316 pages and two negative fixtures. Reference, ledger, generated-version and whitespace checks passed. See final-python.log, final-doxygen.log, final-references.log, ledger.log and version.log. |
+| Remote and physical | NOT RUN. Remote CI belongs to 71. No bench, serial, power or network fixture action was taken. |
+
+Integration checks caught premature BIST activity in older-grade start records, a missing native typed route, a missing reverse-FIFO reset default in the fixture and a runner count that assumed two additional RMII GPIO writes. The final runs above include those corrections. An earlier concurrent host run timed out in the simulated serial manifest-sync case; the final complete run passed that test.

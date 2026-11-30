@@ -26,6 +26,9 @@ struct Controller {
   int corruptFrame{-1}; uint16_t corruptMask{0x0010};
   bool failAfterEffect{true}, locked{false}, staleDone{false}, neverDone{false}, cableFail{false}, noDone{false};
   bool changeAfterPeak{false};
+  bool p22{false}, alcdActive{false}, missBusy{false}, loseLink{false}, transientLoss{false}, lowLatch{false};
+  uint16_t p22Sor{0x0FC3}, p22Rcsr{0x0041};
+  unsigned alcdReads{0}, armedLinkReads{0};
   Driver* competitor{nullptr}; unsigned exclusions{0};
   Controller() { defaults(); }
   void defaults() {
@@ -34,6 +37,11 @@ struct Controller {
     words[22]=0x0100; words[30]=0x0102;
     ext[0x030E]=0x8400; ext[0x0456]=0x0008;
     ext[0x0467]=0x1234; ext[0x0468]=0x5678;
+    if (p22) {
+      words[23]=p22Rcsr; ext[0x0467]=p22Sor; ext[0x0468]=0; words[30]=2;
+      ext[0x0155]=0x0FE9; alcdActive=false; alcdReads=armedLinkReads=0;
+      words[0]=0x2100;
+    }
   }
   Config config(uint32_t phy=1, MacInterface interface=MacInterface::RMII) {
     Config c; c.variant=test::declaredVariant; c.interface=interface; c.phyAddress=phy;
@@ -45,6 +53,26 @@ struct Controller {
     if(target==3) return id2;
     if(target==0) words[0]&=0x7DFF;
     if(target==31) words[31]=0;
+    if (p22) {
+      if (target==1) {
+        const bool up=(words[16]&1U) && !lowLatch; lowLatch=false; return up?4:0;
+      }
+      if (target==0x10 && (words[9]&0x0100U) && ++armedLinkReads>=2) {
+        if (words[16]&1U) { words[30]=0x8002; }
+        words[16]=0;
+      }
+      if (target==30 && (words[30]&0x8000U)) {
+        if (++cdcrReads==1 && !missBusy) { return 0x8002; }
+        words[30]=cableFail?3:2;
+      }
+      if (target==0x0155 && alcdActive) {
+        if (++alcdReads==1 && !missBusy) { return 0x1FE9; }
+        return 0x0AB9;
+      }
+      if (target==0x021D && loseLink) { words[16]=0; }
+      if (target==0x021D && transientLoss) { lowLatch=true; }
+      return target<32U?words[target]:ext[target];
+    }
     if(target==30 && (words[30]&0x8000U)!=0U) {
       ++cdcrReads;
       if(staleDone) return 0x0102;
@@ -61,13 +89,20 @@ struct Controller {
     CHECK(!(target>=0x0181 && target<=0x0184) && !(target>=0x0186 && target<=0x0189));
     return target<32U?words[target]:ext[target];
   }
-  uint16_t read(uint8_t reg) { return readTarget(reg==14 && selector==0x401F?address:reg); }
+  uint16_t read(uint8_t reg) {
+    if (p22 && reg==14 && (selector==0x4003 || selector==0x4007)) { return 0; }
+    return readTarget(reg==14 && selector==0x401F?address:reg);
+  }
   void write(uint8_t reg,uint16_t value) {
-    if(reg==13) { CHECK(value==0x001F || value==0x401F); selector=value; return; }
-    if(reg==14 && selector==0x001F) { address=value; return; }
+    if(reg==13) {
+      CHECK(value==0x001F || value==0x401F || (p22 && (value==3 || value==7 || value==0x4003 || value==0x4007)));
+      selector=value; return;
+    }
+    if(reg==14 && (selector&0x4000U)==0U) { address=value; return; }
     const uint16_t target=reg==14?address:uint16_t{reg};
     CHECK(writeCount<writes.size()); writes[writeCount++]={target,value};
-    if(target==31 && value==0x8000) { ++hardResets; defaults(); words[0]=0x3500; return; }
+    if (p22 && target==0x0155) { CHECK(value==0x8009); alcdActive=true; return; }
+    if(target==31 && value==0x8000) { ++hardResets; defaults(); words[0]=p22?0x2100:0x3500; return; }
     if(target==30) {
       CHECK((value&0x4000U)==0U);
       words[30]=value;
@@ -87,6 +122,7 @@ struct Controller {
       const auto& q=batch.frames[i]; auto& f=r.frames[i]; uint16_t value=q.value;
       if(q.readIndex!=NO_READ_INDEX) {
         CHECK(q.kind==FrameKind::WRITE && q.readIndex<i && r.frames[q.readIndex].valueValid);
+        if (!q.acceptsRead(r.frames[q.readIndex].value)) { r.status=Status::Error(Err::CONFIG_MISMATCH,"RMW prerequisite"); break; }
         value=static_cast<uint16_t>((r.frames[q.readIndex].value&q.preserveMask)|q.value);
       }
       const uint16_t target=q.registerAddress==14 && b.selector==0x401F?b.address:uint16_t{q.registerAddress};
@@ -641,9 +677,10 @@ void interpretation() {
     CableDiagnosis sentinel;sentinel.metres=999;CHECK(!interpretCable(bad,delay,sentinel).ok() && sentinel.metres==999);
   }
 }
+#include "p22_cable.inc"
 } // namespace
 int main(int argc,char** argv) {
   const test::Suite suites[]={{"matrix",matrix},{"raw",raw},{"admission",admission},{"capture",capture},
-    {"failures",failures},{"lifecycle",lifecycle},{"timing",timing},{"interpretation",interpretation}};
+    {"failures",failures},{"lifecycle",lifecycle},{"timing",timing},{"interpretation",interpretation},{"p22",p22Cable}};
   return test::runVariantSuites(argc,argv,suites);
 }

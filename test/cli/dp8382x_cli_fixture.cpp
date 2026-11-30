@@ -218,13 +218,13 @@ struct Bus {
     words[25] = 0x8001;
     words[27] = 0x007D;
     words[28] = 0x05EE;
-    words[30] = p25 ? 0x0002 : 0x0102; // A pre-existing TDR done bit alone does not prove freshness.
+    words[30] = (p25 || p22) ? 0x0002 : 0x0102; // A pre-existing TDR done bit alone does not prove freshness.
     vendor[0x0025] = 0x0001;
     vendor[0x002A] = 0x7998;
     vendor[0x0117] = 0x8147;
     vendor[0x0131] = 0x2284;
     vendor[0x0170] = 0x4010; // Valid saved TDR tuning for restoration.
-    vendor[0x0180] = 6;
+    vendor[0x0180] = p22 ? 0x0C33 : 6;
     vendor[0x0185] = 68;
     vendor[0x0218] = 0x1234;
     if (p25) vendor[0x0333] = 0x520B;
@@ -351,6 +351,7 @@ struct Bus {
       case 20: words[address] &= 0xFF00U; break;
       case 21: words[address] = 0; break;
       case 22:
+        if (p22) words[address] &= 0xFBFFU; // BISCR sync loss is read-clear.
         // Simulated active/locked bits follow the test mode, separate from controls.
         if ((word & 0x1000U) != 0U) word |= 0x0200U;
         if ((word & 0x2000U) != 0U) word |= 0x0800U;
@@ -359,7 +360,7 @@ struct Bus {
       case 30:
         if ((word & 0x8000U) != 0U && !holdTdr) {
           if (tdrPolls++ == 0U) word &= 0xFFFDU;
-          else words[address] = word = p25 ? 0x0002 : 0x0102;
+          else words[address] = word = (p25 || p22) ? 0x0002 : 0x0102;
         }
         break;
       default: break;
@@ -376,6 +377,7 @@ struct Bus {
       if (p25 && offset == 0x0308U) return static_cast<uint16_t>((vendor[offset] & 0xFFFEU) | ((vendor[0x0302] >> 6U) & 1U));
       if (!aGrade && !p25 && offset == 0x0308U) return (vendor[0x0302] & 0x0040U) != 0U ? 1U : 0U;
       const auto word = vendor[offset];
+      if (p22 && offset == 0x0155U) vendor[offset] &= 0xEFFFU; // One observed busy sample per accepted command.
       if (offset == 0x04A1U) vendor[offset] &= 0xFF00U; // RXFS selector survives status consumption.
       return word;
     }
@@ -404,7 +406,8 @@ struct Bus {
         if (p22 && value == 0x4000U && (words[10] & 0x4000U)) linkLatchedLow = fxLatchLow;
         if (value == 0x8000U) {
           words[0] = 0x3100;
-          words[17] = 0;
+          // SNLS505H table 8-17: reverse FIFO resets to code 01 (five nibbles).
+          words[17] = p22 ? 0x0100 : 0;
           if (p22) {
             words[23]=rcsrReset;
             vendor[0x42]=vendor[0x463]=0;
@@ -424,7 +427,7 @@ struct Bus {
           words[24] = aGrade ? 0x0400 : 0;
           words[27] = 0x007D;
           words[28] = 0x05EE;
-          words[30] = p25 ? 0x0002 : 0x0102;
+          words[30] = (p25 || p22) ? 0x0002 : 0x0102;
           vendor[0x0027] = 0;
           vendor[0x030E] = 0x8400;
           vendor[0x04D1] = 0x0080;
@@ -440,7 +443,7 @@ struct Bus {
         if ((value & 0x8000U) != 0U) { bistCaptured = bistErrors; bistErrors = 0; }
       } else if (address == 30) {
         // CDCR[1:0] are hardware status on A. Command writes cannot erase them.
-        words[address] = (aGrade || p25) ? static_cast<uint16_t>((value & 0xFFFCU) | (words[address] & 3U)) : value;
+        words[address] = (aGrade || p25 || p22) ? static_cast<uint16_t>((value & 0xFFFCU) | (words[address] & 3U)) : value;
         if ((value & 0x8000U) != 0U) tdrPolls = 0;
       } else {
         // The AN restart bit clears independently of the modeled partner.
@@ -454,6 +457,7 @@ struct Bus {
         value = static_cast<uint16_t>((value & 0xF7FFU) | (value & vendor[target] & 0x0800U));
         if ((value & 0x0080U) != 0U) vendor[0x04A1] |= 0x1000U;
       }
+      if (p22 && target == 0x0155U && (value & 0x8000U)) value = 0x12A0;
       if (p22 && target == 0x0042U) value &= 0x000FU; // Model W1S acceptance separately from stable operand readback.
       if (p22 && target == 0x04A1U) value = (value & 0x1000U) | ((value | vendor[target]) & 0x00E3U);
       vendor[target] = value;

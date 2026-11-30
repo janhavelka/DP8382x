@@ -80,7 +80,11 @@ struct Controller {
       if(devad==3)mmd3[target]=value;else mmd7[target]=static_cast<uint16_t>(value^(corruptAdvertisement?1U:0U));
       return;
     }
-    if(target==31 && value==0x8000) { ++hard;defaults();return; }
+    if(target==31 && value==0x8000) {
+      const auto strap=ext[0x0467]; ++hard; defaults();
+      if (isDp83822(declared)) ext[0x0467]=strap;
+      return;
+    }
     if(target==0 && value==0x8000) { words[0]=0x3100;words[9]=words[10]=words[17]=0;words[23]=boardInterface==MacInterface::MII?0x0041:0x0061;return; }
     if(target==26)CHECK((value&0x0010U)==0U);
     if(target==23)CHECK((value&0x000CU)==0U);
@@ -258,6 +262,76 @@ void p22InterruptPolicy(bool quality) {
   else CHECK((bus.words[4]&0xADFFU)==0x25E1 && (bus.words[11]&0x0060U)==0x40);
 }
 
+void p22Procedures() {
+  test::declaredVariant=Variant::DP83822I;
+  for (int offset=0;offset<6;++offset) {
+    Controller b; Driver d; startP22(d,b); LinkSnapshot link; SignalQualitySnapshot sample;
+    CHECK(d.readLinkStatus(link,{1000000,32}).ok());
+    b.failFrame=static_cast<int>(b.frames)+offset;
+    CHECK(d.readSignalQuality(sample,{1000000,6}).is(Err::MDIO_TIMEOUT));
+    CHECK(!sample.valid && d.signalQualitySnapshot().stale && b.calls==b.releases);
+  }
+  for (int offset=0;offset<16;++offset) {
+    Controller b; Driver d; startP22(d,b); OperationToken token;
+    b.failFrame=static_cast<int>(b.frames)+offset;
+    CHECK(d.startConfigureDp83822Tuning({Dp83822TuningField::MAC_IMPEDANCE,8,true,false},budget(),token).inProgress());
+    CHECK(drain(d,b,token).is(Err::MDIO_TIMEOUT));
+    const auto failure=take(d,token);
+    CHECK(!failure.persistentRestored && failure.cleanupOwed==(offset>=11) && b.calls==b.releases);
+  }
+  constexpr uint16_t impedance[]={9925,9113,8424,7831,7317,6865,6466,6111,5807,5518,5257,5020,4803,4604,4420,4251};
+  for (const auto grade : {Variant::DP83822I,Variant::DP83822H,Variant::DP83822IF,Variant::DP83822HF}) {
+    test::declaredVariant=grade;
+    Controller bus; Driver driver; startP22(driver,bus);
+    OperationToken token;
+    SignalQualitySnapshot sample{};
+    CHECK(driver.readSignalQuality(sample,{1000000,6}).is(Err::RESULT_NOT_AVAILABLE));
+    LinkSnapshot link{};
+    CHECK(driver.readLinkStatus(link,{1000000,32}).ok() && link.linkUp);
+    constexpr uint16_t samples[]={0x0209,0x020A,0x033B,0x033C};
+    constexpr MseQuality quality[]={MseQuality::EXCELLENT,MseQuality::GOOD,MseQuality::GOOD,MseQuality::POOR};
+    for (unsigned i=0;i<4;++i) {
+      bus.ext[0x0218]=samples[i];
+      CHECK(driver.readSignalQuality(sample,{1000000,6}).ok() && sample.quality==quality[i] && sample.rawMse==samples[i]);
+    }
+    bus.words[16]&=0xFFFEU;
+    CHECK(driver.readSignalQuality(sample,{1000000,6}).is(Err::RESULT_NOT_AVAILABLE));
+    CHECK(sample.rawMse==0x033C && driver.signalQualitySnapshot().stale);
+    const auto before=bus.clocks;
+    CHECK(driver.startConfigureDp83822Tuning({Dp83822TuningField::VDDIO_DETECT,2,true,true},budget(),token).is(Err::INVALID_PARAM));
+    CHECK(driver.startConfigureDp83822Tuning({Dp83822TuningField::AVDD_DETECT,1,true,false},budget(),token).is(Err::INVALID_CONFIG));
+    CHECK(bus.clocks==before);
+    bus.ext[0x0403]=0x9D00; bus.ext[0x0461]=0xA581;
+    auto tune=[&](Dp83822TuningField field,uint16_t code) {
+      CHECK(driver.startConfigureDp83822Tuning({field,code,true,true},budget(),token).inProgress());
+      CHECK(drain(driver,bus,token).ok()); CHECK(take(driver,token).analog.trust==ConfigurationTrust::VERIFIED);
+    };
+    for (uint8_t i=0;i<16;++i) {
+      tune(Dp83822TuningField::TX_SWING,i);
+      tune(Dp83822TuningField::TE_SWING,15U-i);
+      tune(Dp83822TuningField::MAC_IMPEDANCE,i);
+      CHECK(bus.ext[0x0403]==(0x9D00U|(static_cast<unsigned>(i)<<4U)|(15U-i)));
+      CHECK(bus.ext[0x0461]==(0xA581U|(static_cast<unsigned>(i)<<1U)));
+      constexpr uint16_t amplitude[]{1600,1633,1667,1700,1733,1767,1800,1833,1867,1900,1933,1967,2000,2033,2067,2100};
+      CHECK(dp83822CopperSwingMvpp(LinkSpeed::MBPS_100,i)==amplitude[i]);
+      CHECK(dp83822CopperSwingMvpp(LinkSpeed::MBPS_10,i)==1600+amplitude[i]);
+      CHECK(dp83822MacImpedanceCentiOhms(static_cast<uint8_t>(i))==impedance[i]);
+    }
+    CHECK(dp83822MacImpedanceCentiOhms(16)==0);
+    tune(Dp83822TuningField::DRIVER_CLASS,1); CHECK(bus.ext[0x0404]==0x24);
+    tune(Dp83822TuningField::DRIVER_CLASS,0); CHECK(bus.ext[0x0404]==0x20);
+    tune(Dp83822TuningField::EQUALIZER_ERROR_BYPASS,1); CHECK(bus.words[11]&0x1000);
+    tune(Dp83822TuningField::EQUALIZER_COEFF_BYPASS,1); CHECK(bus.words[11]&0x0200);
+    tune(Dp83822TuningField::SCRAMBLER_BYPASS,1); CHECK(bus.words[17]&0x0800);
+    tune(Dp83822TuningField::AVDD_DETECT,1); CHECK(bus.ext[0x041F]==0x1000);
+    tune(Dp83822TuningField::BAD_MSE,0x7fff); CHECK(bus.ext[0x0121]==0x7fff);
+    tune(Dp83822TuningField::GOOD_MSE1,0x020a); CHECK(bus.ext[0x0122]==0x020a);
+    tune(Dp83822TuningField::FIXED_DC,1); CHECK(bus.ext[0x0410]==0x4000);
+    tune(Dp83822TuningField::GOOD_MSE2,0x1234); CHECK(bus.ext[0x0123]==0x1234);
+    tune(Dp83822TuningField::EQ_CAL_BYPASS,1); CHECK(bus.ext[0x0450]==0x2000);
+    tune(Dp83822TuningField::VDDIO_DETECT,3); CHECK(bus.ext[0x041F]==0x1C00);
+  }
+}
 void p22Copper() {
   // SNLS505H tables 8-1, 8-5..12, 8-16, 8-25/26. Inspect literal bus
   // targets and data, independently of command constants and register maps.
@@ -900,7 +974,7 @@ int main(int argc,char** argv) {
     const test::Suite exact[]={{"p22_copper",p22Copper}};
     return test::runSuites(2,argv,exact);
   }
-  const test::Suite suites[]={{"vectors",vectors},{"admission",admission},{"failures",failures},{"replay",replay},
+  const test::Suite suites[]={{"p22_procedures",p22Procedures},{"vectors",vectors},{"admission",admission},{"failures",failures},{"replay",replay},
     {"collector",collector},{"ownership",ownership},{"timing",timing},{"raw",raw},
     {"ai",aQuality<Variant::DP83826AI>},{"ae",aQuality<Variant::DP83826AE>}};
   return test::runVariantSuites(argc,argv,suites);

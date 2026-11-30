@@ -845,3 +845,23 @@ twice after the application-selected settling interval. The command budget
 bounds the wait. `fiber sample` copies both words, validity, force-link evidence
 and the owning operation token, including a partial sample after failure.
 Its second word describes the indication at the sampling instant.
+
+## DP83822 diagnostic commands
+
+On a stopped, admitted copper fixture, use the following sequence with the peer
+quiet and disconnected. Peak numbers start at one.
+
+```text
+diagnostics tdr manual both cross 2
+diagnostics tdr-status
+diagnostics peak td 1
+diagnostics cable-stop
+```
+
+For an active link, `diagnostics alcd` exposes the raw sum, PGA and FAGC in
+`diagnostics tdr-status`. The same snapshot carries the session token, word
+mask, busy/drop observations and acquisition timestamps. Call cable-stop to
+restore transient settings after TDR. On copper, `controls tuning tx-swing 12`
+sets the 100M nominal swing to 2000 mVpp. Read `controls tuning-status` for
+the observed words. `controls mse` requires a current link read. The interface
+mode flag 16 selects an admitted crossed RMII repeater side.

@@ -135,3 +135,27 @@ Shared replay leaves the analog pass before handing control to owned pins, WoL,
 interrupts and power. Combined profiles retain readiness and cleanup barriers
 until those later passes also finish. An admitted read observing an active reset
 interrupts a maintenance pass before another dependent snapshot-based write.
+
+## DP83822 copper procedures
+
+The stopped owner can select a TX or Te swing code, line-driver class, MAC RX
+termination, supply detection and documented DSP controls with
+`startConfigureDp83822Tuning`. Each request adds one field to persistent intent.
+Unowned LDCTRL fields survive the read-modify-write. Use
+`dp83822CopperSwingMvpp` and `dp83822MacImpedanceCentiOhms` for nominal values.
+The application identifies the rail before enabling an override. The driver
+reads 0421 during preflight. Protected timer, gain and filter words have only
+the SNLA383 recipe values and conditions established by the ledger.
+
+For compliance, stop the MAC and identify the pair and fixture. TX100 and
+10BASE-Te start with HARD and force the requested speed and pair. PRBS10 writes
+7108 to BISCR before digital restart. COUNT100 stages the high and low count
+fields with the enable clear. PATTERN10 accepts codes 0 through 13. The
+harmonic measurement remains open under the table 8-32 conflict.
+
+CABLE_BREAK and CABLE_BREAK_EEE_OFF apply the SNLA383 section 3.1 copper recipe
+after checking that the reset-strap link mode matches the verified entry profile. The latter includes 04D1=0182. A possible
+opaque write leaves cleanup owed across stop and ordinary replay. Establish
+external reset or power disposition and reinitialize before releasing traffic.
+The application measures disruption and link recovery at both endpoints.
+See the [procedure sources and limits](reports/implementation/66-p22-diagnostics.md).

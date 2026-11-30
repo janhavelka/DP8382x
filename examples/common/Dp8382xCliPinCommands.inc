@@ -7,4 +7,6 @@ FEATURE(QUALITY_STATUS, "controls quality-status", 0, 0, CACHED, "", "Cached qua
 FEATURE(MSE, "controls mse", 0, 0, READ, "", "Read one raw MSE word and copy earlier link context")
 FEATURE(MSE_STATUS, "controls mse-status", 0, 0, CACHED, "", "Cached raw MSE and its freshness")
 FEATURE(ANALOG, "controls analog", 5, 5, START, "<amplitudes|vod,step,offset> <termination> <mac-slew> <io-slew|50ohm|25ohm> <receiver-gain|dsp,group,mask,value[/...]>", "Apply owned amplitude, termination and I/O slew codes")
+FEATURE(P22_TUNING, "controls tuning", 2, 2, START, "field code", "Set one DP83822 copper field: tx-swing, te-swing, driver-class, impedance, avdd, vddio, eq-error, eq-coeff, scrambler, bad-mse, good-mse1, good-mse2, fixed-dc or eq-cal")
+FEATURE(P22_TUNING_STATUS, "controls tuning-status", 0, 0, CACHED, "", "Copy DP83822 tuning validity and observed register words")
 FEATURE(ANALOG_STATUS, "controls analog-status", 0, 0, CACHED, "", "Cached analog setting validity and raw words")

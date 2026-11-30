@@ -8,16 +8,37 @@ bus/clock-silent admission. Poll at most one complete batch per owner turn and
 consume each result once. The application chooses dwell, produces/correlates
 traffic and stops that traffic before requesting restoration. A successful
 activation proves the selected control path, never delivered packets or signal
-integrity. BIST generator/checker support belongs to prompt 24.
+integrity. The [BIST session](bist.md) adds a generator, checker and bounded error capture.
 
-Start requires fresh DP83826I identity, initialization and a VERIFIED desired
+Start requires fresh identity for the declared part, initialization and a VERIFIED desired
 profile. The caller explicitly attests maintenance admission; ordinary MAC/SDK
 traffic must be quiescent. Starts reject active reset, pre-existing loopback/BIST,
 power-down, isolation and collision-test controls before mutation. External
 changes must be reported through `invalidateDeviceState`; no read sequence can
 prove that an uncoordinated external writer is absent.
 
-## Mode and fixture matrix
+## DP83822 on copper and fiber
+
+On I, H, IF and HF copper, all seven paths support 10 and 100 Mbit/s on MII,
+RMII (both clock roles) and RGMII. Select MII with BMCR[14] alone. For the
+100 Mbit/s MII path, `transmitOnLine` additionally selects BISCR[6].
+PCS input/output, digital, analog and reverse select BISCR[4:0] codes 1, 2,
+4, 8 and 16 respectively. The external path requires a cable loop fixture.
+Analog requires 100 Ω across RJ45 pins 1–2 and a second 100 Ω across 3–6.
+Internal near-end paths disable AN and Auto-MDIX before selecting the loop.
+The digital path uses ordinary stop on these four parts. Stop restores the
+persistent link profile and the saved manual crossover bit, including when
+automatic routing temporarily ignores it. [SNLS505H §§7.4.8.1–6, tables 8-1, 8-17, 8-22](reference/source/TI-DP83822-SNLS505H.pdf)
+
+Reverse requires an admitted partner and a compatible live link. Its four
+FIFO codes represent 4, 5, 6 and 8 nibbles. The verified selector routes
+received traffic back to the peer and ignores MAC transmit data. On IF/HF
+fiber, reverse requires forced 100 Mbit/s and an admitted optical MII or RMII
+profile. Start and stop keep the copper pair controls untouched. Other fiber
+diagnostic paths and FX/RGMII remain source-gated. Physical delivery requires
+peer observations. [FX guidance, table 1-5](https://www.ti.com/lit/pdf/snla479)
+
+## DP83826 mode and fixture matrix
 
 All modes support configured MII and RMII. The historical MII-loopback name does
 not exclude RMII. There is no supported RGMII binding.

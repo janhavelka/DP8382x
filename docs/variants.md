@@ -152,3 +152,8 @@ No dedicated silicon-errata PDF was found among the reviewed TI product
 documentation. This is a bounded search result, not a statement that no errata
 or silicon issues exist. Recheck product documentation and TI support information
 when implementing and before hardware qualification.
+
+The four DP83822 grades share the copper TDR, ALCD, MSE, tuning and test
+procedures. IF and HF additionally admit reverse loopback in a verified 100FX
+profile. Optical RGMII, cable calibration and analog measurements remain open.
+[DP83822 diagnostics](reports/implementation/66-p22-diagnostics.md)

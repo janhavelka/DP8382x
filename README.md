@@ -314,3 +314,7 @@ Fast Link Drop profiles, retained collector evidence and shared reset restoratio
 [Electrical controls](docs/electrical.md) add persistent analog/slew tuning, finite
 compliance and collision sessions, and conditional calibration recovery.
 Source-gated branches reject before I/O; electrical qualification remains NOT RUN.
+
+DP83822 copper diagnostic procedures include TDR, active-link cable sampling,
+MSE and bounded electrical stimulus. IF/HF support reverse loopback on the
+admitted optical profiles. [Diagnostic procedures and qualification status](docs/reports/implementation/66-p22-diagnostics.md)

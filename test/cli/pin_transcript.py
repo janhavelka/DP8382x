@@ -13,6 +13,16 @@ class PinTranscript(unittest.TestCase):
         for key in ("batches", "attempted", "completed"):
             self.assertEqual(before[key], after[key], key)
 
+    def test_dp83822_tuning(self):
+        for grade in ("DP83822I", "DP83822H", "DP83822IF", "DP83822HF"):
+            run = invoke(b"controls tuning tx-swing 3\ncontrols tuning te-swing 4\n"
+                         b"controls tuning-status\ncached transport\ncontrols tuning vddio 1\ncached transport\n",
+                         "--variant", grade, "--mii", ATTEST, TRACE)
+            rows = [r for r in records(run.stdout) if r["state"] == "terminal"]
+            self.assertEqual([r["primary"] for r in rows], ["OK","OK","OK","OK","INVALID_PARAM","OK"])
+            self.assertEqual((int(rows[2]["ldctrl"]), int(rows[2]["valid_mask"])), (0x9F34, 1))
+            self.assert_silent(rows[3], rows[5])
+
     def test_led0_source_bit_6_and_reserved_led3_drive(self):
         result = invoke(b"controls pins led,8,keep,normal keep keep keep keep keep keep keep\n"
                         b"controls pins-status\ncached transport\n"

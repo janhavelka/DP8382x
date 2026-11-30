@@ -21,7 +21,7 @@ from dp8382x_hil_artifacts import (
     MAX_TRANSCRIPT_BYTES, SERIAL_SCOPE, EvidenceError, EvidenceFiles, soak_plan, validate_destination, verify_artifacts,
 )
 from dp8382x_hil_campaign import (
-    FIXTURE_ACTIONS, MAX_COMMANDS, MAX_INTERVENTIONS, P22_CLOCK_CASES, AssertionFailed, Campaign, Command, Intervention,
+    FIXTURE_ACTIONS, MAX_COMMANDS, MAX_INTERVENTIONS, P22_CLOCK_CASES, P22_DIAGNOSTIC_CASES, AssertionFailed, Campaign, Command, Intervention,
     all_cases, bits, clean, exact_fields, link_changed, payload, validate_declaration, validate_intervention,
 )
 from dp8382x_hil_fixture import FixtureError, FixtureProcess
@@ -211,7 +211,7 @@ FEATURE_WRITES = frozenset("lpi.start lpi.stop controls.pins controls.interface"
 FEATURE_OPERATIONS = frozenset(("""
     diagnostics.loopback-start diagnostics.loopback-stop diagnostics.bist-start diagnostics.bist-read
     diagnostics.bist-stop diagnostics.cable-start diagnostics.cable-raw diagnostics.cable-read
-    diagnostics.cable-stop diagnostics.cable-autorun diagnostics.cable-autorun-read
+    diagnostics.tdr diagnostics.alcd controls.tuning diagnostics.cable-stop diagnostics.cable-autorun diagnostics.cable-autorun-read
     diagnostics.compliance-start diagnostics.compliance-stop diagnostics.collision-start
     diagnostics.collision-stop diagnostics.calibration-recover irq.configure irq.test-start irq.test-stop
     power.configure eee.configure wol.configure wol.acknowledge controls.quality controls.analog fiber.refresh
@@ -1607,6 +1607,8 @@ def campaign_arguments(args):
                 "intervention_timeout_ms": args.intervention_timeout_ms, "reinitialize": args.reinitialize}
     if args.variant in DP83822 and args.case in P22_CLOCK_CASES:
         declared["clock_profile"] = "dp83822"
+    if args.variant in DP83822 and args.case in P22_DIAGNOSTIC_CASES:
+        declared["diagnostic_profile"] = "dp83822"
     validate_declaration(declared)
     if repeat:
         args.soak = soak_plan(args.soak_count, args.soak_duration_ms,

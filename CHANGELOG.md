@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add DP83822 loopback, PRBS acquisition, copper TDR and ALCD, MSE, electrical
+  tuning and compliance procedures. Cable-break and analog-guide writes retain
+  restoration debt when their reset behavior is unresolved.
+
 - Added DP83822IF/HF forced 100BASE-FX on MII and RMII, software medium
   selection, SD polarity, far-end fault controls and optical swing. Explicit
   maintenance refresh retains both BMSR samples. Ordinary polling exposes

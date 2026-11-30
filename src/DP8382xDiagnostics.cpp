@@ -29,7 +29,7 @@ MdioBatch updateWord(uint8_t address, uint16_t preserve, uint16_t value) noexcep
 // SNLS638C 6.3.14. DP83825I digital loopback uses the BISCR selector
 // alone; earlier parts own an opaque recipe and need HARD on exit.
 bool digitalRecipe(Variant variant, LoopbackMode mode) noexcept {
-  return variant != Variant::DP83825I && mode == LoopbackMode::DIGITAL;
+  return variant != Variant::DP83825I && !isDp83822(variant) && mode == LoopbackMode::DIGITAL;
 }
 bool forceLoopSpeed(Variant variant, LoopbackMode mode) noexcept {
   return mode != LoopbackMode::EXTERNAL && (variant == Variant::DP83825I || mode != LoopbackMode::REVERSE);
@@ -37,9 +37,9 @@ bool forceLoopSpeed(Variant variant, LoopbackMode mode) noexcept {
 bool nearEnd(LoopbackMode mode) noexcept {
   return mode != LoopbackMode::REVERSE && mode != LoopbackMode::EXTERNAL;
 }
-uint16_t selector(const LoopbackOptions& options) noexcept {
+uint16_t selector(Variant variant, const LoopbackOptions& options) noexcept {
   switch (options.mode) {
-    case LoopbackMode::MII: return options.speed == LinkSpeed::MBPS_10 ? 0x0001 : 0x0004;
+    case LoopbackMode::MII: return isDp83822(variant) ? 0 : options.speed == LinkSpeed::MBPS_10 ? 0x0001 : 0x0004;
     case LoopbackMode::PCS_INPUT: return 0x0001;
     case LoopbackMode::PCS_OUTPUT: return 0x0002;
     case LoopbackMode::DIGITAL: return 0x0004;
@@ -48,6 +48,13 @@ uint16_t selector(const LoopbackOptions& options) noexcept {
     case LoopbackMode::EXTERNAL: return 0;
   }
   return 0;
+}
+uint16_t bistControls(const BistOptions& options) noexcept {
+  const auto mode = options.mode == BistMode::GENERATOR ? 1U : static_cast<unsigned>(options.mode);
+  return static_cast<uint16_t>((mode << 12U) | (options.counterMode == BistCounterMode::WRAP ? 0x4000U : 0U));
+}
+uint16_t bistIpg(const BistOptions& options) noexcept {
+  return options.ipgCode == 0xFFFF ? static_cast<uint16_t>(options.interPacketGapBytes / 4U) : options.ipgCode;
 }
 Status validBudget(const OperationBudget& budget) noexcept {
   if (budget.pollIntervalUs == 0U || budget.maxStalledPolls == 0U) {
@@ -93,8 +100,15 @@ Status DP8382x::startLoopback(const LoopbackOptions& options, const OperationBud
   return _startLoopback(options, budget, token, false);
 }
 Status DP8382x::_startLoopback(const LoopbackOptions& options, const OperationBudget& budget,
-                              OperationToken& token, bool lineBist) noexcept {
-  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
+                              OperationToken& token, bool lineBist, bool guideForcesSpeed) noexcept {
+  const bool p22 = isDp83822(_config.variant);
+  if (p22) {
+    if (_config.medium == Medium::FIBER && (options.mode != LoopbackMode::REVERSE || options.speed != LinkSpeed::MBPS_100)) {
+      return _dp83822FeatureGate();
+    }
+    const auto ready = _dp83822Ready();
+    if (!ready.ok()) { return ready; }
+  }
   if (_interface.desiredValid && _interface.desired.isolationOwned && _interface.desired.isolate) {
     return rejected("Release owned MAC isolation before diagnostic traffic");
   }
@@ -108,8 +122,8 @@ Status DP8382x::_startLoopback(const LoopbackOptions& options, const OperationBu
   const auto polling = validBudget(budget); if (!polling.ok()) { return polling; }
   if (!options.maintenanceAdmitted || options.reverseFifoDepth > 3U ||
       (options.mode != LoopbackMode::REVERSE && options.reverseFifoDepth != 0U) ||
-      (options.mode == LoopbackMode::PCS_INPUT && options.speed != LinkSpeed::MBPS_10) ||
-      (options.mode == LoopbackMode::DIGITAL && (options.speed != LinkSpeed::MBPS_100 ||
+      (!p22 && options.mode == LoopbackMode::PCS_INPUT && options.speed != LinkSpeed::MBPS_10) ||
+      (!p22 && options.mode == LoopbackMode::DIGITAL && (options.speed != LinkSpeed::MBPS_100 ||
        (digitalRecipe(_config.variant, options.mode) && !options.allowHardResetExit))) ||
       (options.mode == LoopbackMode::ANALOG && !options.termination100Ohm) ||
       (options.mode == LoopbackMode::REVERSE && (!options.partnerReady ||
@@ -128,11 +142,11 @@ Status DP8382x::_startLoopback(const LoopbackOptions& options, const OperationBu
   if (_eee.desiredValid && _eee.desired.enabled) {
     return rejected("Disable EEE before diagnostic overrides of its recipe");
   }
-  const auto profile = validateLinkSettings(_config.variant, _settings.desired); if (!profile.ok()) { return profile; }
-  if (!nearEnd(options.mode) && _settings.desired.mode == LinkMode::FORCED && _settings.desired.forced.speed != options.speed) {
+  const auto profile = validateLinkSettings(_config.variant, _config.medium, _settings.desired); if (!profile.ok()) { return profile; }
+  if (!guideForcesSpeed && !nearEnd(options.mode) && _settings.desired.mode == LinkMode::FORCED && _settings.desired.forced.speed != options.speed) {
     return rejected("Fixture speed differs from forced profile");
   }
-  if (!nearEnd(options.mode) && _settings.desired.mode == LinkMode::AUTONEGOTIATED &&
+  if (!guideForcesSpeed && !nearEnd(options.mode) && _settings.desired.mode == LinkMode::AUTONEGOTIATED &&
       (_settings.desired.advertisement.technologyMask & (options.speed == LinkSpeed::MBPS_100 ? 0x0CU : 0x03U)) == 0U) {
     return rejected("Fixture speed is absent from advertisement");
   }
@@ -148,7 +162,7 @@ Status DP8382x::_startLoopback(const LoopbackOptions& options, const OperationBu
   _loopProfile.advertisement.technologyMask = 0;
   _loopProfile.forced = {options.speed, Duplex::FULL};
   _loopProfile.crossover.pairSelection = PairSelection::MDI;
-  _loopProfile.crossover.robust = true;
+  _loopProfile.crossover.robust = !p22;
   _result.loopback = {options.mode, options.speed, false, false, digitalRecipe(_config.variant, options.mode), 0, false};
   _setLoopStep(LoopStep::READ_BMCR);
   token = _operation.token;
@@ -190,7 +204,11 @@ void DP8382x::_setLoopStep(LoopStep step) noexcept {
   if (step >= LoopStep::STOP_BMCR && step <= LoopStep::RESTORE_FIFO) { _operation.phase = OperationPhase::RESTORE; }
 }
 void DP8382x::_beginLoopbackActivation() noexcept {
-  if (digitalRecipe(_config.variant, _loopback.options.mode)) { _setLoopStep(LoopStep::DIGITAL_BMCR); }
+  if (_bistSession && _bistGuideReset) {
+    _setBistStep(_bist.options.procedure == BistProcedure::ANALOG_GUIDE ?
+                 BistStep::GUIDE_ANALOG_SELECT : BistStep::GUIDE_ENABLE);
+  }
+  else if (digitalRecipe(_config.variant, _loopback.options.mode)) { _setLoopStep(LoopStep::DIGITAL_BMCR); }
   else if (_loopback.options.mode == LoopbackMode::REVERSE) { _setLoopStep(LoopStep::SET_FIFO); }
   else if (_loopback.options.mode == LoopbackMode::MII) { _setLoopStep(LoopStep::SET_MII); }
   else { _setLoopStep(LoopStep::SET_BISCR); }
@@ -204,10 +222,11 @@ void DP8382x::_beginLoopbackRestore() noexcept {
 
 MdioBatch DP8382x::_loopbackBatch() const noexcept {
   const auto& options = _loopback.options;
+  const bool p22 = isDp83822(_config.variant);
   // Table 7-25 of SNLS638C admits only the loop/transmit selections and
   // BIST controls. Bits 11:8 report lock, loss, activity and normal power.
   // SNLS783A table 8-41 also makes those four bits read-only.
-  const uint16_t preserve = _config.variant == Variant::DP83825I ? 0x705FU :
+  const uint16_t preserve = _config.variant == Variant::DP83825I || p22 ? 0x705FU :
       (isA(_config.variant) ? 0xF0FFU : 0xFFFFU);
   switch (_loopStep) {
     case LoopStep::IDENTIFY_STOP: {
@@ -219,14 +238,14 @@ MdioBatch DP8382x::_loopbackBatch() const noexcept {
     case LoopStep::READ_PHYSCR: case LoopStep::VERIFY_ACTIVE_FIFO: case LoopStep::VERIFY_FIFO: return readWord(0x11);
     case LoopStep::CHECK_LINK: case LoopStep::RELINK: return readWord(0x10);
     // Table 8-19 commands neutral 0; never echo the power-pin OR bit into software.
-    case LoopStep::CLEAR_BMCR: case LoopStep::STOP_BMCR: return updateWord(0, 0x35FF, _softwarePowerWord());
+    case LoopStep::CLEAR_BMCR: case LoopStep::STOP_BMCR: return updateWord(0, p22 ? 0x3580 : 0x35FF, _softwarePowerWord());
     case LoopStep::CLEAR_BISCR: case LoopStep::STOP_BISCR: return updateWord(0x16, static_cast<uint16_t>(0xFFA0U & preserve), 0);
-    case LoopStep::SET_FIFO: return updateWord(0x11, _config.variant == Variant::DP83825I ? 0xFCFB : 0xFCFF, static_cast<uint16_t>(uint16_t{options.reverseFifoDepth} << 8U));
+    case LoopStep::SET_FIFO: return updateWord(0x11, p22 ? 0xFC1F : _config.variant == Variant::DP83825I ? 0xFCFB : 0xFCFF, static_cast<uint16_t>(uint16_t{options.reverseFifoDepth} << 8U));
     case LoopStep::DIGITAL_BMCR: return writeWord(0, static_cast<uint16_t>(0x2100U | _softwarePowerWord()));
     case LoopStep::SET_BISCR:
       if (digitalRecipe(_config.variant, options.mode)) { return writeWord(0x16, isA(_config.variant)?0x0004:0x0104); }
-      return updateWord(0x16, static_cast<uint16_t>(0xFFA0U & preserve), static_cast<uint16_t>(selector(options) | (options.transmitOnLine ? 0x0040U : 0U)));
-    case LoopStep::SET_MII: return updateWord(0, 0x35FF, 0x4000);
+      return updateWord(0x16, static_cast<uint16_t>(0xFFA0U & preserve), static_cast<uint16_t>(selector(_config.variant, options) | (options.transmitOnLine ? 0x0040U : 0U)));
+    case LoopStep::SET_MII: return updateWord(0, p22 ? 0x3580 : 0x35FF, 0x4000);
     case LoopStep::DIGITAL_0122: return _mmdBatch(0x0122, FrameKind::WRITE, 0x2000);
     case LoopStep::DIGITAL_0123: return _mmdBatch(0x0123, FrameKind::WRITE, 0x2000);
     case LoopStep::DIGITAL_0130: return _mmdBatch(0x0130, FrameKind::WRITE, 0x47FF);
@@ -235,7 +254,9 @@ MdioBatch DP8382x::_loopbackBatch() const noexcept {
     // extras (preflight required zero), owned power intent and neutral reset/restart.
     case LoopStep::RESTORE_BMCR: return updateWord(0, 0x317F, static_cast<uint16_t>((_loopSavedBmcr & 0x0480) | _softwarePowerWord()));
     case LoopStep::RESTORE_BISCR: return updateWord(0x16, static_cast<uint16_t>(0x8FA0U & preserve), static_cast<uint16_t>(_loopSavedBiscr & 0x705F));
-    case LoopStep::RESTORE_FIFO: return updateWord(0x11, _config.variant == Variant::DP83825I ? 0xFCFB : 0xFCFF, static_cast<uint16_t>(_loopSavedPhyscr & 0x0300));
+    case LoopStep::RESTORE_FIFO: return updateWord(0x11, p22 ? 0xFC1F : _config.variant == Variant::DP83825I ? 0xFCFB : 0xFCFF, static_cast<uint16_t>(_loopSavedPhyscr & 0x0300));
+    case LoopStep::READ_PAIR: case LoopStep::VERIFY_PAIR: return readWord(0x19);
+    case LoopStep::RESTORE_PAIR: return updateWord(0x19, 0x80E0, _loopSavedPair);
   }
   return {};
 }
@@ -270,6 +291,7 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
       if (_loopStep == LoopStep::READ_BMCR) { _loopSavedBmcr = value; }
       if (_loopStep == LoopStep::READ_BISCR) { _loopSavedBiscr = value; }
       if (_loopStep == LoopStep::READ_PHYSCR) { _loopSavedPhyscr = value; }
+      if (_loopStep == LoopStep::READ_PAIR) { _loopSavedPair = value & 0x4000U; }
       if (batch.frames[0].registerAddress == 0x10) {
         _result.loopback.rawPhysts = value; _result.loopback.phystsValid = true;
       }
@@ -285,7 +307,8 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
               (options.mode == LoopbackMode::MII ? 0x4000U : 0U)) : uint16_t{0};
           break;
         case LoopStep::VERIFY_BISCR:
-          mask = 0x305F; expected = static_cast<uint16_t>(selector(options) | (options.transmitOnLine ? 0x0040U : 0U)); break;
+          mask = 0x305F; expected = static_cast<uint16_t>(selector(_config.variant, options) | (options.transmitOnLine ? 0x0040U : 0U)); break;
+        case LoopStep::VERIFY_PAIR: mask = 0x4000; expected = _loopSavedPair; break;
         case LoopStep::VERIFY_ACTIVE_FIFO:
           mask = 0x0300; expected = static_cast<uint16_t>(uint16_t{options.reverseFifoDepth} << 8U); break;
         case LoopStep::VERIFY_STOP_BMCR:
@@ -322,12 +345,24 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
       if ((value & 0xC000U) != 0U) { return _finishOperation(rejected("Reset already active")); }
       _setLoopStep(LoopStep::READ_BISCR); break;
     case LoopStep::READ_BISCR:
-      if (_config.variant == Variant::DP83825I && (value & 0x0100U) == 0U) {
+      if ((_config.variant == Variant::DP83825I || isDp83822(_config.variant)) && (value & 0x0100U) == 0U) {
         return _finishOperation(rejected("Active sleep prevents loopback"));
       }
       if ((value & 0x325FU) != 0U) { return _finishOperation(rejected("BIST or loopback already active")); }
       _setLoopStep(LoopStep::READ_PHYSCR); break;
     case LoopStep::READ_PHYSCR:
+      if (isDp83822(_config.variant) && _config.medium == Medium::COPPER) {
+        _setLoopStep(LoopStep::READ_PAIR); break;
+      }
+      [[fallthrough]];
+    case LoopStep::READ_PAIR:
+      if (_bistSession && _bistGuideReset) {
+        _loopWorking = false;
+        _result.reset = ResetKind::HARD;
+        _result.commandRequired = true;
+        _setInitStep(InitStep::IDENTIFY);
+        break;
+      }
       _setLoopStep(options.mode == LoopbackMode::REVERSE ? LoopStep::CHECK_LINK : LoopStep::CLEAR_BMCR); break;
     case LoopStep::CHECK_LINK: {
       const auto speed = (_loopSavedBmcr & 0x1000U) != 0U ?
@@ -345,7 +380,7 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
     case LoopStep::DIGITAL_BMCR: _setLoopStep(LoopStep::SET_BISCR); break;
     case LoopStep::SET_BISCR:
       if (digitalRecipe(_config.variant, options.mode)) { _setLoopStep(LoopStep::DIGITAL_0122); }
-      else if (_config.variant != Variant::DP83825I && (options.mode == LoopbackMode::ANALOG || options.mode == LoopbackMode::REVERSE)) { _setLoopStep(LoopStep::RESTART); }
+      else if (!isDp83822(_config.variant) && _config.variant != Variant::DP83825I && (options.mode == LoopbackMode::ANALOG || options.mode == LoopbackMode::REVERSE)) { _setLoopStep(LoopStep::RESTART); }
       else { _setLoopStep(LoopStep::VERIFY_BMCR); }
       break;
     // Table 8-40 permits BISCR 6 only while BMCR 14 is set. Establish MII
@@ -380,7 +415,11 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
     case LoopStep::STOP_BMCR: _beginLoopbackRestore(); break;
     case LoopStep::RESTORE_BMCR: _setLoopStep(LoopStep::RESTORE_BISCR); break;
     case LoopStep::RESTORE_BISCR: _setLoopStep(LoopStep::RESTORE_FIFO); break;
-    case LoopStep::RESTORE_FIFO: _setLoopStep(LoopStep::VERIFY_STOP_BMCR); break;
+    case LoopStep::RESTORE_FIFO:
+      _setLoopStep(isDp83822(_config.variant) && _config.medium == Medium::COPPER ?
+                   LoopStep::RESTORE_PAIR : LoopStep::VERIFY_STOP_BMCR); break;
+    case LoopStep::RESTORE_PAIR: _setLoopStep(LoopStep::VERIFY_PAIR); break;
+    case LoopStep::VERIFY_PAIR: _setLoopStep(LoopStep::VERIFY_STOP_BMCR); break;
     case LoopStep::VERIFY_STOP_BMCR:
       _setLoopStep(LoopStep::VERIFY_STOP_BISCR); break;
     case LoopStep::VERIFY_STOP_BISCR:
@@ -402,28 +441,50 @@ BistSnapshot DP8382x::bistSnapshot() const noexcept {
 }
 Status DP8382x::startBist(const BistOptions& options, const OperationBudget& budget,
                          OperationToken& token) noexcept {
-  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
-  if (options.mode > BistMode::GENERATOR_CHECKER || options.counterMode > BistCounterMode::WRAP ||
+  const bool p22 = isDp83822(_config.variant);
+  if (p22 && _config.medium != Medium::COPPER) { return _dp83822FeatureGate(); }
+  if (options.mode > BistMode::GENERATOR || options.procedure > BistProcedure::PARTNER_REVERSE ||
+      options.counterMode > BistCounterMode::WRAP ||
       options.loopback.mode > LoopbackMode::EXTERNAL) {
     return Status::Error(Err::INVALID_PARAM, "Invalid BIST mode", static_cast<int32_t>(ParamDetail::ENUM_VALUE));
   }
+  if ((p22 && options.mode == BistMode::SINGLE_PACKET) || (!p22 && options.mode == BistMode::GENERATOR)) {
+    return rejected("Generator selection unavailable on this PHY");
+  }
+  const bool guided = options.procedure != BistProcedure::CONFIGURED;
+  const bool analog = options.procedure == BistProcedure::ANALOG_GUIDE;
+  const bool remote = options.procedure == BistProcedure::PARTNER_REVERSE;
+  if (guided && (!p22 || !options.loopback.allowHardResetExit || options.loopback.speed != LinkSpeed::MBPS_100 ||
+                 options.packetBytes != 1518 || bistIpg(options) != 0x7D ||
+                 options.useLoopback != (analog || remote) ||
+                 options.mode != (remote ? BistMode::OFF : BistMode::GENERATOR_CHECKER) ||
+                 options.counterMode != (options.procedure == BistProcedure::PARTNER_GUIDE ? BistCounterMode::WRAP : BistCounterMode::SATURATE) ||
+                 (analog && options.loopback.mode != LoopbackMode::ANALOG) ||
+                 (remote && (options.loopback.mode != LoopbackMode::REVERSE || options.loopback.reverseFifoDepth != 1)))) {
+    return rejected("DP83822 guide requires its documented controls, HARD grant and fixture");
+  }
   if (options.packetBytes > 2047U || options.interPacketGapBytes > 1020U ||
-      (options.interPacketGapBytes % 4U) != 0U || options.observationUs == 0U) {
+      (options.interPacketGapBytes % 4U) != 0U || options.observationUs == 0U ||
+      (options.ipgCode != 0xFFFF && (!p22 || options.ipgCode > 255U)) ||
+      (p22 && options.interPacketGapBytes != 500U)) {
     return rejected("BIST packet, gap or observation interval invalid");
   }
-  if (options.useLoopback && options.loopback.mode != LoopbackMode::DIGITAL &&
+  if (!remote && options.useLoopback && options.loopback.mode != LoopbackMode::DIGITAL &&
       options.loopback.mode != LoopbackMode::ANALOG && options.loopback.mode != LoopbackMode::EXTERNAL) {
     return rejected("BIST loopback interaction lacks exact-part evidence");
   }
   auto path = options.loopback;
   if (!options.useLoopback) { path.mode = LoopbackMode::EXTERNAL; }
-  const auto status = _startLoopback(path, budget, token, !options.useLoopback);
+  const auto status = _startLoopback(path, budget, token, !options.useLoopback, guided);
   if (!status.inProgress()) { return status; }
   _operation.kind = _result.kind = OperationKind::BIST_START;
   _bist = {};
   _bist.options = options;
   _bist.token = token;
   _bistSession = _bistRestoreTail = true;
+  _bistOpaqueGainPossible = false;
+  _bistRcHistoryLost = false;
+  _bistGuideReset = guided;
   _bistWorking = _bistSavedIpgValid = _bistSavedPacketValid = false;
   _bistActivity = _bistLoss = _bistCapturePending = false;
   _bistIntervalActivity = _bistCapturedActivity = false;
@@ -448,13 +509,18 @@ Status DP8382x::_admitBistOperation(const OperationBudget& budget, bool stop) co
 Status DP8382x::startBistAcquire(const BistObservation& observation, const OperationBudget& budget,
                                 OperationToken& token) noexcept {
   const auto status = _admitBistOperation(budget, false); if (!status.ok()) { return status; }
+  if (_bist.options.procedure == BistProcedure::PARTNER_REVERSE ||
+      (observation.partnerReverseVerified && _bist.options.procedure != BistProcedure::PARTNER_GUIDE)) {
+    return rejected("Peer observation belongs to the generator end of the two-PHY procedure");
+  }
   _beginOperation(OperationKind::BIST_ACQUIRE, budget);
   _bistObservation = observation;
   _result.bist.session = _bist.token;
   _result.bist.mode = _bist.options.mode;
-  _result.bist.historyLost = _bist.measurement.historyLost;
+  _result.bist.historyLost = _bist.measurement.historyLost || _bistRcHistoryLost;
   _bist.stale = true;
-  _setBistStep(BistStep::BEFORE);
+  _setBistStep(observation.partnerReverseVerified ? BistStep::PARTNER_WAIT :
+               isDp83822(_config.variant) ? BistStep::LINK_CAPTURE : BistStep::BEFORE);
   _operation.nextPollAtUs = _bistDueUs;
   _operation.nextPollValid = true;
   token = _operation.token;
@@ -483,25 +549,32 @@ void DP8382x::_setBistStep(BistStep step) noexcept {
   _operation.phase = step >= BistStep::DISABLE ? OperationPhase::RESTORE : OperationPhase::VERIFY;
 }
 MdioBatch DP8382x::_bistBatch() const noexcept {
-  const auto ipg = static_cast<uint16_t>(_bist.options.interPacketGapBytes / 4U);
-  const auto controls = static_cast<uint16_t>((static_cast<uint32_t>(_bist.options.mode) << 12U) |
-      (_bist.options.counterMode == BistCounterMode::WRAP ? 0x4000U : 0U));
+  const auto ipg = bistIpg(_bist.options);
+  const auto controls = bistControls(_bist.options);
+  const bool p22 = isDp83822(_config.variant);
+  const uint16_t preserve = p22 || _config.variant == Variant::DP83825I ? 0x005F : (isA(_config.variant) ? 0x80FF : 0x8FFF);
   switch (_bistStep) {
     case BistStep::SAVE_IPG: case BistStep::VERIFY_IPG: case BistStep::VERIFY_RESTORE_IPG: return readWord(0x1B);
     case BistStep::SAVE_PACKET: case BistStep::VERIFY_PACKET: case BistStep::VERIFY_RESTORE_PACKET: return readWord(0x1C);
     case BistStep::APPLY_IPG: return writeWord(0x1B, ipg); // High bits neutral; never echo counter MSB as command.
-    case BistStep::APPLY_PACKET: return updateWord(0x1C, 0xF800, _bist.options.packetBytes);
+    case BistStep::APPLY_PACKET: return p22 ? writeWord(0x1C, _bist.options.packetBytes) : updateWord(0x1C, 0xF800, _bist.options.packetBytes);
     case BistStep::BASELINE: case BistStep::CAPTURE: {
       // Table 8-45 capture/clear + successive read, indivisible under the bus owner.
       auto batch = writeWord(0x1B, static_cast<uint16_t>(0x8000U | ipg));
       batch.frameCount = 2; batch.frames[1] = {FrameKind::READ, 0x1B, 0, 0, NO_READ_INDEX}; return batch;
     }
-    case BistStep::LINK: return readWord(0x10);
-    case BistStep::ENABLE: return updateWord(0x16, _config.variant == Variant::DP83825I ? 0x005F : (isA(_config.variant) ? 0x80FF : 0x8FFF), controls);
+    case BistStep::GUIDE_ANALOG_SELECT: return writeWord(0x16, 0x0108);
+    case BistStep::GUIDE_ANALOG_GAIN: return _mmdBatch(0x030B, FrameKind::WRITE, 0x3380);
+    case BistStep::GUIDE_ENABLE: return writeWord(0x16, _bist.options.procedure == BistProcedure::ANALOG_GUIDE ? 0x3108 :
+                                                  _bist.options.procedure == BistProcedure::PARTNER_GUIDE ? 0x7100 : 0x0110);
+    case BistStep::PARTNER_WAIT: return readWord(0x16);
+    case BistStep::GUIDE_PEER_FIFO: return readWord(0x11);
+    case BistStep::GUIDE_PEER_LINK: case BistStep::LINK: case BistStep::LINK_CAPTURE: return readWord(0x10);
+    case BistStep::ENABLE: return updateWord(0x16, preserve, controls);
     case BistStep::VERIFY_ENABLE: case BistStep::BEFORE: case BistStep::AFTER: case BistStep::VERIFY_DISABLE: return readWord(0x16);
-    case BistStep::DISABLE: return updateWord(0x16, _config.variant == Variant::DP83825I ? 0x005F : (isA(_config.variant) ? 0x80FF : 0x8FFF), 0);
+    case BistStep::DISABLE: return updateWord(0x16, preserve, 0);
     case BistStep::RESTORE_IPG: return writeWord(0x1B, _bistSavedIpg);
-    case BistStep::RESTORE_PACKET: return updateWord(0x1C, 0xF800, _bistSavedPacket);
+    case BistStep::RESTORE_PACKET: return p22 ? writeWord(0x1C, _bistSavedPacket) : updateWord(0x1C, 0xF800, _bistSavedPacket);
   }
   return {};
 }
@@ -511,16 +584,23 @@ Status DP8382x::_advanceBist(Status status, bool called, const MdioBatch& batch)
   const auto completed = _result.failingBatch.completedFrames;
   if (called) {
     for (uint8_t i = 0; i < batch.frameCount; ++i) {
-      if (batch.frames[i].kind != FrameKind::WRITE) { continue; }
+      if (batch.frames[i].kind != FrameKind::WRITE || (_bistStep == BistStep::GUIDE_ANALOG_GAIN && i != 3)) { continue; }
       const auto& frame = receipt.frames[i];
       const bool uncertain = _transport.violation != TransportViolation::NONE;
       const bool attempted = frame.attempted || frame.completed || frame.effectPossible || frame.valueValid || uncertain;
       _result.mutationAttempted = _result.mutationAttempted || frame.attempted;
       _result.mutationCompleted = _result.mutationCompleted || completed > i;
       _result.mutationPossible = _result.mutationPossible || frame.effectPossible || completed > i || uncertain;
+      if (_bistStep == BistStep::GUIDE_ANALOG_GAIN) {
+        _bistOpaqueGainPossible = _bistOpaqueGainPossible || frame.effectPossible || completed > i || uncertain;
+      }
       if (attempted) { _operation.cleanupOwed = _operation.temporaryMayBeActive = true; _cleanupOwner = OperationKind::BIST_START; }
     }
-    if (_bistCapturePending) { measured.historyLost = true; }
+    if (_bistCapturePending || _bistRcHistoryLost) { measured.historyLost = true; }
+    if (isDp83822(_config.variant) && _operation.kind == OperationKind::BIST_ACQUIRE) {
+      measured.syncLossObserved = _bistLoss;
+      measured.activityObserved = _bistActivity;
+    }
     for (uint8_t i = 0; i < completed; ++i) {
       if (batch.frames[i].kind != FrameKind::READ) { continue; }
       const auto value = receipt.frames[i].value;
@@ -528,6 +608,9 @@ Status DP8382x::_advanceBist(Status status, bool called, const MdioBatch& batch)
       if (_bistStep == BistStep::SAVE_PACKET) { _bistSavedPacket = value & 0x07FFU; _bistSavedPacketValid = true; }
       if (_bistStep == BistStep::BEFORE) { measured.rawBefore = value; measured.beforeValid = true; }
       if (_bistStep == BistStep::AFTER) { measured.rawAfter = value; measured.afterValid = true; }
+      if (_bistStep == BistStep::LINK_CAPTURE || _bistStep == BistStep::LINK || _bistStep == BistStep::GUIDE_PEER_LINK) {
+        _result.loopback.rawPhysts = value; _result.loopback.phystsValid = true;
+      }
       if (_bistStep == BistStep::CAPTURE && i == 1U) {
         measured.rawCounter = value; measured.counterValid = true;
         measured.errorBytes = static_cast<uint8_t>(value >> 8U);
@@ -538,11 +621,17 @@ Status DP8382x::_advanceBist(Status status, bool called, const MdioBatch& batch)
       }
       uint16_t mask = 0, expected = 0;
       switch (_bistStep) {
-        case BistStep::VERIFY_IPG: mask = 0x00FF; expected = static_cast<uint16_t>(_bist.options.interPacketGapBytes / 4U); break;
+        case BistStep::GUIDE_PEER_FIFO: mask = 0x0300; expected = 0x0100; break;
+        case BistStep::VERIFY_IPG: mask = 0x00FF; expected = bistIpg(_bist.options); break;
         case BistStep::VERIFY_PACKET: mask = 0x07FF; expected = _bist.options.packetBytes; break;
-        case BistStep::VERIFY_ENABLE: case BistStep::BEFORE: case BistStep::AFTER:
-          mask = 0x7000; expected = static_cast<uint16_t>((static_cast<uint32_t>(_bist.options.mode) << 12U) |
-              (_bist.options.counterMode == BistCounterMode::WRAP ? 0x4000U : 0U)); break;
+        case BistStep::VERIFY_ENABLE: case BistStep::PARTNER_WAIT: case BistStep::BEFORE: case BistStep::AFTER:
+          mask = 0x7000; expected = bistControls(_bist.options);
+          if (_bistGuideReset) {
+            mask = 0x715F;
+            expected |= _bist.options.procedure == BistProcedure::ANALOG_GUIDE ? 0x0108 :
+                        _bist.options.procedure == BistProcedure::PARTNER_GUIDE ? 0x0100 : 0x0110;
+          }
+          break;
         case BistStep::VERIFY_DISABLE: mask = 0x7000; break;
         case BistStep::VERIFY_RESTORE_IPG: mask = 0x00FF; expected = _bistSavedIpg; break;
         case BistStep::VERIFY_RESTORE_PACKET: mask = 0x07FF; expected = _bistSavedPacket; break;
@@ -562,11 +651,31 @@ Status DP8382x::_advanceBist(Status status, bool called, const MdioBatch& batch)
     case BistStep::APPLY_IPG: _setBistStep(BistStep::APPLY_PACKET); break;
     case BistStep::APPLY_PACKET: _setBistStep(BistStep::VERIFY_IPG); break;
     case BistStep::VERIFY_IPG: _setBistStep(BistStep::VERIFY_PACKET); break;
-    case BistStep::VERIFY_PACKET: _setBistStep(BistStep::BASELINE); break;
+    case BistStep::VERIFY_PACKET:
+      _setBistStep(_bist.options.procedure == BistProcedure::PARTNER_REVERSE ? BistStep::GUIDE_PEER_FIFO :
+                   _bistGuideReset ? BistStep::VERIFY_ENABLE : BistStep::BASELINE); break;
     case BistStep::BASELINE: _setBistStep(BistStep::LINK); break;
+    case BistStep::GUIDE_ANALOG_SELECT: _setBistStep(BistStep::GUIDE_ANALOG_GAIN); break;
+    case BistStep::GUIDE_ANALOG_GAIN: _setBistStep(BistStep::GUIDE_ENABLE); break;
+    case BistStep::GUIDE_ENABLE: _setBistStep(BistStep::VERIFY_IPG); break;
+    case BistStep::GUIDE_PEER_FIFO: _setBistStep(BistStep::GUIDE_PEER_LINK); break;
+    case BistStep::GUIDE_PEER_LINK:
+      if ((receipt.frames[0].value & 1U) == 0U) { return _waitOperation(); }
+      _setBistStep(BistStep::VERIFY_ENABLE); break;
+    case BistStep::PARTNER_WAIT: {
+      const auto upper = _lastTimeUs + _config.transport.bounds.clockLagUs;
+      if (upper > std::numeric_limits<uint64_t>::max() - 1000000U) {
+        return _finishOperation(Status::Error(Err::OPERATION_TIMEOUT, "Peer observation time overflow", static_cast<int32_t>(TimeoutDetail::BOUND_ADMISSION)));
+      }
+      _setBistStep(BistStep::LINK_CAPTURE);
+      _operation.nextPollValid = true;
+      _operation.nextPollAtUs = upper + 1000000U;
+      break;
+    }
+    case BistStep::LINK_CAPTURE: _setBistStep(BistStep::BEFORE); break;
     case BistStep::LINK:
       _result.loopback.rawPhysts = receipt.frames[0].value; _result.loopback.phystsValid = true;
-      if (_bist.options.useLoopback && _loopback.options.mode != LoopbackMode::EXTERNAL &&
+      if (!isDp83822(_config.variant) && _bist.options.useLoopback && _loopback.options.mode != LoopbackMode::EXTERNAL &&
           (receipt.frames[0].value & 1U) == 0U) { return _waitOperation(); }
       _setBistStep(BistStep::ENABLE); break;
     case BistStep::ENABLE: _setBistStep(BistStep::VERIFY_ENABLE); break;
@@ -576,19 +685,36 @@ Status DP8382x::_advanceBist(Status status, bool called, const MdioBatch& batch)
         return _finishOperation(Status::Error(Err::OPERATION_TIMEOUT, "BIST observation time overflow", static_cast<int32_t>(TimeoutDetail::BOUND_ADMISSION)));
       }
       _bistDueUs = anchor + _bist.options.observationUs;
-      if (_bistStep == BistStep::VERIFY_ENABLE) { _bist.active = true; return _finishOperation(Status::Ok()); }
+      if (_bistStep == BistStep::VERIFY_ENABLE) {
+        _bist.active = true;
+        if (_bistGuideReset) {
+          _initialized = true;
+          _loopback.controlsVerified = _result.loopback.controlsVerified = true;
+        }
+        return _finishOperation(Status::Ok());
+      }
       measured.measurementValid = true;
       measured.activityObserved = _bistActivity;
       const bool checker = measured.mode == BistMode::CHECKER || measured.mode == BistMode::GENERATOR_CHECKER;
       measured.lockObserved = checker && (measured.rawBefore & measured.rawAfter & 0x0800U) != 0U;
       measured.syncLossObserved = _bistLoss;
-      // RH does not prove an uninterrupted lock window. Repeat-latch semantics
-      // remain gated: zero never becomes PASS, even with apparently good traffic.
+      const bool traffic = _bist.options.mode == BistMode::CHECKER ?
+          _bistObservation.externalStimulusObserved : _bistCapturedActivity;
+      const bool context = measured.lockObserved && !measured.syncLossObserved && traffic &&
+          (!isDp83822(_config.variant) || (!measured.historyLost && _result.loopback.phystsValid && (_result.loopback.rawPhysts & 1U))) &&
+          (_bist.options.procedure != BistProcedure::PARTNER_GUIDE || _bistObservation.partnerReverseVerified);
+      // SNLS505H 8-22 provides retained RC loss and 8-27 defines each capture
+      // boundary. A configured baseline, known traffic and an exact counter
+      // can delimit a hardware sample; they cannot qualify physical delivery.
+      if (isDp83822(_config.variant) && _bist.options.procedure == BistProcedure::CONFIGURED &&
+          (!_bist.measurement.session.value || _bist.measurement.measurementValid) &&
+          context && measured.timeValid && !measured.saturated && !measured.wrapPossible) {
+        measured.intervalUncertain = false;
+      }
       if (_bist.options.mode == BistMode::OFF) { measured.outcome = BistOutcome::DISABLED; }
       else if (_bist.options.mode == BistMode::SINGLE_PACKET) {
         if (_bistObservation.singlePacketObserved) { measured.outcome = BistOutcome::SINGLE_PACKET_OBSERVED; }
-      } else if (measured.lockObserved && !measured.syncLossObserved && measured.errorBytes != 0U &&
-          (_bist.options.mode == BistMode::CHECKER ? _bistObservation.externalStimulusObserved : _bistCapturedActivity)) {
+      } else if (context && measured.errorBytes != 0U) {
         measured.outcome = BistOutcome::ERRORS_OBSERVED;
       }
       return _finishOperation(Status::Ok());
