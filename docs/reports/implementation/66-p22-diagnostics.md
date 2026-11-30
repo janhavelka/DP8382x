@@ -2,7 +2,7 @@
 
 ## Phase (a) assessment
 
-**IN PROGRESS.** Phase (a) is complete. The ten assigned procedure IDs are `loopback`, `bist`, `tdr`, `alcd`, `quality`, `dsp`, `cable-break-profile`, `electrical`, `compliance` and `repeater`. Together they own 106 field rows in the exact-part ledger. Two procedures, cable-break and repeater, have no field rows of their own. Their ordered recipe and board/interface requirements still need executing coverage. [Prompt 66](../../prompts/66-p22-diagnostics.md) · [Ledger](../../registers/dp83822.json) · [Audit dispositions G9-11/12/14](../promptset-audit-dispositions.md)
+The ten assigned procedure IDs are `loopback`, `bist`, `tdr`, `alcd`, `quality`, `dsp`, `cable-break-profile`, `electrical`, `compliance` and `repeater`. Together they own 106 field rows in the exact-part ledger. Cable-break and repeater have no field rows of their own. Their acceptance tests cover the ordered recipe and board/interface requirements. [Prompt 66](../../prompts/66-p22-diagnostics.md) · [Ledger](../../registers/dp83822.json) · [Audit dispositions G9-11/12/14](../promptset-audit-dispositions.md)
 
 On 2026-11-30 the index and worktree were clean on `main`, zero ahead and behind `origin/main` at `97aefae7fe5ea5b149b807cefd9d214e61dec553`. The previous wrapper request matched the title, parent `e943a31` and three committed files. The wrapper recorded equality at 00:24:24 Prague time. Prompt 62 supplies the four grade declarations, register map, scoped recipes and source conflicts. Prompt 63 supplies revision-0 identity, reset, copper link and destructive collectors. Prompt 64 supplies the interface, clock, FIFO and pin owners. Prompt 65 supplies medium admission, the IF/HF forced optical profile, drive and explicit refresh. Each grade shares ID words `2000 A240` and the application declares the ordering suffix. [62](62-p22-source-subtypes.md) · [63](63-p22-copper-core.md) · [64](64-p22-interface-clock.md) · [65](65-p22-fiber.md#phase-d-final-verification)
 
@@ -183,4 +183,23 @@ Windows x86-64, GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1. The existing build dir
 | Pinned native host | 23/23. Built the four native targets in `build/p60-tests` and selected `native_factory\|native_cli_`. The verifier checked 45 SDK source/header files at `fff9895c82d744c7237be8847347bdd1b07c6643` for each of the three host configurations. Git used a process-local safe-directory entry for the pinned checkout. | `native-build.log`, `native-ctest.log` |
 | Ordinary portable consumers | 2/2. The separate Release build of `test/consumer` ran `portable_consumer` and `portable_cable_consumer` with library tests OFF. The fresh source-package result is recorded in the preceding section. | `consumer-configure.log`, `consumer-build.log`, `consumer-ctest.log` |
 
-Final board-disabled target links, image identities and digests, Python and documentation checks, and the completion record remain pending. Remote CI belongs to prompt 71. Physical qualification remains NOT RUN.
+## Phase (d) final verification
+
+**COMPLETE for the ten assigned software procedures.** The wrapper verified clean `main` equal to `origin/main` at `c4f09b8acbe77fb7b08301ab851b38c9b786b8c5` on 2026-11-30 at 10:56:30 Prague time. Its parent was `e907ec8d12f94901cef954c649a39cfbfd8b183a`. The title “Record DP83822 final host verification” and the two changed paths (this report and the progress row) matched `commit_20261130-105121.json`.
+
+| Layer | Result |
+| --- | --- |
+| Host | PASS. The Windows acceptance wrapper configured, built and ran all 645 registered native tests at `c4f09b8`. The separate UBSan trap (38/38) and pinned SDK host (23/23) runs used `e907ec8`. |
+| Portable and package consumers | PASS. The two ordinary consumers ran at `e907ec8`. The fresh source-package consumer passed 1/1 against the 34 hash-checked inputs at `15f3dee`. Only the report and progress row changed between these checkpoints and `c4f09b8`. |
+| ESP32-P4 SDK link | PASS. The wrapper linked all three targets through `scripts/idf.cmd` with ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. The adapter selected DP83822IF, RMII leader and `runBoardFixture = false`. Both examples had `CONFIG_DP8382X_BOARD_READY` unset. All three generated Git identity headers recorded the full accepted commit and a clean tree. Each ELF and application binary contained that commit and matched the receipt digest below. |
+| Python and documentation | PASS. Python 3.12.10 discovery ran 311 tests with 72 skips. The compiled fixture cases ran under CTest. Doxygen verified 316 pages and rejected both negative fixtures. Reference integrity, ledger structure, generated version and diff whitespace passed. Commands are under [Local verification](#local-verification). Closing logs are under `build/p66-d/final-*.log`. |
+| Remote CI | NOT RUN. The first-execution CI checkpoint is prompt 71. |
+| Physical | NOT RUN. Cable calibration, FX peer behavior, electrical levels and waveforms, repeater reach and two-endpoint break timing require identified fixtures. The harmonic compliance verdict remains gated on corrected source guidance. The analog BIST and cable-break recipes retain restoration debt until their opaque writes have a verified disposition. |
+
+The acceptance receipt is `local-checks/20261201-000204-acceptance-81184/receipt.json` in the wrapper log directory. The wrapper used fresh target directories under `C:/esp/build/dp8382x-loop/local-verification/`. Logs `05.log`, `06.log` and `07.log` record the exact SDK commands for `p4-if`, `p4-basic` and `p4-owner`. Copies of the three build logs, the receipt, the wrapper digest list and the independent byte and identity checks are in `build/p66-d/`.
+
+| Image | ELF SHA-256 | Application binary SHA-256 |
+| --- | --- | --- |
+| IF/RMII adapter | `05a597f5fec3c00d35a688f3d97808ba2e941fbacf0693cdb4b34a227a0e3e7c` | `a5b0d615ad452113ab6022292b5c4b20a032232e49970c3e7918e388ce6f74a6` |
+| Basic example | `5abcc080460751f1bee2fcc9926c23fe57385abdaa7b2501b9c247ddf7c376a5` | `d10c79098c2ee6d0371ee0732d77847963af2397780a5e236dce7ec988b704ca` |
+| Owner example | `14d026904bfdc1df77e223fac4a2a7f68f80ef317592715f010d1e1255b7acd6` | `4db85c23c100990b80499a76d8922263e69348f24b6bc08e7c57298c312bd936` |
