@@ -169,3 +169,18 @@ ctest --test-dir build/p66-d/export/out -V --output-on-failure --no-tests=error
 ```
 
 The manifest, dependency audit and command logs are `package-files.log`, `package-dependencies.log`, `package-configure.log`, `package-build.log` and `package-ctest.log` under `build/p66-d/`. The remaining phase (d) host, native and real SDK checks are pending. Remote CI belongs to 71. Physical qualification remains NOT RUN.
+
+## Phase (d) host verification
+
+All four host checks passed on clean `main` at `e907ec8d12f94901cef954c649a39cfbfd8b183a`. The previous two-file export receipt matched its commit request and parent `15f3deeb52d3f81cf6a07df65186b6f341616e19`. The wrapper verified equality with `origin/main` at 10:51:19 Prague time on 2026-11-30. That commit changed only the report and progress row.
+
+Windows x86-64, GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1. The existing build directories and build targets are listed under [Local verification](#local-verification). CMake reconfigured the Release and consumer trees. Ninja found their compiled inputs current. All four CTest selections executed again. Logs below are relative to `build/p66-d/`.
+
+| Check | Executed scope | Receipt |
+| --- | --- | --- |
+| Release host | 645/645. Ran the full registered suite with `ctest --test-dir build/p63-baseline -j 3 --output-on-failure --no-tests=error`, including the compiled CLI, campaign replay, soak, and interruption cases. | `release-configure.log`, `release-build.log`, `release-ctest.log` |
+| UBSan host | 38/38. Release with `-fsanitize=undefined -fsanitize-undefined-trap-on-error`. Selected `^p22_\|cli_diagnostic_transcript\|cli_pin_transcript` in `build/p64-ubsan`. | `ubsan-build.log`, `ubsan-ctest.log` |
+| Pinned native host | 23/23. Built the four native targets in `build/p60-tests` and selected `native_factory\|native_cli_`. The verifier checked 45 SDK source/header files at `fff9895c82d744c7237be8847347bdd1b07c6643` for each of the three host configurations. Git used a process-local safe-directory entry for the pinned checkout. | `native-build.log`, `native-ctest.log` |
+| Ordinary portable consumers | 2/2. The separate Release build of `test/consumer` ran `portable_consumer` and `portable_cable_consumer` with library tests OFF. The fresh source-package result is recorded in the preceding section. | `consumer-configure.log`, `consumer-build.log`, `consumer-ctest.log` |
+
+Final board-disabled target links, image identities and digests, Python and documentation checks, and the completion record remain pending. Remote CI belongs to prompt 71. Physical qualification remains NOT RUN.
