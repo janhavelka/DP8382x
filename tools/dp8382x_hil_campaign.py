@@ -153,7 +153,12 @@ FIXTURE_ACTIONS = {
 }
 DECLARATION_FIELDS = {"case", "board", "authorization", "mode", "polling", "peer", "peer_profile", "cable",
                       "power_record", "previous_boot", "intervention_timeout_ms", "reinitialize"}
-P22_DIAGNOSTIC_CASES = {"mse", "repeater-leader", "repeater-follower", "loopback-mii", "loopback-pcs-in", "loopback-pcs-out", "loopback-external"}
+P22_DIAGNOSTIC_CASES = {
+    "mse", "tuning-swing", "tuning-mse", "repeater-leader", "repeater-follower", "loopback-mii", "loopback-mii-line",
+    "loopback-pcs-in", "loopback-pcs-out", "loopback-digital", "loopback-analog", "loopback-external", "loopback-reverse",
+    "bist-both", "bist-analog", "cable-manual", "cable-autorun", "cable-alcd", "compliance-tx100", "compliance-nlp10",
+    "compliance-prbs10", "compliance-pattern10", "compliance-cable-break",
+}
 P22_CLOCK_CASES = {"interface-mii", "interface-rgmii", "interface-rmii25", "interface-rmii50"}
 
 
@@ -304,7 +309,7 @@ class Campaign:
         self.p22 = expected["variant"] in DP83822
         self.fx = expected.get("medium") == "fiber"
         if ("clock_profile" in declaration or "diagnostic_profile" in declaration) and not self.p22:
-            raise ProtocolError("DP83822 clock profile requires an exact-part declaration")
+            raise ProtocolError("DP83822 profile requires an exact-part declaration")
         self.p25 = expected["variant"] == "DP83825I"
         if self.p25 and self.spec.id not in getattr(self.feature, "P25_CASES", ()):
             self.baseline = ()
@@ -318,7 +323,9 @@ class Campaign:
             self.part_control = self.feature.a_control(self.spec.id, declaration["mode"])
         elif self.p25 and self.spec.group == "controls" and self.spec.id in self.feature.P25_CASES:
             self.part_control = self.feature.p25_control(self.spec.id, expected["rmii_role"])
-        elif self.p22 and (declaration.get("clock_profile") == "dp83822" or self.spec.id.startswith("repeater-") and "diagnostic_profile" in declaration):
+        elif self.p22 and ("clock_profile" in declaration or
+                           ("diagnostic_profile" in declaration and
+                            self.spec.id in ("tuning-swing", "tuning-mse", "repeater-leader", "repeater-follower"))):
             self.part_control = self.feature.p22_control(self.spec.id)
         elif self.p22:
             self.baseline = ()
@@ -344,6 +351,10 @@ class Campaign:
         # after the handshake. Replay those receipts under their original plan.
         if self.p22 and self.declaration.get("clock_profile") != "dp83822" and self.declaration.get("diagnostic_profile") != "dp83822":
             return "DP83822 feature campaign needs its exact-part baseline and verifier"
+        if self.spec.id in getattr(self.feature, "P22_ONLY", ()) and not self.p22:
+            return "case requires a declared DP83822"
+        if self.fx and self.spec.id != "loopback-reverse":
+            return "case requires a copper fixture"
         if self.spec.id == "interface-rgmii" and (not self.p22 or self.expected["interface"] != "RGMII"):
             return "case requires the DP83822 RGMII fixture"
         if self.p22 and self.spec.id in ("interface-rmii25", "interface-rmii50", "repeater-leader", "repeater-follower"):
@@ -512,8 +523,8 @@ class Campaign:
             require(payload(first) == payload(after), after, "cached snapshot group changed whole-bus counters")
         return (after, local, caps, device, health, slot, settings, link, app)
 
-    def fiber_refresh(self):
-        """Check explicit restart sampling, preserving the separate restoration verdict."""
+    def optical_entry(self):
+        """Require a current FX board, a recoverable profile and untracked link observations."""
         medium = yield from self.read("fiber medium", {**bits("valid stale"), "cr2": WORD})
         require(matches(medium.fields, valid=1, stale=0) and int(medium.fields["cr2"]) & 0x4000,
                 medium, "live CR2 must independently select 100BASE-FX")
@@ -535,6 +546,11 @@ class Campaign:
         poll = yield from self.read("link read 12", {**LINK, "observation": ("untracked",)})
         require(matches(poll.fields, valid=1, stale=0, up=0, resolved=0, advertised_valid=0, partner_valid=0,
                         pause_valid=0, policy_mask=12), poll, "ordinary optical status must remain untracked")
+        return desired, observed
+
+    def fiber_refresh(self):
+        """Check explicit restart sampling, preserving the separate restoration verdict."""
+        desired, observed = yield from self.optical_entry()
         # The restart can be accepted even if its terminal record is lost.
         self.may_change = True
         wait_us = 1000
@@ -563,22 +579,25 @@ class Campaign:
         except AssertionFailed as error:
             self.failed = error
         if self.may_change:
-            self.restoration = "INCONCLUSIVE"
-            try:
-                yield from self.config("configuration verify", False, True)
-                after = yield from self.profile("observed", True)
-                require(payload(observed) == payload(after), after, "optical profile changed across refresh")
-                after = yield from self.profile("desired", True)
-                require(payload(desired) == payload(after), after, "optical ownership changed across refresh")
-                require((yield from self.slot(True)).fields["cleanup_owed"] == "0", self.last, "cleanup debt remains")
-                yield from self.ready_health(True)
-            except AssertionFailed as error:
-                self.cleanup_failure = str(error)
-                self.restoration = error.verdict
-                if self.failed is None:
-                    self.failed = error
-            else:
-                self.restoration = "PASS"
+            yield from self.verify_optical_exit(desired, observed)
+
+    def verify_optical_exit(self, desired, observed):
+        self.restoration = "INCONCLUSIVE"
+        try:
+            yield from self.config("configuration verify", False, True)
+            after = yield from self.profile("observed", True)
+            require(payload(observed) == payload(after), after, "optical profile changed across maintenance")
+            after = yield from self.profile("desired", True)
+            require(payload(desired) == payload(after), after, "optical ownership changed across maintenance")
+            require((yield from self.slot(True)).fields["cleanup_owed"] == "0", self.last, "cleanup debt remains")
+            yield from self.ready_health(True)
+        except AssertionFailed as error:
+            self.cleanup_failure = str(error)
+            self.restoration = error.verdict
+            if self.failed is None:
+                self.failed = error
+        else:
+            self.restoration = "PASS"
 
     def passive(self, before):
         rejection = yield from self.command("registers write c22 24 65536")
@@ -869,7 +888,7 @@ class Campaign:
             require(d["polling"] == "exclusive" or spec.id == "cold-boot", None,
                     "concurrent polling requires command-attributed accounting", "BLOCKED")
             if self.fx:
-                require(spec.id in ("observe", "fiber-refresh"), None, "case requires a copper fixture", "BLOCKED")
+                require(spec.id in ("observe", "fiber-refresh", "loopback-reverse"), None, "case requires a copper fixture", "BLOCKED")
             if spec.id == "fiber-refresh":
                 require(self.fx and self.backend == "sim-mdio", None, "simulated IF/HF optical board required", "BLOCKED")
             if self.feature:
@@ -886,6 +905,11 @@ class Campaign:
             before = yield from self.entry()
             if spec.id == "fiber-refresh":
                 yield from self.fiber_refresh()
+            elif self.fx and spec.id == "loopback-reverse":
+                desired, observed = yield from self.optical_entry()
+                yield from self.feature.run(self, None)
+                if self.restoration == "PASS":
+                    yield from self.verify_optical_exit(desired, observed)
             elif spec.id == "observe":
                 yield from self.passive(before)
             elif spec.id == "cold-boot":

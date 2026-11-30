@@ -72,11 +72,11 @@ void p22Cable() {
     for (unsigned role=0;role<4;++role) {
       Controller b; Driver d; if (!p22Ready(d,b,grade,role)) { return; }
       const auto first=b.writeCount;
-      OperationToken t{999}; auto opts=tdrOptions(); opts.averaging=6; opts.crossDisable=true;
+      OperationToken t{999}; auto opts=tdrOptions(); opts.averaging=6; opts.crossDisable=(role%2==0);
       CHECK(d.startDp83822Tdr(opts,allowance(),t).inProgress());
       CHECK(drain(d,b,t).ok()); CHECK(take(d,t).cleanupOwed);
       const uint16_t addr[]={0x170,0x171,0x173,0x177,0x1E};
-      const uint16_t data[]={0xCE52,0x980C,0xFFDE,0xF8FE,0x8000};
+      const uint16_t data[]={static_cast<uint16_t>(opts.crossDisable ? 0xCE52 : 0x8E52),0x980C,0xFFDE,0xF8FE,0x8000};
       CHECK(b.writeCount==first+5);
       for (unsigned i=0;i<5;++i) { CHECK(b.writes[first+i].address==addr[i] && b.writes[first+i].value==data[i]); }
       const auto calls=b.calls, clocks=b.clocks; const auto s=d.dp83822CableSnapshot();
@@ -84,7 +84,7 @@ void p22Cable() {
       CHECK(b.calls==calls && b.clocks==clocks);
       Dp83822Peak p;
       CHECK(decodeDp83822Peak(s,false,1,p).ok() && p.location==0x33 && p.amplitude==0x11 && p.negative);
-      CHECK(p.estimateValid && std::abs(p.metres-36.31)<0.01 && p.crossed && p.excess);
+      CHECK(p.estimateValid && std::abs(p.metres-36.31)<0.01 && p.crossValid==!opts.crossDisable && p.crossed==p.crossValid && p.excess);
       CHECK(decodeDp83822Peak(s,false,2,p).ok() && !p.estimateValid && p.location==0x0C && p.amplitude==0x7F);
       CHECK(decodeDp83822Peak(s,false,4,p).ok() && !p.estimateValid && p.amplitude==0x0C);
       CHECK(decodeDp83822Peak(s,false,5,p).ok() && p.location==0x43 && p.amplitude==4 && p.negative);
@@ -123,6 +123,16 @@ void p22Cable() {
         if (scenario==7) { CHECK(s.linkLossObserved && b.words[16]==1); }
       }
     }
+  }
+  for (bool alcd : {false,true}) {
+    Controller bus; Driver phy; if (!p22Ready(phy,bus,Variant::DP83822I,0)) { return; }
+    bus.words[22]=0; bus.words[16]=alcd ? 1 : 0;
+    const auto writes=bus.writeCount;
+    OperationToken token;
+    CHECK((alcd ? phy.startDp83822Alcd(true,allowance(),token) :
+        phy.startDp83822Tdr(tdrOptions(),allowance(),token)).inProgress());
+    CHECK(drain(phy,bus,token).is(Err::INVALID_CONFIG));
+    CHECK(!take(phy,token).cleanupOwed && bus.writeCount==writes);
   }
   p22TransferFailures(false,false); p22TransferFailures(false,true); p22TransferFailures(true,false);
   Controller b; Driver d; if (!p22Ready(d,b,Variant::DP83822I,1)) { return; }

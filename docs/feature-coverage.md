@@ -839,7 +839,7 @@ The analog owner accepts complete documented fields and preserves unowned bits u
 
 The loopback, BIST, cable and quality suites exercise the four exact grades.
 The compiled diagnostic transcript checks SNLA383 profiles and split-field
-electrical patterns. The repeater campaign verifies the local RMII profile.
+electrical patterns. The campaign runner also replays TDR, ALCD, BIST, tuning, compliance, IF/HF optical reverse and the local RMII repeater profile. It checks separate restoration receipts and preserves the two opaque recipe gates.
 For source gates, register literals and physical evidence see the
 [prompt 66 report](reports/implementation/66-p22-diagnostics.md).
 

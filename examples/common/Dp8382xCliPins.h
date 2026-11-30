@@ -398,6 +398,14 @@ void directFields(const Snapshot& snapshot, const Result& result, FeatureFields&
   out.valid = out.valid && values.valid;
 }
 
+/// @brief Format the retained DP83822 tuning words and validity mask.
+inline void tuningFields(const AnalogSnapshot& s, FeatureFields& out) {
+  out.set(" trust=%u stale=%u valid_mask=%u ldctrl=%u driver=%u impedance=%u rails=%u cr3=%u physcr=%u bad_mse=%u good_mse1=%u good_mse2=%u fixed_dc=%u eq_cal=%u",
+          unsigned(s.trust),unsigned(s.observedStale),unsigned(s.validMask),unsigned(s.raw[0]),unsigned(s.raw[1]),
+          unsigned(s.raw[2]),unsigned(s.raw[3]),unsigned(s.raw[4]),unsigned(s.raw[5]),unsigned(s.raw[6]),
+          unsigned(s.raw[7]),unsigned(s.raw[8]),unsigned(s.raw[9]),unsigned(s.raw[10]));
+}
+
 } // namespace pin_commands
 
 /// @brief Parse and apply typed LED/GPIO, interface, quality or analog commands.
@@ -500,10 +508,7 @@ Status pinFeature(Access& io, Feature feature, const FeatureArgs& args, FeatureF
       if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED,"DP83822 tuning requires an exact grade");
       AnalogSnapshot s{};
       const auto status=io.template cached<&Core::analogSnapshot>(s);
-      if (status.ok()) out.set(" trust=%u stale=%u valid_mask=%u ldctrl=%u driver=%u impedance=%u rails=%u cr3=%u physcr=%u bad_mse=%u good_mse1=%u good_mse2=%u fixed_dc=%u eq_cal=%u",
-          unsigned(s.trust),unsigned(s.observedStale),unsigned(s.validMask),unsigned(s.raw[0]),unsigned(s.raw[1]),
-          unsigned(s.raw[2]),unsigned(s.raw[3]),unsigned(s.raw[4]),unsigned(s.raw[5]),unsigned(s.raw[6]),
-          unsigned(s.raw[7]),unsigned(s.raw[8]),unsigned(s.raw[9]),unsigned(s.raw[10]));
+      if (status.ok()) tuningFields(s, out);
       return status;
     }
     case Feature::ANALOG: {
@@ -531,6 +536,7 @@ Status pinFeature(Access& io, Feature feature, const FeatureArgs& args, FeatureF
 inline void pinResult(Feature feature, const OperationResult& result, FeatureFields& out) {
   if (feature == Feature::QUALITY) pin_commands::fields(result.quality, out);
   if (feature == Feature::ANALOG) pin_commands::fields(result.analog, out);
+  if (feature == Feature::P22_TUNING) pin_commands::tuningFields(result.analog, out);
 }
 
 } // namespace DP8382x::Cli

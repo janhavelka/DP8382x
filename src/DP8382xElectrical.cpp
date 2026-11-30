@@ -366,7 +366,10 @@ Status DP8382x::_advanceElectrical(Status status,bool called,const MdioBatch& ba
       const auto mode=_electrical.compliance.mode;
       const uint16_t bmcr=mode==ComplianceMode::TX100 || mode==ComplianceMode::COUNT100 ? 0x2100 : 0x0100;
       const uint16_t phycr=_electrical.compliance.pair==PairSelection::MDIX ? 0x4021 : 0x0021;
-      if ((receipt.frames[0].value&0xFF80U)!=bmcr || receipt.frames[1].value!=phycr) {
+      // SNLS505H table 8-25: compare the writable pair and LED controls.
+      // Live pause/link status and the strapped PHY address can differ.
+      constexpr uint16_t writable = 0xC0A0;
+      if ((receipt.frames[0].value&0xFF80U)!=bmcr || (receipt.frames[1].value&writable)!=(phycr&writable)) {
         return _finishOperation(Status::Error(Err::CONFIG_MISMATCH,"DP83822 compliance profile mismatch"));
       }
       _beginComplianceActivation(); break;

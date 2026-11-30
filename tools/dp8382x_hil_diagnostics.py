@@ -88,7 +88,12 @@ CASES = {
     "calibration-recovery": ("observed CDCR calibration condition and known HARD/replay route", True),
 }
 
+P22_ONLY = {"cable-alcd", "compliance-cable-break"}
+BLOCKED_CASES = P22_ONLY
+CASES.update({"cable-alcd": ("linked copper peer and active-link observation", True),
+              "compliance-cable-break": ("isolated copper endpoints and external restoration evidence", True)})
 PEERS = {
+    "cable-alcd": "an-100-full",
     "loopback-reverse": "an-100-full",
     "bist-analog": "forced-100-full",
     "bist-digital": "forced-100-full",
@@ -154,7 +159,7 @@ def cleanup_failure(c, error):
         c.restoration = error.verdict
 
 
-def temporary_session(c, text, observe, stop):
+def temporary_session(c, text, observe, stop, failed_sample=None):
     """Run one typed stimulus and make at most one owning stop attempt."""
     started = yield from begin(c, text)
     try:
@@ -162,6 +167,11 @@ def temporary_session(c, text, observe, stop):
         yield from observe(started)
     except AssertionFailed as error:
         c.failed = error
+        if failed_sample and started.op and not clean(started):
+            # Preserve the primary failure before collecting the correlated partial sample.
+            row = yield from c.command(failed_sample, cleanup=True)
+            if not clean(row) or not matches(row.fields, session_op=started.op, fresh=0):
+                c.cleanup_failure = "partial diagnostic sample unavailable"
     if c.may_change:
         c.restoration = "INCONCLUSIVE"
         try:
@@ -229,6 +239,11 @@ def bist(c, spec):
 
     def stop(started):
         row = yield from c.command("diagnostics bist-stop", "operation", True)
+        if c.p22 and c.spec.id == "bist-analog":
+            require(row.op and matches(row.fields, session_op=started.op, primary="CONFIG_MISMATCH",
+                    core_status="CONFIG_MISMATCH", cleanup_owed=1, persistent_restored=0),
+                    row, "missing restoration debt from the 030B guide write")
+            raise AssertionFailed("external disposition required for 030B", row, "INCONCLUSIVE")
         require(clean(row), row, "BIST stop failed")
         effects = effect(1, restored=1, reset="hard" if spec.hard_exit else "none")
         require(matches(row.fields, **effects, session_op=started.op, mode=spec.mode,
@@ -263,6 +278,45 @@ def reject_distance(c):
     require(not payload(row) and matches(row.fields, primary="INVALID_CONFIG", detail=4,
                                         cleanup="none", reason="none", deadline_valid=0),
             row, "raw capture accepted distance interpretation")
+
+
+def p22_cable(c, selection):
+    """Check the raw SNLS505H snapshot and the separate HARD exit for manual TDR."""
+    alcd, auto = selection == "alcd", selection == "autorun"
+
+    def observe(started):
+        result(started, {}, **effect(1, restored=int(alcd), debt=int(not alcd), temporary=int(not alcd)))
+        row = yield from c.read("diagnostics tdr-status")
+        words = ["0000"] * 11
+        if not alcd:
+            words[0], words[5] = "0c33", "0044"
+        for key in ("command_us", "status_us"):
+            require(row.fields.get(key, "").isdigit(), row, f"missing cable timestamp {key}")
+        command, status = (int(row.fields[k]) for k in ("command_us", "status_us"))
+        require(started.admitted_at_us <= command <= status <= int(started.fields["time_us"]) + 1,
+                row, "cable observations outside the operation")
+        equal_fields(row, dict(session_op=started.op, alcd=int(alcd), autorun=int(auto), fresh=1, status_valid=1,
+                               status_word=0x02A0 if alcd else 2, possible=1, accepted=1, busy=1, up=int(alcd or auto),
+                               drop=int(auto), loss=0, command_time_valid=1, command_us=command, status_time_valid=1,
+                               status_us=status, valid_mask=0 if alcd else 2047, pga_valid=int(alcd), pga=0,
+                               fagc_valid=int(alcd), fagc=0, words=".".join(words)))
+        if not alcd:
+            peak = yield from c.read("diagnostics peak td 1")
+            equal_fields(peak, dict(location=51, amplitude=68, negative=0, cross_valid=1, crossed=0, excess=0,
+                                    estimate_valid=1, estimate_mm=36307))
+
+    def stop(started):
+        if alcd and clean(started) and matches(started.fields, cleanup_owed=0, persistent_restored=1):
+            return
+        row = yield from c.command("diagnostics cable-stop", "operation", True)
+        require(clean(row) and matches(row.fields, session_op=started.op, **effect(1, restored=1, reset="hard")),
+                row, "cable HARD exit or restore failed")
+        if not alcd:
+            require(matches(row.fields, stopped=1, stale=1), row, "missing TDR stop evidence")
+
+    trigger = "auto" if auto else "manual"
+    command = "diagnostics alcd" if alcd else f"diagnostics tdr {trigger} both cross 2"
+    yield from temporary_session(c, command, observe, stop, failed_sample="diagnostics tdr-status")
 
 
 def cable(c, saved, raw):
@@ -410,6 +464,10 @@ def replay(c, saved):
         follower = c.expected["rmii_role"] == "follower"
         sor1, sor2 = (8 if follower else 0), 0
         exact = dict(rcsr_valid=1, rcsr=(0x00ED if follower else 0x006D))
+    if c.p22:
+        # Independent fixture strap literals for the local interface and clock.
+        sor1 = {"MII": 0x0FC3, "RGMII": 0x0DC3, "RMII": 0x0FF3 if c.expected.get("rmii_role") == "follower" else 0x0FE3}[c.expected["interface"]]
+        sor2 = 0
     result(row, dict(**exact, core_status="OK", core_detail=0, requested_reset="none", effective_reset="none",
                      reset_required=0, reset_accepted=0, reset_complete=0, persistent_restored=1,
                      mutation_completed=1, mutation_possible=1, cleanup_owed=0, temporary=0,
@@ -494,9 +552,39 @@ def run(c, saved):
     if family in ("compliance", "calibration"):
         require(c.declaration["reinitialize"], c.last, "explicit replay authorization is required", "BLOCKED")
     if family == "loopback":
-        yield from loopback(c, (P25_LOOPBACKS if c.p25 else LOOPBACKS)[selection])
+        spec = (P25_LOOPBACKS if c.p25 or c.p22 else LOOPBACKS)[selection]
+        if c.p22 and selection == "reverse":
+            spec = replace(LOOPBACKS["reverse"], reset="none", physts=5 if c.fx else 0x15)
+        yield from loopback(c, spec)
     elif family == "bist":
-        yield from bist(c, (P25_BISTS if c.p25 else BISTS)[selection])
+        spec = (P25_BISTS if c.p25 else BISTS)[selection]
+        if c.p22:
+            if selection == "analog":
+                spec = Bist("both saturate 1518 raw=125 1000 100 analog-guide 18",
+                            3, 0x3B08, 0x057D, "errors_observed", reset="hard")
+            else:
+                spec = replace(spec, arguments="both wrap 123 raw=4 1000 100 line")
+        yield from bist(c, spec)
+    elif family == "cable" and c.p22:
+        yield from p22_cable(c, selection)
+    elif c.spec.id == "compliance-cable-break":
+        def observe(started):
+            result(started, electrical_state(compliance=1, mode=5, stimulus_possible=1),
+                   **effect(1, debt=1, temporary=1, reset="restart"))
+
+            state = yield from c.read("diagnostics electrical-status")
+            equal_fields(state, electrical_state(compliance=1, mode=5, stimulus_possible=1))
+
+        def stop(started):
+            stopped = yield from c.command("diagnostics compliance-stop", "operation", True)
+            require(clean(stopped) and matches(stopped.fields, stopped=1, cleanup_owed=1, persistent_restored=0,
+                    effective_reset="hard", reset_complete=1), stopped, "missing HARD exit with retained debt")
+            attempt = yield from c.command("recovery reinitialize none", "operation", True)
+            require(matches(attempt.fields, primary="CONFIG_MISMATCH", cleanup_owed=1, persistent_restored=0),
+                    attempt, "opaque script effects escaped restoration debt")
+            raise AssertionFailed("external disposition required for opaque cable-break settings", attempt, "INCONCLUSIVE")
+
+        yield from temporary_session(c, "diagnostics compliance-start cable-break mdi 0 3", observe, stop)
     elif c.spec.id == "cable-autorun":
         yield from autorun(c, saved)
     elif family == "cable":

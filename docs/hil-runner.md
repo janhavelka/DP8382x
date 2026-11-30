@@ -477,9 +477,13 @@ and results are simulated. Optical loss, signaling and drive measurements
 require separate physical evidence. Copper feature and link campaigns report
 BLOCKED for an optical declaration before issuing their first device command.
 
-DP83822 diagnostic campaigns select the exact grade, copper medium and fixture.
-The `mse` case requires a resolved 100/full partner. `loopback-mii`,
-`loopback-pcs-in`, `loopback-pcs-out` and `loopback-external` use the compiled
-fixture's stopped owner. The RMII repeater cases require matching declared
-and simulated clock roles. Replay retains the original campaign declaration
-and checks the same endpoint and restoration receipts.
+DP83822 diagnostic campaigns use the declared grade, interface and medium.
+The compiled copper fixture supports loopback, BIST, manual and link-drop
+TDR, ALCD, MSE, tuning, compliance and both local RMII repeater roles.
+The autorun fixture drops its simulated link after the driver observes arming.
+Cable replay checks the originating token, timestamps, raw words and separate
+HARD exit. A failed command retains its partial sample in the transcript.
+The `bist-analog` and `compliance-cable-break` cases end with inconclusive
+restoration when an opaque write requires external disposition.
+IF/HF `loopback-reverse` on FX checks the forced optical profile before
+and after the session. Each campaign covers local software behavior.

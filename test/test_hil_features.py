@@ -135,6 +135,56 @@ class CompiledFeatureTests(unittest.TestCase):
                 self.assertEqual((code, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
                 self.assertEqual(replay(data, decoded(raw)), "PASS")
 
+    def test_p22_diagnostic_receipts_and_restoration(self):
+        args = ["--fixture-variant", "DP83822I", "--variant", "DP83822I",
+                "--interface", "MII", "--operating-mode", "none", "--medium", "copper"]
+        for name in ("loopback-digital", "loopback-analog", "loopback-mii-line", "loopback-reverse", "bist-both", "bist-analog",
+                     "cable-manual", "cable-autorun", "cable-alcd", "compliance-prbs10", "compliance-pattern10",
+                     "compliance-tx100", "compliance-nlp10", "tuning-swing", "tuning-mse", "compliance-cable-break"):
+            with self.subTest(name=name):
+                code, data, raw = self.run_case(name, "-p22", args)
+                expected = "INCONCLUSIVE" if name in ("compliance-cable-break", "bist-analog") else "PASS"
+                self.assertEqual((code, data["verdict"]), (2 if expected == "INCONCLUSIVE" else 0, expected),
+                                 (data["issues"], data["cases"]))
+                self.assertEqual(data["cases"][0]["restoration"]["verdict"], expected)
+                self.assertEqual(replay(data, decoded(raw)), expected)
+                if name == "cable-manual":
+                    for command, old, new in ((b"diagnostics.peak", b"cross_valid=1", b"cross_valid=0"),
+                                              (b"diagnostics.cable-stop", b"stopped=1", b"stopped=0")):
+                        line = next(r for r in row_lines(raw) if b"cmd=" + command in r.split() and old in r.split())
+                        altered = raw.replace(line, line.replace(old, new, 1), 1)
+                        self.assertNotEqual(replay(data, decoded(altered)), "PASS")
+
+    def test_p22_cable_failure_preserves_sample_and_stop(self):
+        args = ["--fixture-variant", "DP83822I", "--variant", "DP83822I",
+                "--interface", "MII", "--operating-mode", "none", "--medium", "copper"]
+        send = runner.FixtureProcess.send
+        for fail_stop in (False, True):
+            def inject(fixture, line, deadline=None):
+                if line.startswith(b"diagnostics tdr manual"):
+                    send(fixture, b"$fail-next 80\n", deadline)
+                if fail_stop and line == b"diagnostics cable-stop\n":
+                    send(fixture, b"$fail-next 0\n", deadline)
+                return send(fixture, line, deadline)
+
+            with patch.object(runner.FixtureProcess, "send", inject):
+                code, data, raw = self.run_case("cable-manual", f"-p22-cut-{fail_stop}", args)
+            row, = data["cases"]
+            self.assertEqual((code, row["primary"]["code"]), (1, "MDIO_ERROR"))
+            self.assertEqual(row["restoration"]["verdict"], "FAIL" if fail_stop else "PASS")
+            sample = next(r for r in decoded(raw) if r.cmd == "diagnostics.tdr-status")
+            self.assertEqual((sample.fields["accepted"], sample.fields["fresh"]), ("1", "0"))
+            self.assertTrue(0 < int(sample.fields["valid_mask"]) < 2047)
+            self.assertEqual(replay(data, decoded(raw)), "FAIL")
+
+    def test_optical_reverse_replay(self):
+        for grade in ("DP83822IF", "DP83822HF"):
+            args = ["--fixture-variant", grade, "--variant", grade, "--operating-mode", "none",
+                    "--medium", "fiber", "--fixture-medium", "fiber", "--interface", "MII"]
+            code, data, raw = self.run_case("loopback-reverse", "-" + grade, args)
+            self.assertEqual((code, data["verdict"]), (0, "PASS"), data["cases"])
+            self.assertEqual(replay(data, decoded(raw)), "PASS")
+
     def test_p22_mse_and_replay(self):
         for grade in ("DP83822I", "DP83822H", "DP83822IF", "DP83822HF"):
             with self.subTest(grade=grade):

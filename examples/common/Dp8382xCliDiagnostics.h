@@ -316,8 +316,8 @@ Status diagnosticFeature(Access& io, Feature feature, const FeatureArgs& args, F
         if (pair<0 || !featureNumber(args[1],5,index) || !index) return featureInvalid();
         Dp83822Peak peak{};
         const auto decoded=decodeDp83822Peak(s,pair==1,static_cast<uint8_t>(index),peak);
-        if (decoded.ok()) out.set(" location=%u amplitude=%u negative=%u crossed=%u excess=%u estimate_valid=%u estimate_mm=%ld",
-            unsigned(peak.location),unsigned(peak.amplitude),unsigned(peak.negative),unsigned(peak.crossed),
+        if (decoded.ok()) out.set(" location=%u amplitude=%u negative=%u cross_valid=%u crossed=%u excess=%u estimate_valid=%u estimate_mm=%ld",
+            unsigned(peak.location),unsigned(peak.amplitude),unsigned(peak.negative),unsigned(peak.crossValid),unsigned(peak.crossed),
             unsigned(peak.excess),unsigned(peak.estimateValid),static_cast<long>(peak.metres*1000.0));
         return decoded;
       }

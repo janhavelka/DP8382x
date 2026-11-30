@@ -40,7 +40,7 @@ The application owns the independent session and stop budgets.
 external-fixture operation. Each guide mode below separately requires
 maintenance and HARD-reset admission, a 100 Mbit/s request, 1518 packet
 bytes and a 500-byte IPG. The reset owner checks identity and straps and
-honors the bus quiet floor before setting forced 100/full.
+honors the bus quiet floor before setting forced 100/full. Cancellation after HARD and before the first companion write leaves reset debt with a clear temporary-stimulus flag. A separate HARD initialization restores the saved BIST and loopback settings.
 
 | Procedure | Setup and observations |
 | --- | --- |

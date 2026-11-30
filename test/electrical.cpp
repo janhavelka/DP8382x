@@ -27,6 +27,7 @@ struct Controller {
   std::array<unsigned,2048> firstFrame{};
   int failFrame{-1},releaseCall{-1},corruptFrame{-1},lateCall{-1},regressCall{-1},invalidCall{-1},badReceiptCall{-1};
   uint16_t corruptMask{1};
+  uint16_t p22Address{1};
   bool acceptedFailure{true},locked{false},stickyHard{false},exposePcs{false};
   uint64_t frameTime{2};
   Driver* competitor{nullptr}; unsigned excluded{0};
@@ -37,12 +38,13 @@ struct Controller {
     words[25]=0x8001;words[22]=0x0100;words[30]=0x0102;words[23]=boardInterface==MacInterface::MII?0x0041:0x0061;
     ext[0x0303]=ext[0x0304]=ext[0x0306]=8;ext[0x0305]=0x000B;
     if (isDp83822(test::declaredVariant)) {
-      id2=0xA240; ext[0x0467]=0x0FC3; words[30]=2;
+      id2=0xA240; ext[0x0467]=p22Address==2 ? 0x23C3 : 0x0FC3; words[30]=2;
+      words[25]=static_cast<uint16_t>(0xB800U | p22Address);
     }
     ext[0x117]=0x8147;ext[0x131]=0x2284;ext[0x2A]=0x7998;ext[0x030E]=0x8400;ext[0x04A1]=0x1000;ext[0x04D1]=0x0080;
   }
   Config config(uint32_t phy=1) {
-    Config c;c.variant=test::declaredVariant;c.interface=boardInterface;c.phyAddress=phy;
+    Config c;c.variant=test::declaredVariant;c.interface=boardInterface;c.phyAddress=isDp83822(c.variant) ? p22Address : phy;
     if (isDp83822(c.variant)) { c.dp83822Led1Mode=1; }
     c.transport={this,execute,clock,{8,4,1}};return c;
   }
@@ -85,6 +87,9 @@ struct Controller {
     CHECK(devad==31);
     if(target==31 && value==0x8000) { ++hard;defaults();return; }
     if(target==0 && value==0x8000) { words[0]=0x3100;words[9]=words[10]=words[17]=0;words[23]=boardInterface==MacInterface::MII?0x0041:0x0061;return; }
+    if(target==25 && isDp83822(test::declaredVariant)) {
+      value=static_cast<uint16_t>((value&0xC0A0U) | (words[25]&0x381FU));
+    }
     if(target==26)CHECK((value&0x0010U)==0U);
     if(target==23)CHECK((value&0x000CU)==0U);
     // SNLS647I table 8-40: BISCR Power Mode [8] is read-only, reset one.
@@ -588,6 +593,19 @@ void bounds() {
 // Every selector, read, data write and reset boundary in the complete SNLA383 pass.
 void p22CableBreakFailures() {
   test::declaredVariant=Variant::DP83822IF;
+  for (bool cancelAfterHard : {false,true}) {
+    Controller bus; bus.p22Address=2; bus.defaults();
+    Driver phy; ready(phy,bus); const auto token=start(phy,bus,options());
+    if (cancelAfterHard) {
+      for (unsigned i=0;!bus.hard && i<64;++i) { CHECK(poll(phy,bus,token).inProgress()); }
+      CHECK(bus.hard==1 && phy.cancel(token).ok());
+      const auto reset=take(phy,token);
+      CHECK(reset.status.is(Err::CANCELLED) && reset.commandAccepted && reset.cleanupOwed && !reset.temporaryMayBeActive);
+    } else {
+      CHECK(complete(phy,bus,token).electrical.controlsVerified);
+      CHECK(bus.words[25]==0x3822);
+    }
+  }
   Controller reference; Driver good; ready(good,reference);
   const auto first=reference.frames;
   const auto mode=options(ComplianceMode::CABLE_BREAK_EEE_OFF);

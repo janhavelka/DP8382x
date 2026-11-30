@@ -119,3 +119,35 @@ The verification commands above used the local GCC 15.1 Release and UBSan builds
 | Remote and physical | NOT RUN. Remote CI belongs to 71. No bench, serial, power or network fixture action was taken. |
 
 Integration checks caught premature BIST activity in older-grade start records, a missing native typed route, a missing reverse-FIFO reset default in the fixture and a runner count that assumed two additional RMII GPIO writes. The final runs above include those corrections. An earlier concurrent host run timed out in the simulated serial manifest-sync case; the final complete run passed that test.
+
+## Phase (c) independent review
+
+The implementation request in `commit_20261130-091933.json` matched all 43 committed paths, the title and parent `86c1e3d148c59de49b9c0d3e09ad298082550dfc`. The wrapper verified equality of main and origin/main at `72047aafc53bf5454ee6614d796e77f3a32ac12f` on 2026-11-30 at 10:07:34 Prague time. All review fixes and checks below use that commit plus this phase's working changes.
+
+Two fresh read-only reviewers used the session model for the silicon fields, destructive observations and recovery state machines. One traced loopback, BIST, TDR, ALCD and MSE. The other traced DSP, electrical controls, the cable-break script, compliance and repeater. Both checked the committed diff through the typed API, CLI, native route, compiled fixture and campaign replay. Both returned their final findings. The lead checked the original SNLS505H register tables, fixture behavior and affected operation exits.
+
+| Confirmed finding | Correction and regression |
+| --- | --- |
+| Cable preflight accepted sleep | TDR and ALCD now require BISCR[8] before the first recipe or command write. Both sleep cases leave the write count unchanged. |
+| Disabling cross detection still produced a positive decoded result | The snapshot retains `crossDisable`. The decoder and CLI expose cross-result validity. Identical raw 018A flags yield a positive TD indication only with detection enabled. |
+| Compliance compared all of PHYCR | The TI pair writes remain 0021 and 4021. Table 8-25 verification masks writable pair and LED controls with C0A0. The regression models address 2 and nonzero pause/link status across the write. |
+| A diagnostic HARD alone marked a stimulus active | Cancellation after the accepted HARD retains reset debt with a clear temporary flag. Guided BIST keeps its saved loopback, IPG and packet settings for the next HARD restoration. The regression restores independently seeded IPG 0053 and packet length 0123. |
+| Replay stopped at the family or medium gate | Exact-grade campaigns now exercise the ten procedure groups. IF/HF optical reverse checks the entry and exit FX profiles. The simulated autorun fixture shows link up after arming, then drops link and completes TDR. Cable replay validates the token, observation times and raw words. Fault injection after a partial read retains the primary MDIO error and tests both successful and failed restoration. |
+| Opaque restoration needed an end-to-end verdict | Analog-guide BIST and the SNLA383 campaign validate their clean primary receipts and retained restoration debt. The saved artifact remains INCONCLUSIVE when software cannot establish disposition of 030B or the cable-break words. |
+
+TMP1x2 and MB85RC remained clean at the revisions in the phase (a) sibling table. The lead reopened the listed variant declarations, operation sources, CLI, adverse tests, runner tests and agent rules. This review used their separate restoration verdict and explicit variant selection. The local workflow inventory remains empty. README, CHANGELOG, the CLI, diagnostic and fixture guides were reviewed. The updated guides describe the affected preflight, fields, recovery and runner cases. The source gates and physical qualification requirements from phases (a) and (b) still apply.
+
+### Review verification
+
+Logs are in `build/p66-c/`. Use the phase (a) build directories and commands. The native host and SDK builds require the per-process SDK Git safe-directory entries, clangd path and ccache directory documented for the preceding prompts. No persistent SDK or Git settings changed.
+
+| Layer | Result |
+| --- | --- |
+| Release host and compiled fixture | PASS. Windows x86-64, GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1. Built `build/p63-baseline` and ran `ctest --test-dir build/p63-baseline -j 3 --output-on-failure --no-tests=error`. All 645 registered cases passed, including prior families, soak, interruption and saved-artifact replay. See `accepted-release.log`. The focused tamper tests reject contradictory cross-pair and stop evidence. |
+| Instrumented host | PASS. GCC 15.1.0 UBSan trap, 38/38 four-grade and CLI tests. See `ubsan-build.log` and `accepted-ubsan.log`. |
+| Python, source and documentation | PASS. Python 3.12.10 discovery ran 311 tests with 72 fixture-dependent skips. Compiled fixture tests ran under CTest. Doxygen verified 316 pages and two negative fixtures. References, ledger, generated version and whitespace checks passed. See `final-python.log`, `doxygen.log`, `references.log`, `ledger.log` and `version.log`. |
+| Native host and portable consumer | PASS. The four pinned native targets built and 23/23 native factory/CLI tests passed. The tests-OFF consumer build passed 2/2. See `native.log` and `consumer.log`. The fresh exported consumer is due in (d). |
+| SDK links | PASS. The pinned v6.1 wrapper linked the board-disabled ESP32-P4 IF/RMII adapter, basic example and owner example. `linked-images.log` records the six ELF/binary SHA-256 digests and the embedded implementation base SHA. See `link-64l.log`, `link-56b.log` and `link-56o.log`. |
+| Remote CI and physical | NOT RUN. Remote verification belongs to prompt 71. Physical TDR/ALCD calibration, cross-pair behavior, FX, break timing, repeater reach, electrical levels and compliance waveforms require identified fixtures. |
+
+The first full regression run exposed a fixture launcher that treated the soak controller as a single campaign, and a tuning case that reused an existing gated quality name. The launcher now uses the declared variant, and the dedicated tuning cases preserve the earlier quality gate. The full Release receipt above includes both fixes. Phase (d) starts at the wrapper-verified review checkpoint and includes the fresh exported consumer.

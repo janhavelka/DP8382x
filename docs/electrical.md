@@ -148,7 +148,7 @@ reads 0421 during preflight. Protected timer, gain and filter words have only
 the SNLA383 recipe values and conditions established by the ledger.
 
 For compliance, stop the MAC and identify the pair and fixture. TX100 and
-10BASE-Te start with HARD and force the requested speed and pair. PRBS10 writes
+10BASE-Te start with HARD and force the requested speed and pair. A reset alone leaves restoration debt. A companion write can activate the temporary profile. PHYCR verification checks writable pair and LED controls under mask C0A0h, allowing the strapped address and live link/pause bits to vary. PRBS10 writes
 7108 to BISCR before digital restart. COUNT100 stages the high and low count
 fields with the enable clear. PATTERN10 accepts codes 0 through 13. The
 harmonic measurement remains open under the table 8-32 conflict.

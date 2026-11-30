@@ -15,6 +15,8 @@ else:
 
 
 CASES = {
+    "tuning-swing": ("DP83822 copper TX swing and a recoverable board profile", True),
+    "tuning-mse": ("DP83822 copper bad-MSE threshold and a recoverable board profile", True),
     "irq": ("wired IRQ, controlled event source and edge instrument", True),
     "pins": ("ENHANCED pin loads and probes with exclusive GPIO/clock ownership", True),
     "pins-basic": ("BASIC LED loads and probes with released pin consumers", True),
@@ -43,7 +45,8 @@ RMII_CASES = {"pins", "interface-rmii25", "interface-rmii50", "repeater-leader",
 MODES = {"pins": "enhanced", "pins-basic": "basic", "interface-mii": "enhanced"}
 PEERS = dict.fromkeys(("eee", "lpi", "mse", "irq"), "an-100-full")
 # These cases are unavailable on the original DP83826I campaign fixture.
-BLOCKED_CASES = {"power-deep", "interface-rgmii"}
+P22_ONLY = {"tuning-swing", "tuning-mse"}
+BLOCKED_CASES = {"power-deep", "interface-rgmii"} | P22_ONLY
 
 IRQ_BASE = "irq configure 0 0 polarity intr 0"
 EEE_BASE = "eee configure off 0 0"
@@ -205,6 +208,18 @@ P25_POWER = {**POWER, "power_state": (0, 5), "deep_word": WORD,
 
 def p22_control(name):
     """Independent SNLS505H RCSR, TXCPSR and IOCTRL1/2 words for the host profiles."""
+    if name in P22_ONLY:
+        analog = name == "tuning-swing"
+        field = "tx-swing" if analog else "bad-mse"
+        raws = word_fields("ldctrl driver impedance rails cr3 physcr bad_mse good_mse1 good_mse2 fixed_dc eq_cal")
+        schema = {**raws, "trust": (0, 3), "stale": (0, 1), "valid_mask": WORD}
+        base = dict.fromkeys(raws, 0)
+        base.update(trust=1, stale=0, valid_mask=1 if analog else 64)
+        if analog:
+            base["ldctrl"] = 0x9F0F
+        target = dict(base, ldctrl=0x9F3F) if analog else dict(base, bad_mse=3)
+        return Control(schema, "controls tuning-status", Setting(f"controls tuning {field} 0", base),
+                       Setting(f"controls tuning {field} 3", target))
     # Link setup seeds CR1/CR2 and BMCR. Registers absent from a profile
     # retain the words observed by that setup, with explicit validity.
     common = dict(cr1=0x20, cr2=0x40, physcr=0, gencfg=0, bmcr=0x1000)

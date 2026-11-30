@@ -40,7 +40,7 @@ struct Options {
   bool regressHard{false};
   bool traceResets{false};
   bool traceWrites{false};
-  bool holdTdr{false};
+  bool holdTdr{false}, dropAfterArm{false};
   bool attestFeatures{false};
   std::string_view campaignPeer{"open"};
   std::string_view campaignMode{};
@@ -83,6 +83,7 @@ bool parseOptions(int argc, char** argv, Options& options) {
     if (option == "--fiber") { options.medium = Medium::FIBER; continue; }
     if (option == "--rgmii") { options.interface = MacInterface::RGMII; continue; }
     if (option == "--mii") { options.interface = MacInterface::MII; continue; }
+    if (option == "--tdr-drop") { options.dropAfterArm = true; continue; }
     if (option == "--hold-tdr") { options.holdTdr = true; continue; }
     if (option == "--attest-features") { options.attestFeatures = true; continue; }
     if (++i == argc) return false;
@@ -155,7 +156,8 @@ struct Bus {
   uint64_t nowUs{0}, frames{0}, failAfter{0};
   std::optional<uint64_t> failOnce;
   bool holdReset{false}, regressHard{false}, traceResets{false}, linkLatchedLow{false}, isolated{false};
-  bool traceWrites{false}, holdTdr{false};
+  bool traceWrites{false}, holdTdr{false}, dropAfterArm{false};
+  unsigned armedLinkReads{0};
   bool campaign{false}, aGrade{false}, basic{false}, p25{false}, p22{false};
   uint16_t rcsrReset{0}, cr2Reset{0};
   bool fxLatchLow{false}, fxInputUp{false};
@@ -201,6 +203,7 @@ struct Bus {
     traceResets = options.traceResets;
     traceWrites = options.traceWrites;
     holdTdr = options.holdTdr;
+    dropAfterArm = options.dropAfterArm;
     campaign = !options.campaignMode.empty();
     peer = campaignPartner(options.campaignPeer);
     words[0] = 0x3100; // Autonegotiation enabled, no reset in progress.
@@ -320,7 +323,12 @@ struct Bus {
       // Model the capable peer recovering that forced physical link.
       const bool reversePeer = p25 && !an && (words[22] & 0x1FU) == 16U &&
                                (peer & 1U) != 0U && (peer & forced) != 0U;
-      const bool up = nowUs >= peerReadyUs && (negotiation ? common != 0U : !an && (peer == forced || reversePeer));
+      // The selected auto-run fixture drops its link after arming is witnessed.
+      if (dropAfterArm && (words[9] & 0x0100U) && address == 16 && armedLinkReads < 2 && ++armedLinkReads == 2) {
+        words[30] = 0x8002;
+        tdrPolls = 0;
+      }
+      const bool up = armedLinkReads < 2 && nowUs >= peerReadyUs && (negotiation ? common != 0U : !an && (peer == forced || reversePeer));
       const bool complete = up && negotiation;
       const auto resolved = p22 && !an ? forced : common;
       const bool speed10 = (resolved & 0x0180U) == 0U;
@@ -405,6 +413,7 @@ struct Bus {
         words[31] = holdReset ? value : uint16_t{0};
         if (p22 && value == 0x4000U && (words[10] & 0x4000U)) linkLatchedLow = fxLatchLow;
         if (value == 0x8000U) {
+          armedLinkReads = 0;
           words[0] = 0x3100;
           // SNLS505H table 8-17: reverse FIFO resets to code 01 (five nibbles).
           words[17] = p22 ? 0x0100 : 0;
@@ -850,7 +859,7 @@ int main(int argc, char** argv) {
   constexpr const char* usage =
       "Usage: dp8382x_cli_fixture [--identity TOKEN] [--variant DP83826I|DP83826E|DP83826AI|DP83826AE|DP83825I|DP83822I|DP83822H|DP83822IF|DP83822HF] [--rmii-role leader|follower] [--sor-role leader|follower] [--rcsr-role leader|follower] [--partner down|pending|100-full|10-half] "
       "[--fail-after N] [--reboot-after N] [--partial-record] [--deny-maintenance|--no-maintenance] "
-      "[--hold-reset] [--regress-after-hard] [--trace-resets] [--trace-writes] [--mii|--rgmii] [--fiber] [--boot-medium copper|fiber] [--strap-medium copper|fiber] [--live-medium copper|fiber] [--sd-wired] [--sd-strap] [--fx-latch-low] [--hold-tdr] "
+      "[--hold-reset] [--regress-after-hard] [--trace-resets] [--trace-writes] [--mii|--rgmii] [--fiber] [--boot-medium copper|fiber] [--strap-medium copper|fiber] [--live-medium copper|fiber] [--sd-wired] [--sd-strap] [--fx-latch-low] [--hold-tdr] [--tdr-drop] "
       "[--attest-features] [--campaign basic|enhanced|none] [--campaign-peer PROFILE]\n";
   if (argc == 2 && std::string_view(argv[1]) == "--help") {
     std::fputs(usage, stdout);

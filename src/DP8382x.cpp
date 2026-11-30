@@ -2094,7 +2094,7 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
   if (_active || _polling || _operation.state == OperationState::RUNNING) { return busy(BusyDetail::OPERATION_ACTIVE); }
   if (_operation.state == OperationState::RESULT_PENDING) { return busy(BusyDetail::RESULT_PENDING); }
   if (_transport.clockInvalid) { return configError(ConfigDetail::CLOCK_CONTRACT); }
-  if (_operation.temporaryMayBeActive && options.reset != ResetKind::HARD) { return busy(BusyDetail::CLEANUP_REQUIRED); }
+  if ((_operation.temporaryMayBeActive || (_bistSession && _operation.cleanupOwed)) && options.reset != ResetKind::HARD) { return busy(BusyDetail::CLEANUP_REQUIRED); }
   if (_electrical.hardResetOwed && options.reset != ResetKind::HARD) { return busy(BusyDetail::CLEANUP_REQUIRED); }
   if (_cableCalibration && !_electrical.hardResetOwed) { return configError(ConfigDetail::SOURCE_GATE); }
   const auto mode = _validateFunctionalMode(options);
@@ -2486,7 +2486,7 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
   _pinsWorking = false; _interfaceWorking = false; _qualityWorking = false; _analogWorking = false; _electricalWorking = false;
   _wakeWorking = false;
   _loopWorking = false;
-  if (_startingLoopback() && !_operation.temporaryMayBeActive) { _loopSession = _bistSession = false; }
+  if (_startingLoopback() && !_operation.cleanupOwed && !_operation.temporaryMayBeActive) { _loopSession = _bistSession = false; }
   if (!_operation.temporaryMayBeActive) {
     if (_operation.kind == OperationKind::COMPLIANCE_START) { _electrical.complianceSession = false; }
     if (_operation.kind == OperationKind::COLLISION_START) { _electrical.collisionSession = false; }
@@ -3019,7 +3019,12 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
           // independently established vendor table and its opaque EEE prefix.
           if (isDp83822(_config.variant) && (_operation.kind==OperationKind::COMPLIANCE_START ||
               _operation.kind==OperationKind::BIST_START)) {
-            _operation.cleanupOwed=true; _operation.temporaryMayBeActive=true; _cleanupOwner=_operation.kind;
+            // HARD can discard saved settings before the first stimulus write.
+            // Keep its restoration debt separate from temporary activity.
+            if (_result.mutationPossible) {
+              _operation.cleanupOwed = true;
+              _cleanupOwner = _operation.kind;
+            }
           }
           const auto mode = _functionalMode;
           const bool opaque = _eeeOpaqueValid;

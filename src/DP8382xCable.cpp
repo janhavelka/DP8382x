@@ -175,7 +175,8 @@ Status decodeDp83822Peak(const Dp83822CableSnapshot& capture, bool receivePair, 
   const uint32_t magnitudes = capture.words[5U + index / 2U];
   out.amplitude = static_cast<uint8_t>((magnitudes >> shift) & 0x7FU);
   out.negative = (flags & (1U << ((receivePair ? 6U : 11U) + peak - 1U))) != 0U;
-  out.crossed = (flags & (receivePair ? 0x10U : 0x20U)) != 0U;
+  out.crossValid = !capture.crossDisable;
+  out.crossed = out.crossValid && (flags & (receivePair ? 0x10U : 0x20U)) != 0U;
   out.excess = (flags & (receivePair ? 0x04U : 0x08U)) != 0U;
   const double intermediate = out.location * 0.8621 - 8.0;
   const double metres = intermediate + (70.0 - intermediate) * 0.01;
@@ -215,6 +216,7 @@ Status DP8382x::_startDp83822Cable(const Dp83822TdrOptions& options, bool alcd,
   _cable.result.requestedMask = 1;
   _p22Tdr = options; _p22Cable = {}; _p22Cable.sessionToken = _operation.token.value;
   _p22Cable.alcd = alcd; _p22Cable.autorun = options.autorun;
+  _p22Cable.crossDisable = options.crossDisable;
   _p22Cable.bypassTd = options.bypassTd; _p22Cable.bypassRd = options.bypassRd;
   _cableSession = true; _cableRestoreTail = !alcd; _cableCurrent = false;
   _cableRun = _cableField = 0;
@@ -663,6 +665,7 @@ Status DP8382x::_advanceP22Cable(Status status, bool called, const MdioBatch& ba
       if (value & 0x0100U) { return _finishOperation(invalid("An independent TDR auto-run owner is armed")); }
       _setCableStep(CableStep::BISCR); break;
     case CableStep::BISCR:
+      if (!(value & 0x0100U)) { return _finishOperation(invalid("Cable measurement requires normal power")); }
       if (value & 0x325FU) { return _finishOperation(invalid("BIST or loopback active")); }
       _setCableStep(CableStep::LINK); break;
     case CableStep::LINK:

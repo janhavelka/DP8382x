@@ -904,12 +904,18 @@ def capture(args, suite, nonce, expected, declaration=None, recorded=None):
                     argv.append("--fx-latch-low")
                 if feature:
                     peer = getattr(feature, "PEERS", {}).get(spec.id, "open")
+                    if expected["variant"] in DP83822 and spec.id == "bist-both":
+                        peer = "an-100-full"
                     # A mismatched simulated declaration may only establish the
                     # failed session identity. Keep pre-nonce feature setup idle.
                     grade_matches = (args.fixture_variant or "DP83826I") == expected["variant"]
                     role_matches = args.fixture_rmii_role == expected.get("rmii_role")
-                    if grade_matches and role_matches and declaration["polling"] == "exclusive" and session.campaign.feature_gate() is None:
+                    medium_matches = (args.fixture_medium or "copper") == expected.get("medium", "copper")
+                    if (grade_matches and role_matches and medium_matches and declaration["polling"] == "exclusive"
+                            and session.campaign.feature_gate() is None):
                         argv.append("--attest-features")
+                        if expected["variant"] in DP83822 and spec.id == "cable-autorun":
+                            argv.append("--tdr-drop")
                         if not args.fixture_deny_maintenance:
                             baseline = session.campaign.baseline
                 argv += ["--campaign", declaration["mode"], "--campaign-peer", peer]

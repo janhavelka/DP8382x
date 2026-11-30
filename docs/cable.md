@@ -5,7 +5,7 @@
 On DP83822I, H, IF and HF, initialize and verify the copper link profile before
 admitting a measurement. Quiesce application traffic, serialize the driver and
 provide an aggregate frame/deadline budget. Fiber admission fails before the
-clock or MDIO callbacks.
+clock or MDIO callbacks. TDR and ALCD also check live BISCR bit 8. A clear bit rejects the measurement before any recipe or command write.
 
 `startDp83822Tdr(options, budget, token)` requires a disconnected or silent
 peer during measurement. Set `autorun=false` for manual launch on a down link.
@@ -26,7 +26,7 @@ bookends and a down link. A failed test can still deliver every raw word.
 `decodeDp83822Peak(snapshot, receivePair, peak, result)` decodes one of five
 peaks per enabled pair. For example, 0182 holds TD5 in the low byte and RD1
 in the high byte. Magnitudes use seven bits per byte. Polarity, cross detection
-and excess counts come from 018A. Location or amplitude code 0C suppresses
+and excess counts come from 018A. When cross detection was disabled, the decoder clears both `crossValid` and `crossed`. The snapshot retains the original 018A bits. Location or amplitude code 0C suppresses
 distance interpretation. The SNLA253 location formula places sample 33 hex at
 about 36.31 metres. This estimates the distance to an impedance discontinuity.
 Interpreting it as cable length requires a known open end and an unbroken cable.

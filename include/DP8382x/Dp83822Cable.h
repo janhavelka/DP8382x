@@ -23,6 +23,7 @@ struct Dp83822CableSnapshot {
   uint64_t sessionToken{0}; ///< Token of the original start operation.
   bool alcd{false}; ///< True for active-link acquisition, false for SNLA253.
   bool autorun{false}; ///< Hardware auto-run on a witnessed drop was selected.
+  bool crossDisable{false}; ///< Cross-pair detection was disabled for this capture.
   bool bypassTd{false}; ///< TD reflections were excluded from this request.
   bool bypassRd{false}; ///< RD reflections were excluded from this request.
   bool linkUpObserved{false}; ///< Initial active copper link was observed.
@@ -51,7 +52,8 @@ struct Dp83822Peak {
   uint8_t location{0}; ///< Raw eight-bit peak location.
   uint8_t amplitude{0}; ///< Seven-bit magnitude with unknown physical scale.
   bool negative{false}; ///< Peak polarity from 018A.
-  bool crossed{false}; ///< Cross-reflection flag for this pair.
+  bool crossValid{false}; ///< Cross-pair detection was enabled during measurement.
+  bool crossed{false}; ///< Reflection on the other pair when crossValid is true.
   bool excess{false}; ///< More than five peaks detected on this pair.
   bool estimateValid{false}; ///< Location and magnitude pass the guide's invalid-sample check.
   double metres{0}; ///< Estimated distance to reflection if estimateValid.

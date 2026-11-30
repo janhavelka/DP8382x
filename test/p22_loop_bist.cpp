@@ -260,6 +260,24 @@ void bist() {
   }
 }
 void failures() {
+  {
+    Bus bus; Driver phy; ready(phy,bus,Variant::DP83822I);
+    bus.words[27]=0x53; bus.words[28]=0x123;
+    OperationToken token;
+    CHECK(phy.startBist(settings(BistProcedure::ANALOG_GUIDE),budget(),token).inProgress());
+    for (unsigned i=0;i<64 && (bus.trace.empty() || !effect(bus.trace.back(),31,0x8000));++i) {
+      pollOne(phy,bus,token);
+    }
+    CHECK(!bus.trace.empty() && effect(bus.trace.back(),31,0x8000));
+    CHECK(phy.cancel(token).ok());
+    const auto reset=finish(phy,bus,token);
+    CHECK(reset.status.is(Err::CANCELLED) && reset.commandAccepted && reset.cleanupOwed && !reset.temporaryMayBeActive);
+    CHECK(phy.startInitialize({ResetKind::NONE},budget(),token).is(Err::BUSY));
+    CHECK(phy.startInitialize({ResetKind::HARD},budget(),token).inProgress());
+    const auto restored=finish(phy,bus,token);
+    CHECK(restored.status.ok() && restored.persistentRestored && !restored.cleanupOwed);
+    CHECK(bus.words[27]==0x53 && bus.words[28]==0x123);
+  }
   Bus b; Driver d; ready(d,b,Variant::DP83822I);
   auto o = settings(); OperationToken t{900};
   const auto clocks = b.clocks, calls = b.calls;
