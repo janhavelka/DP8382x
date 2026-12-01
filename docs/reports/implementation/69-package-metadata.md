@@ -59,7 +59,26 @@ Windows, Python 3.12.10. Focused discovery of `test_version_tool.py` and
 `test_package_payload.py` passed **19/19** and **2/2** respectively.
 The portable install/export and SDK source inventories agreed with the phase (b)
 build receipts. The wrapper's edited-tree native receipt on parent `2330678`
-passed 651/651 tests. Phase (d) still needs an acceptance receipt and a fresh
-archive check for the revision containing the review fixes. Remote CI and
-physical qualification are **NOT RUN**. Prompt 70 owns extracted and relocated
-consumers, archive safety qualification and the missing-Git identity test.
+passed 651/651 tests.
+
+## Phase (d) final verification
+
+The wrapper verified `main` equal to `origin/main` on 2026-12-01 at 10:48 Prague
+time at `86666f0a4a4af030def47cd907aa5527c6515b7d`. Its parent `19be234` and
+the seven changed paths match `commit_20261201-103204.json`. The working tree
+was clean at acceptance. The phase (c) diff changes Python tools, tests and
+documentation. Core, adapter, example, version output and CMake build inputs
+retain the phase (b) evidence.
+
+| Evidence layer | Result |
+| --- | --- |
+| Native host | **PASS, 651/651.** Exact clean checkpoint on Windows x64, GCC 15.1.0, CMake 4.0.1, Ninja 1.12.1, Python 3.12.10 and Release. Whitespace, configure, build and registered CTest all exited 0 in `local-checks/20261201-110203-acceptance-18196/receipt.json`. |
+| Version and source documentation | **PASS.** `python -B scripts/generate_version.py check` matched the three `0.1.0` outputs. Focused Python discovery passed 19/19 version and 2/2 package payload tests. `tools/check_doxygen.py` checked 326 generated pages and rejected both negative fixtures. Reference and ledger checks passed. |
+| Portable/package consumers | **PASS.** The phase (b) Release build-tree tests and installed `find_package` tests each passed 2/2. Their source and build inputs are unchanged. The retained `build/p69-b/portable` receipts show 18 portable units, seven installed headers, the installed MIT license and a prefix-relative C++17 target. |
+| Source archive | **PASS.** `git archive --format=tar.gz -o build/p69-c/DP8382x.tar.gz HEAD` and `python -B tools/check_package.py build/p69-c/DP8382x.tar.gz` verified all 194 members at `86666f0`. `Get-FileHash -Algorithm SHA256` returned `97b03060ee865055ae5d66d61f745523f138ddbe4b575349f7ee243bb537d63d`. Git export attributes excluded all eight contract paths. |
+| SDK link | **PASS, 2/2 for phase (b) build inputs.** Both board-disabled ESP32-P4 examples linked using ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. Both generated identity headers still record dirty `2330678`. Clean-identity refresh at `86666f0` was **BLOCKED** before configure by SDK activation under the sandbox account. After a process-local Git ownership exception, activation reported `esp-clangd` unavailable and the sandbox denied access to its directory. See `build/p69-c/p4-{basic,owner}-acceptance.log`. |
+| Remote CI | **NOT RUN.** The first-execution checkpoint belongs to prompt 71. |
+| Physical | **NOT RUN.** Fixture qualification remains separate from build and package evidence. |
+
+Prompt 69 is complete. Prompt 70 owns bounded extraction, negative archive
+fixtures, extracted and relocated consumers, and the missing-Git identity test.
