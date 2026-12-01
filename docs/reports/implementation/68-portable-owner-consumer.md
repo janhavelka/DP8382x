@@ -1,5 +1,7 @@
 # Prompt 68 — Independent two-instance application
 
+**COMPLETE.** The two-instance application, both build-tree link consumers and both board-disabled ESP32-P4 firmware links passed on clean `3debb0ba`. [Final verification](#phase-d-final-verification)
+
 ## Phase (a) assessment
 
 **IN PROGRESS. Phase (b) is next.** The deliverable is a standalone host application with two declared DP83826I PHYs on one simulated MDIO controller. It uses the library's build-tree CMake target. No register procedure has `owner.implementationStage == 68`. The shipped interfaces already provide the required operations, result lifetime and passive views. [Prompt 68](../../prompts/68-portable-owner-consumer.md) · [Operation contracts OP-1 through OP-17](../../api-contracts.md) · [Audit dispositions M-1, G10-9 and G10-10](../promptset-audit-dispositions.md)
@@ -122,3 +124,26 @@ Review the wrapper's implementation commit against the phase (a) parent. For the
 - **Portable application PASS.** Fresh tests-OFF builds in `build/p68-c/clean-app` and `build/p68-c/app-trap` each passed 1/1. The clean build ran with Git, Python, Doxygen and idf.py absent from PATH. The compile database, Ninja commands and header dependencies confirm 18 portable core units, two application units, inherited C++17 and the single public include path. The executable linked the core and `-lpthread`. Both runs reported token 3 cancelled, token 4 failed with detail -37 and possible mutation, and token 5 restored the 100/full policy. Logs and the source-selection inventory are under those build directories.
 - **Documentation PASS.** The standard Doxygen check generated 326 pages and rejected both negative fixtures. The helper-only run generated the exit, direct-read and MMD documentation with warnings treated as errors. The exit helper page describes output validity when detach fails.
 - **Acceptance pending.** Phase (d) needs the synchronized reviewed revision, its wrapper acceptance receipt, pinned SDK-host results and both clean board-disabled P4 links with firmware identity and source-selection evidence. Use the phase (a) commands above and include the two new registered cases. Package installation/extraction, remote CI and physical qualification were **NOT RUN**.
+
+## Phase (d) final verification
+
+The wrapper verified `main` equal to `origin/main` at `3debb0ba2ce697c4d37639523e2892d683ac3708` on 2026-12-01 at 09:50 Prague time. The commit title, 11 paths and parent `3390aa7e97d2e9fbd433d6b57233ca4e8c776f80` match the phase (c) review-fix request. Both independent reviews are recorded above. The four sibling checkouts still matched the [source audit](#source-audit). Acceptance required no source corrections.
+
+The simulated peer returned its own ID and strap observations while the primary initialized. The primary then reported verified configuration, healthy managed transport and link down. The peer remained uninitialized. The owner took the cancelled verification result for token 3. Token 4 retained the failed ANAR write as `MDIO_TIMEOUT/-37`, with possible mutation, cleanup owed and successful controller release. Token 5 restored the 100/full policy while the original error remained available.
+
+| Evidence on the reviewed commit | Result |
+| --- | --- |
+| Native host | **PASS, 651/651.** The clean Windows wrapper receipt `local-checks/20261201-095008-acceptance-25700/receipt.json` records successful whitespace, configure, build and test checks. |
+| UBSan host | **PASS, 72/72.** GCC 15.1.0, Release/Ninja, `-fsanitize=undefined -fsanitize-trap=undefined`. The phase (a) CTest selection ran all three portable-owner regressions plus the transport, MMD, operation, negotiation, verification, link, health and reset cases. The new owner test compiled with `-UNDEBUG`. All nine selected test executables returned exit 1 for the intentional failed-check probe. Logs and compile commands are in `build/p68-d/ubsan`. |
+| Clean build-tree application and link consumers | **PASS.** Release and UBSan application builds each passed 1/1. The separate `test/consumer` project passed 2/2. All three builds used fresh directories, both test options OFF and a process PATH containing only runtime DLLs and Windows directories. Git, Python, Doxygen and idf.py were absent from PATH. Each compile database showed 18 core and two application or consumer translation units, inherited C++17 and the single public include path. Ninja dependencies confirmed the application used public and example headers, and its link command included `-lpthread`. See `build/p68-d/{clean-app,app-trap,link}/` for the configure, build, CTest and source-selection records. |
+| Pinned SDK host | **PASS, 9/9.** Rebuilt the three phase (a) targets in `build/p60-tests` against ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. Seven pinned driver cases, the closed example gate and owner CLI integration passed. See `build/p68-d/sdk-host-{build,tests}.log`. |
+| Source and documentation | **PASS.** Standard Doxygen generated 326 pages and rejected two negative fixtures. Helper-only Doxygen covered `endBinding`, both identity-read overloads, strap read and LED RMW. Python discovery ran 316 tests with 75 skips. The reference, ledger and generated-version checks passed. |
+
+**ESP32-P4 SDK links PASS, 2/2.** Both applications linked through `scripts/idf.cmd` against the pinned SDK using the phase (a) project and output pairs. Both sdkconfigs kept `CONFIG_DP8382X_BOARD_READY` unset. Each compile database included the 18 core units, `Phy.cpp`, `PhyControl.cpp`, the shared CLI and UART console, and the application's own main. The owner added `PhyOwner.cpp` and `FramePort.cpp`. Both identity headers, ELFs and binaries carried the accepted commit and clean-tree identity. Logs and source inventories are in `build/p68-d/p4-{basic,owner}*`.
+
+| Application | Repository / total compile units | ELF SHA-256 | Application binary SHA-256 |
+| --- | ---: | --- | --- |
+| Basic | 23 / 986 | `f43d33b254329ebe6c77751944d18018a83b983c3e07a5e22d1605e7cb8bb89c` | `0b3efdad5c31ff640fac871c9befafb06e4077cf3dd3d78bebf485b18987bf80` |
+| Owner | 25 / 988 | `e7c7d207fb14b5971f71f7b72fbe72bf9a19147fa59e5dd690406901ffd87420` | `05fcef21f8a8889b16bcdad6d499e5035fd8c2282bfd5507dfa946e2984b58db` |
+
+Installed and extracted package consumers were **NOT RUN** and belong to prompts 69–70. Remote CI, a second compiler, ASan/LSan/TSan and non-trap UBSan were **NOT RUN** locally and remain assigned to 71. Physical qualification was **NOT RUN**. The execution evidence covers the host simulation and the SDK links.
