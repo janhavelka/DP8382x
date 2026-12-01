@@ -165,3 +165,24 @@ passed all 10 checks. See `build/p70-d/groups-registrations-built-152829.log`.
 The execution log, method inventory and generated CTest plan are under
 `build/p70-d` with suffix `-152829`. Full wrapper acceptance and an archive
 from the next synchronized checkpoint remain due.
+
+### Windows acceptance at de320c8
+
+On 2026-12-01 the wrapper verified `main` equal to `origin/main` at
+`de320c8c4591411a15a7fc51e5b510461e71feda`. The diff from `55f35cf`
+contains the six paths in `commit_20261201-152829.json`. The two phase (c)
+reviews and the later registration review above cover this implementation.
+
+| Layer | Result |
+| --- | --- |
+| Host | **PASS, 653/653.** The clean Release acceptance receipt in `local-checks/20261201-160207-acceptance-80828` records exit 0 for whitespace, configure, build and CTest. The common, DP83822/25 and DP83826 grade groups passed in 32.28 s, 42.25 s and 60.53 s respectively. |
+| Archive | **PASS.** `git archive --format=tar.gz -o build/p70-d/DP8382x.tar.gz HEAD` produced SHA256 `58dacd5562be30c82ac11bd94c9220f6414707ceef1d8d8b45e343ccac342162`. Its PAX commit matched this revision. The checker verified the exact payload of 174 files and 20 directories, 972125 compressed bytes and 4167680 expanded bytes. Both `LICENSE` and `docs/reference/THIRD_PARTY_NOTICES.md` matched their committed blobs. See `build/p70-d/payload-160207.json`. |
+| Portable/package consumers | **PASS, 2/2.** `python -B tools/check_package.py build/p70-d/DP8382x.tar.gz --consumers --work-dir build/p70-d` exited 0. The renamed tests-OFF application and relocated `find_package` consumer built and ran. The Git-free identity check returned unknown/unknown. Windows x64, GCC 15.1.0, CMake 4.0.1, Ninja 1.12.1, Python 3.12.10. See `build/p70-d/portable-160207.log`. |
+| Package and version checks | **PASS.** Python discovery passed all 18 package tests and all 19 version tests. The generated version check passed. See the `package-tests-160207.log`, `version-tests-160207.log` and `version-160207.log` files in `build/p70-d`. |
+| Extracted SDK link | **BLOCKED before configure.** The installed SDK revision matched `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution of pinned esp-clangd `esp-21.1.3_20260408` with `--version` (WinError 5, probe exit 1, `build/p70-d/clangd-160207.log`). The SDK build was not started for this archive. Generated P4 project provenance, firmware identity and ELF SHA256 remain pending. |
+| Remote CI | **NOT RUN.** Scheduled for prompt 71. |
+| Physical | **NOT RUN.** |
+
+Phase (d) remains open for the extracted ESP32-P4 link on a runner that can
+execute the pinned tools. Use the archive and matching Git revision together
+because the checker verifies the PAX commit against HEAD.
