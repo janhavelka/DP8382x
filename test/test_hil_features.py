@@ -94,7 +94,7 @@ class FeaturePlanTests(unittest.TestCase):
 
 
 @unittest.skipUnless(FIXTURE or "--fixture" in sys.argv, "run with the compiled CLI fixture")
-class CompiledFeatureTests(unittest.TestCase):
+class FeatureFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         WORK.mkdir(parents=True, exist_ok=True)
@@ -123,6 +123,8 @@ class CompiledFeatureTests(unittest.TestCase):
         self.assertEqual(runner.verify(path), data)
         return result, data, path.with_suffix(".txt").read_bytes()
 
+
+class Dp83822And25Tests(FeatureFixture):
     def test_p25_feature_replay(self):
         for role in ("leader", "follower"):
             args = ("--fixture-variant", "DP83825I", "--variant", "DP83825I", "--operating-mode", "none",
@@ -310,33 +312,8 @@ class CompiledFeatureTests(unittest.TestCase):
         self.assertEqual((code, data["verdict"]), (2, "INCONCLUSIVE"))
         self.assertEqual([r.cmd for r in decoded(raw)], ["session"])
 
-    def test_complete_cases_and_every_required_field(self):
-        mutations = 0
-        for name, (_, module) in feature_modules().items():
-            with self.subTest(case=name):
-                result, data, raw = self.run_case(name)
-                prelude = getattr(module, "BASELINES", {}).get(name, ())
-                self.assertLessEqual(len(data["commands"]) + len(prelude), MAX_COMMANDS)
-                self.assertLessEqual(len(data["campaign"]["interventions"]), MAX_INTERVENTIONS)
-                row = data["cases"][0]
-                if name in getattr(module, "BLOCKED_CASES", ()):
-                    self.assertEqual((result, row["verdict"]), (2, "BLOCKED"), data)
-                    continue
-                self.assertEqual((result, row["verdict"]), (0, "PASS"), data)
-                if module.CASES[name][1]:
-                    self.assertEqual(row["restoration"]["verdict"], "PASS")
-                self.assertEqual(replay(data, decoded(raw)), "PASS")
-                mutations += assert_required_fields(self, name, data, raw)
-                if name in CONTRADICTIONS:
-                    command, old, new = CONTRADICTIONS[name]
-                    lines = row_lines(raw)
-                    start = next(index for index, line in enumerate(lines) if b"nonce=" in line)
-                    line = next(line for line in lines[start:] if b"cmd=" + command in line.split()
-                                and old in line.split())
-                    altered = raw.replace(line, line.replace(old, new, 1), 1)
-                    self.assertNotEqual(replay(data, decoded(altered)), "PASS")
-        self.assertGreater(mutations, 30_000)
 
+class Dp83826GradeTests(FeatureFixture):
     def test_a_feature_cases_require_their_generation_profiles(self):
         for grade in ("DP83826AI", "DP83826AE"):
             args = ("--fixture-variant", grade, "--variant", grade)
@@ -396,6 +373,35 @@ class CompiledFeatureTests(unittest.TestCase):
                     self.assertEqual((result, row["verdict"]), (0, "PASS"), data)
                     if module.CASES[name][1]:
                         self.assertEqual(row["restoration"]["verdict"], "PASS")
+
+
+class CompiledFeatureTests(FeatureFixture):
+    def test_complete_cases_and_every_required_field(self):
+        mutations = 0
+        for name, (_, module) in feature_modules().items():
+            with self.subTest(case=name):
+                result, data, raw = self.run_case(name)
+                prelude = getattr(module, "BASELINES", {}).get(name, ())
+                self.assertLessEqual(len(data["commands"]) + len(prelude), MAX_COMMANDS)
+                self.assertLessEqual(len(data["campaign"]["interventions"]), MAX_INTERVENTIONS)
+                row = data["cases"][0]
+                if name in getattr(module, "BLOCKED_CASES", ()):
+                    self.assertEqual((result, row["verdict"]), (2, "BLOCKED"), data)
+                    continue
+                self.assertEqual((result, row["verdict"]), (0, "PASS"), data)
+                if module.CASES[name][1]:
+                    self.assertEqual(row["restoration"]["verdict"], "PASS")
+                self.assertEqual(replay(data, decoded(raw)), "PASS")
+                mutations += assert_required_fields(self, name, data, raw)
+                if name in CONTRADICTIONS:
+                    command, old, new = CONTRADICTIONS[name]
+                    lines = row_lines(raw)
+                    start = next(index for index, line in enumerate(lines) if b"nonce=" in line)
+                    line = next(line for line in lines[start:] if b"cmd=" + command in line.split()
+                                and old in line.split())
+                    altered = raw.replace(line, line.replace(old, new, 1), 1)
+                    self.assertNotEqual(replay(data, decoded(altered)), "PASS")
+        self.assertGreater(mutations, 30_000)
 
     def test_primary_partial_capture_and_separate_stop(self):
         send = runner.FixtureProcess.send

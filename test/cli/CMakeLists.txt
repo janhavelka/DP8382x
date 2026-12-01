@@ -48,10 +48,14 @@ if(Python3_Interpreter_FOUND)
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_campaign.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
     --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
   set_tests_properties(cli_hil_campaign PROPERTIES TIMEOUT 90)
-  add_test(NAME cli_hil_features COMMAND "${Python3_EXECUTABLE}" -S
+  set(feature_test_command "${Python3_EXECUTABLE}" -S
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_features.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
     --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
-  set_tests_properties(cli_hil_features PROPERTIES TIMEOUT 300)
+  add_test(NAME cli_hil_features COMMAND ${feature_test_command} FeaturePlanTests CompiledFeatureTests)
+  add_test(NAME cli_hil_features_p22_p25 COMMAND ${feature_test_command} Dp83822And25Tests)
+  add_test(NAME cli_hil_features_p26_grades COMMAND ${feature_test_command} Dp83826GradeTests)
+  set_tests_properties(cli_hil_features cli_hil_features_p22_p25 cli_hil_features_p26_grades
+    PROPERTIES TIMEOUT 300)
   foreach(suite soak interruptions)
     add_test(NAME cli_hil_${suite} COMMAND "${Python3_EXECUTABLE}" -S
       "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_${suite}.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
@@ -61,7 +65,8 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(cli_hil_interruptions PROPERTIES TIMEOUT 360)
   if(CMAKE_HOST_WIN32)
     # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
-    set_tests_properties(cli_hil_features cli_hil_interruptions PROPERTIES RUN_SERIAL TRUE)
+    set_tests_properties(cli_hil_features cli_hil_features_p22_p25 cli_hil_features_p26_grades
+      cli_hil_interruptions PROPERTIES RUN_SERIAL TRUE)
   endif()
   add_test(NAME cli_fiber_transcript COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/fiber_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")

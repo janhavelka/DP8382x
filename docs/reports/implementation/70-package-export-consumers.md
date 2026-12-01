@@ -133,3 +133,35 @@ Features ran alone in 114.52 s, followed by interruptions in 197.58 s.
 See `build/p70-d/schedule-144705.log` and `schedule-plan-144705.json` in
 the same directory. Phase (d) awaits full wrapper acceptance and an archive
 from the synchronized scheduling checkpoint, including the extracted P4 link.
+
+### Windows feature-suite timeout at 55f35cf
+
+The wrapper verified `main` equal to `origin/main` at
+`55f35cf12e75377573ce3269dc7948d48265b48b`. These results apply to the
+synchronized archive and the Windows x64 Release build.
+
+| Layer | Result |
+| --- | --- |
+| Host acceptance | **FAIL, 650/651.** The 15:12 and 15:22 receipts passed 651/651 at the same SHA. In `local-checks/20261201-152829-acceptance-90708`, whitespace, configure and build passed. Interruptions finished before features started. The isolated feature suite reported 20 completed methods before CTest stopped it at 300.04 s. |
+| Archive and portable/package consumers | **PASS, 2/2.** The archive PAX commit matched this SHA. SHA256 was `9a43d7009f1851147dc15a450315bdf192fdbb3e5d34d161221b37e9b523306a`, with 174 files, 20 directories, 972126 compressed bytes and 4167680 expanded bytes. The exact blob checks covered LICENSE and the third-party notices. The renamed tests-OFF consumer and relocated install consumer ran, and Git-free identity was unknown/unknown. See `build/p70-d/payload-151240.json` and `portable-151240.log` in the same directory. |
+| Package and documentation checks | **PASS.** Package tests 18/18, version tests 19/19, generated version, references, ledger and Doxygen (326 pages, two rejected negatives). Logs use suffix `-151240`. |
+| Extracted SDK link | **BLOCKED before configure.** SDK HEAD was `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution of pinned `clangd.exe --version` (WinError 5, probe exit 1, `build/p70-d/clangd-152829.log`). Extracted P4 project provenance, firmware identity and ELF SHA256 remain pending. |
+| Remote CI and physical qualification | **NOT RUN.** |
+
+CTest now gives the common feature tests, DP83822/25 variants and DP83826
+grades their own 300 s limits. Windows runs them separately. The test guide
+lists the three registrations and the repeater coverage row names its group.
+A fresh read-only reviewer compared the test methods and assertions to the
+parent and checked the configured selectors against unittest discovery.
+
+On the edited tree, `ctest -C Release -j 3 -R "^cli_hil_features" -V` in
+`build/p70-d/groups-152829` passed 3/3 with the wrapper's compiled fixture.
+All 32 original methods ran once. The common group ran 18 in 32.12 s,
+DP83822/25 ran 11 in 31.18 s and the DP83826 grade group ran 3 in 50.40 s.
+The registration check initially failed in a configure-only combined host
+tree because CTest omitted commands for missing binaries. After building
+the portable and pinned SDK host executables, `cli_matrix_registrations`
+passed all 10 checks. See `build/p70-d/groups-registrations-built-152829.log`.
+The execution log, method inventory and generated CTest plan are under
+`build/p70-d` with suffix `-152829`. Full wrapper acceptance and an archive
+from the next synchronized checkpoint remain due.

@@ -84,6 +84,11 @@ routes, separate restoration, worst verdicts and per-field evidence
 mutations. The simulated event/error inputs are child controls, and the
 typed baseline prelude appears before the correlated nonce.
 
+`cli_hil_features_p22_p25` exercises the DP83822 and DP83825 variants.
+`cli_hil_features_p26_grades` exercises the DP83826AI, DP83826AE and DP83826E
+cases. Run `ctest -R "^cli_hil_features" --output-on-failure` from the host
+build directory to select all three feature suites.
+
 `cli_hil_soak` checks repeated cases, primary and cleanup clock boundaries,
 typed telemetry and manifest replay. `cli_hil_interruptions` cuts compiled
 command streams during setup, mutation and restoration. It also exercises

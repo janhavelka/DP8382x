@@ -886,7 +886,7 @@ SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows app
 | `cable-break-profile` | startCompliance | `diagnostics compliance-start` | `p22_cable_break_failures` | SNLA383 copper profile. Two endpoints for timing. Opaque restoration OPEN. |
 | `electrical` | startConfigureDp83822Tuning | `controls tuning` | `p22_quality_tuning` | Copper swing, driver and rail settings need board electrical grants. Fiber swing has its own owner. |
 | `compliance` | startCompliance | `diagnostics compliance-start` | `cli_diagnostic_transcript` | Isolated copper fixture and calibrated waveform capture. Harmonics interpretation OPEN. |
-| `repeater` | configureInterface | `controls interface` | `cli_hil_features` | RMII, copper and crossed peer wiring. Verify local and peer paths separately. |
+| `repeater` | configureInterface | `controls interface` | `cli_hil_features_p22_p25` | RMII, copper and crossed peer wiring. Verify local and peer paths separately. |
 | `power` | startConfigurePower | `power configure` | `p22_power_pins_sfd` | Sleep and IEEE power need a continuous management clock. 0428 exit speed is writable. Deep entry/recovery OPEN. |
 | `eee` | startConfigureEee | `eee configure` | `p22_eee` | Copper AN and explicit MAC grants. No FX AN. Check partner and actual LPI on the wire. |
 | `lpi` | startConfigureEee / startInitialize | `eee configure` / `connection initialize` | `p22_eee` | Copper external MAC TX_ER and PCS RX clock, respectively. No vendor software TX force on these grades. |
