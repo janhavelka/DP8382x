@@ -356,3 +356,58 @@ the campaign deadlines, provenance and assertions. The other matched the
 archive digest and consumer results to the base revision and verified both
 acceptance receipts. Full clean acceptance and a fresh archive with portable
 consumers and the extracted P4 link are required at the next checkpoint.
+
+### Injected serial soak at 638ce80
+
+The wrapper verified `main` equal to `origin/main` at
+`638ce80c6b413d5f16b3781832cf6a905c65163f` on 2026-12-01 at 22:35:06.
+Two clean Windows Release receipts cover that commit.
+
+| Wrapper acceptance receipt | Host result |
+| --- | --- |
+| `local-checks/20261201-222706-acceptance-33280` | PASS, 653/653 in 255.39 s. |
+| `local-checks/20261201-224705-acceptance-68744` | FAIL, 652/653 in 277.92 s. Whitespace, configure and build passed. Only `cli_hil_soak` failed. CTest exited 8. |
+
+The positive injected-port subtest reported a serial receive deadline. The
+log does not identify whether a command reply or the final idle read expired.
+The test inherited a 200 ms write/reply budget and polled a 35 ms receive
+tail. Its in-memory port queues each whole response during the write, but
+every 256-byte read schedules a worker. The test now allows 2 s per command,
+10 s for both iterations and 14 s for the session. After the last reply, one
+empty poll and its idle wait cover a 250 ms tail. The stalled-close case
+keeps its 320 ms cleanup budget and checks the failed command and joined
+worker. Failure output includes stderr, writes versus expected commands and
+bytes read. These settings apply only to the injected soak test.
+
+**Focused host PASS.** Five consecutive executions passed all 12 soak tests
+each in 35.21 s total. Each execution rejected 19,224 required-field
+mutations in repeated cases and 4,245 in the injected serial transcript.
+The Release fixture matched the wrapper executable by SHA256. See
+`build/p70-d/soak-final-224705.log`.
+
+```sh
+ctest --test-dir build/p70-d/groups-152829 -C Release -R "^cli_hil_soak$" --repeat until-fail:5 --no-tests=error -V
+```
+
+**Archive and portable consumers PASS at 638ce80.** The archive SHA256 was
+`47122739a93435c37662ad40d6262810d8d1f233bcb37a4a02fe142707798e1b`.
+It contained 174 files and 20 directories, including LICENSE and the
+third-party notices, in 972,161 compressed and 4,167,680 expanded bytes.
+Both the extracted and relocated consumers built and ran. Archive firmware
+Git identity was unknown/unknown. Package fixtures passed 18/18, version
+tests passed 19/19 and the generated version check passed. See the
+`payload-202546.json`, `portable-202546.log`, `package-202546.log`,
+`version-tests-202546.log` and `version-202546.log` receipts in `build/p70-d`.
+
+**Extracted SDK link BLOCKED before configure.** The v6.1 checkout was
+`fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied process creation
+for the pinned clangd version probe (WinError 5, exit 1 in
+`build/p70-d/clangd-224705.log`). Extracted project and component provenance,
+board-gate readback, firmware identity and ELF SHA256 are pending.
+**Remote CI and physical qualification NOT RUN.**
+
+Two fresh read-only reviewers used the current model in parallel for serial
+deadline behavior and archive provenance. The archive excludes the changed
+test and reports. The next commit still needs its own clean acceptance
+receipt, Git archive and consumer checks because the archive records its
+source commit.

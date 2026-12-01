@@ -252,18 +252,23 @@ class CompiledSoakTests(unittest.TestCase):
                     b"input_gaps=2 lines_dropped=1 lines_truncated=4 uart_stalls=7 output_backpressure=9\r\n")
             rows[record.req] = rows.get(record.req, b"") + line
 
+        # This port queues a whole reply in write(). After draining the final
+        # reply, one empty poll and its idle wait cover the receive tail.
+        tail_seconds = 0.25
         for fail in (False, True):
-            with self.subTest(failed=fail):
+            with self.subTest(failed=fail), patch.object(runner, "IDLE_POLL", tail_seconds):
                 run = "serial-hard-failure" if fail else "serial-positive"
                 release = threading.Event()
                 close_workers = []
                 commands = data["commands"]
+                written = []
+                bytes_read = 0
 
                 class InjectedPort(Port):
                     def write(port, line):
-                        index = len(port.lines)
+                        index = len(written)
                         self.assertEqual(line, (commands[index] + "\n").encode("ascii"))
-                        port.lines.append(line)
+                        written.append(commands[index])
                         response = rows[data["identity"]["session_req"] + index]
                         if fail and commands[index].startswith("registers write"):
                             response = response.replace(b"reason=range", b"reason=profile")
@@ -271,8 +276,10 @@ class CompiledSoakTests(unittest.TestCase):
                         return len(line)
 
                     def read(port, size):
+                        nonlocal bytes_read
                         chunk = bytes(port.rx[:size])
                         del port.rx[:size]
+                        bytes_read += len(chunk)
                         return chunk
 
                     def close(port):
@@ -284,8 +291,11 @@ class CompiledSoakTests(unittest.TestCase):
                 args = serial_arguments(self.folder, run) + [
                     "--suite", "campaign", "--case", "observe", "--operating-mode", "enhanced",
                     "--polling", "exclusive", "--clock", "simulated", "--soak-count", "2",
-                    "--soak-duration-ms", "3000", "--duration", "3", "--session-timeout", "5",
-                    "--cleanup-timeout", "0.32", "--finalize-timeout", "0.6"]
+                    # The repeated transcript needs multiple 256-byte reads per reply.
+                    # Each read and write schedules a worker on the host.
+                    "--soak-duration-ms", "10000", "--duration", "10", "--session-timeout", "14",
+                    "--command-timeout", "2", "--tail-timeout", str(tail_seconds),
+                    "--cleanup-timeout", "0.32", "--finalize-timeout", "2"]
                 if fail:
                     try:
                         with (patch.object(runner.os, "_exit", side_effect=SystemExit(2)) as hard_exit,
@@ -300,7 +310,8 @@ class CompiledSoakTests(unittest.TestCase):
                         self.assertFalse(close_workers[0].is_alive())
                 else:
                     code, _, err = serial_invoke(args, InjectedPort)
-                    self.assertEqual(code, 0, err)
+                    self.assertEqual(code, 0, f"{err} (wrote {len(written)}/{len(commands)} commands, "
+                                              f"last {written[-1:]}, read {bytes_read} bytes)")
                 receipt = runner.verify(self.folder / (run + ".json"))
                 self.assertEqual(receipt["serial"]["hard_exit"], fail)
                 self.assertEqual(receipt["soak"]["telemetry"][0]["console"]["native"]["lines_truncated"], 4)
