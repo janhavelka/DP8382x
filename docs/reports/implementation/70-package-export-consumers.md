@@ -47,3 +47,32 @@ Phase (c) reviews the committed diff in two fresh read-only threads, one for
 archive framing and containment, and one for child processes and consumers.
 Phase (d) needs exact-revision archive runs and a matching native receipt.
 The extracted SDK link remains an open gate.
+
+## Phase (c) independent review
+
+The wrapper synchronized all eight requested paths on `main` at
+`10db87c5e9fae43296ee5290b704960806ec8b7a`, parent `7dd5e55`. Two fresh
+read-only reviewers used the wrapper-selected model in parallel. One traced
+the archive bytes from decompression through extraction. The other checked
+the child-process lifetime and both consumer build paths. The lead reproduced
+the archive case and checked the consumer findings against the tests, wrapper
+and pinned SDK sources. The sibling package references above retain their
+recorded revisions.
+
+| Finding | Checked change |
+| --- | --- |
+| Python's tar parser converted a legacy NUL type on `src/` into a directory. | The checker now tests the original type byte. A regression fixture rejects the header before it can satisfy directory membership. |
+| The SDK success message printed a constant SHA without checking which SDK configured the image. | The checker requires the generated project description to identify the pinned SDK path, ESP32-P4 target, extracted example, build and sdkconfig. It reads the configured SDK revision before reporting success. Fixtures exercise each metadata field. |
+| The launcher clears inherited `IDF_*` settings during activation. | The checker limits its bootstrap PATH, passes `--no-ccache` and selects offline configuration in the exported basic example. A standalone CMake probe checked that the manager is disabled at SDK include time for this switch and retains its caller's value by default. |
+| Startup delays could hide a surviving descendant in the timeout test. | The child and grandchild now record their PIDs after taking separate exclusive database locks. The test verifies both locks become available after timeout. POSIX containment covers tools that stay in the launch process group. |
+
+| Evidence on 2026-12-01 | Result |
+| --- | --- |
+| Archive and portable/package consumers | **PASS.** `git archive --format=tar.gz -o build/p70-c/DP8382x.tar.gz HEAD` and `python -B tools/check_package.py build/p70-c/DP8382x.tar.gz --consumers --work-dir build/p70-c` checked 174 files and 20 directories from `10db87c5`, including both notices. SHA256 `40accf7fa4ddebaaf966935bf46a555a3e220cbfadf17c7132e43503cea41835`, 971915 compressed bytes, 4167680 expanded bytes. Both consumers ran, relocated headers and license matched, and the missing-Git check returned unknown/unknown. Windows x64, Python 3.12.10, CMake 4.0.1, Ninja 1.12.1, GCC 15.1.0, Release. Log at `build/p70-c/portable.log`. |
+| Review edits | **PASS.** Package discovery 18/18 and version discovery 19/19. Logs at `build/p70-c/package-tests.log` and `version-tests.log`. Whitespace passed. |
+| Host | **PASS for the phase (b) precommit tree.** Wrapper receipt `local-checks/20261201-113615-native-31436/receipt.json` records 651/651 at parent `7dd5e55` with working changes. Phase (d) needs acceptance on the synchronized review revision. |
+| Extracted SDK link | **BLOCKED before configure.** The same archive with `--sdk --work-dir C:/esp/build/dp8382x-loop` reached the pinned launcher. Activation exited 1 because the sandbox could not access the installed esp-clangd directory for `esp-21.1.3_20260408`. Log at `build/p70-c/sdk.log`. No extracted P4 image or generated project description was available. |
+| Remote CI and physical | **NOT RUN.** Remote CI belongs to prompt 71. |
+
+Phase (d) requires a fresh archive of the synchronized review commit, its
+wrapper acceptance receipt and a successful extracted SDK link.

@@ -4,11 +4,11 @@ import gzip
 import hashlib
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
@@ -79,6 +79,11 @@ class PackagePayloadTests(unittest.TestCase):
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "type|link target"):
                 package.read_payload(PAX + member("file", kind=kind) + END,
                                      REVISION, {"file": object_id(b"")})
+
+    def test_rejects_legacy_directory_type_before_tarfile_normalization(self):
+        body = member("src/", kind=tarfile.AREGTYPE) + member("src/file")
+        with self.assertRaisesRegex(ValueError, "unexpected archive member type"):
+            package.read_payload(PAX + body + END, REVISION, {"src/file": object_id(b"")})
 
     def test_rejects_unexpected_and_missing_members(self):
         allowed = {"src/Driver.cpp": object_id(b"abc")}
@@ -180,6 +185,22 @@ class PackagePayloadTests(unittest.TestCase):
 
 
 class PackageChildTests(unittest.TestCase):
+    def test_sdk_description_must_identify_the_selected_sdk_and_extracted_project(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory).resolve()
+            sdk = work / "sdk"
+            root = work / "export"
+            output = root / "p4-build"
+            project = root / "examples/esp_idf/basic"
+            metadata = dict(target="esp32p4", idf_path=str(sdk), build_dir=str(output),
+                            project_path=str(project), config_file=str(project / "sdkconfig"))
+            with patch.object(package, "SDK_CHECKOUT", sdk):
+                package.check_sdk_project(metadata, root, output)
+                for key in metadata:
+                    for value in (None, "relative", str(work / "other")):
+                        with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, key):
+                            package.check_sdk_project({**metadata, key: value}, root, output)
+
     def test_child_exit_and_stderr_are_reported_for_each_phase(self):
         with tempfile.TemporaryDirectory() as directory:
             for phase in ("configure", "build", "run"):
@@ -198,25 +219,34 @@ class PackageChildTests(unittest.TestCase):
                 run_command("build", command, work, timeout=5, output_limit=1024)
             self.assertEqual(len(run_command("build", command, work, timeout=5, output_limit=1025)), 1025)
 
-    def test_timed_out_child_and_grandchild_cannot_write_after_return(self):
-        child = (
-            "from pathlib import Path; import time; "
-            "Path('launched').touch(); time.sleep(2); Path('grandchild').touch()"
-        )
-        command = [
-            sys.executable, "-c",
-            "import subprocess, sys, time; from pathlib import Path; "
-            "subprocess.Popen([sys.executable, '-c', sys.argv[1]]); "
-            "time.sleep(2); Path('child').touch()", child,
-        ]
+    def test_timeout_releases_locks_held_by_child_and_grandchild(self):
+        # Each process holds its own OS-backed database lock until it exits.
+        # Confirm both acquired it before checking that termination released it.
+        program = """
+import os, sqlite3, subprocess, sys, time
+from pathlib import Path
+role = sys.argv[1]
+db = sqlite3.connect(role + ".db")
+db.execute("BEGIN EXCLUSIVE")
+Path(role + ".pid").write_text(str(os.getpid()))
+if role == "child":
+    subprocess.Popen([sys.executable, __file__, "grandchild"])
+time.sleep(30)
+"""
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
+            script = work / "hold_lock.py"
+            script.write_text(program, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "timed out"):
-                run_command("run", command, work, timeout=1)
-            self.assertTrue((work / "launched").is_file())
-            time.sleep(1.2)
-            self.assertFalse((work / "child").exists())
-            self.assertFalse((work / "grandchild").exists())
+                run_command("run", [sys.executable, str(script), "child"], work, timeout=3)
+            for role in ("child", "grandchild"):
+                pid = int((work / f"{role}.pid").read_text())
+                with self.subTest(role=role, pid=pid):
+                    db = sqlite3.connect(work / f"{role}.db", timeout=1)
+                    try:
+                        db.execute("BEGIN EXCLUSIVE")
+                    finally:
+                        db.close()
 
     def test_failure_cleanup_preserves_outside_sentinel(self):
         with tempfile.TemporaryDirectory() as directory:

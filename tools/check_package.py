@@ -30,6 +30,7 @@ MAX_MEMBERS = 512
 BLOCK = tarfile.BLOCKSIZE
 ZERO_BLOCK = bytes(BLOCK)
 SDK_REVISION = "fff9895c82d744c7237be8847347bdd1b07c6643"
+SDK_CHECKOUT = Path("C:/esp/v6.1/esp-idf")
 EXCLUDED = {
     PurePosixPath(name) for name in (
         "docs/reference/source", "docs/reference/text", "docs/reports", "docs/prompts",
@@ -135,9 +136,10 @@ def read_payload(data: bytes, revision: str, files: dict[str, tuple[str, int]]) 
             break
         if len(header) != BLOCK or header[257:265] != tarfile.POSIX_MAGIC:
             raise ValueError("missing or malformed USTAR header")
-        # TarInfo validates the checksum. Decode the raw name separately because
-        # tarfile normalizes directory slashes before exposing TarInfo.name.
+        # TarInfo checks the checksum but normalizes legacy directory types and
+        # trailing slashes. Validate the original type and name from the header.
         info = tarfile.TarInfo.frombuf(header, "utf-8", "strict")
+        kind = header[156:157]
         if any(header[157:257]) or any(header[345:500]):
             raise ValueError("unexpected link target or extended USTAR name")
         raw_name, _, padding = header[:100].partition(b"\0")
@@ -155,14 +157,14 @@ def read_payload(data: bytes, revision: str, files: dict[str, tuple[str, int]]) 
         first = offset == 0
         offset = following
         if first:
-            if info.type != tarfile.XGLTYPE or name != "pax_global_header" or contents != pax_record:
+            if kind != tarfile.XGLTYPE or name != "pax_global_header" or contents != pax_record:
                 raise ValueError("archive commit does not match the requested checkout revision")
             continue
         if len(seen) >= MAX_MEMBERS:
             raise ValueError("archive exceeds member limit")
-        if info.type not in {tarfile.REGTYPE, tarfile.DIRTYPE}:
+        if kind not in {tarfile.REGTYPE, tarfile.DIRTYPE}:
             raise ValueError(f"unexpected archive member type: {name!r}")
-        directory = info.type == tarfile.DIRTYPE
+        directory = kind == tarfile.DIRTYPE
         if directory:
             name = name.removesuffix("/")
         validate_path(name)
@@ -322,27 +324,58 @@ def portable_consumers(root: Path, work: Path) -> None:
     print("relocated find_package consumer: build and run PASS")
 
 
+def check_sdk_project(description: dict, root: Path, output: Path) -> None:
+    """Match the SDK-generated project description to the extracted P4 build."""
+    expected = {
+        "idf_path": SDK_CHECKOUT, "project_path": root / "examples/esp_idf/basic",
+        "build_dir": output, "config_file": root / "examples/esp_idf/basic/sdkconfig",
+    }
+    if not isinstance(description, dict) or description.get("target") != "esp32p4":
+        raise ValueError("configured SDK target differs from esp32p4")
+    for key, path in expected.items():
+        value = description.get(key)
+        if not isinstance(value, str) or not Path(value).is_absolute() or Path(value).resolve() != path:
+            raise ValueError(f"configured SDK {key} differs from {path}")
+
+
 def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
     """Link the board-disabled P4 application through the exported SDK launcher."""
     if os.name != "nt":
         raise ValueError("the side-by-side ESP-IDF wrapper requires Windows")
+    git_executable = shutil.which("git")
+    if not git_executable:
+        raise ValueError("the pinned SDK wrapper requires Git")
     command = [os.environ["ComSpec"], "/d", "/v:off", "/c", r"scripts\idf.cmd"]
     # Keep SDK launcher inputs and the caller's process-local Git configuration.
     # CMake and compiler customization from the checkout must not reach this build.
     env = {key: value for key, value in os.environ.items()
-           if key.upper() in {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+           if key.upper() in {"SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
                               "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
                               "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432"}
            or key.upper().startswith("GIT_CONFIG_")}
-    env["IDF_COMPONENT_MANAGER"] = "0"  # All component dependencies ship with the pinned SDK.
-    env["IDF_CCACHE_ENABLE"] = "0"
+    system_root = Path(os.environ["SystemRoot"])
+    env["PATH"] = os.pathsep.join(map(str, (
+        Path(git_executable).parent, Path(sys.executable).parent,
+        system_root / "System32", system_root,
+    )))
+    # The side-by-side launcher clears inherited IDF_* settings during activation.
+    # Supply the offline configure switch and ccache choice on the command line.
+    env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
     env["TEMP"] = env["TMP"] = str(root.parent)
     run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
     build = "p4-build"
     run_command("extracted ESP32-P4 link", command + [
-        "-C", "examples/esp_idf/basic", "-B", build, "-D", "IDF_TARGET=esp32p4", "build",
+        "-C", "examples/esp_idf/basic", "-B", build, "--no-ccache",
+        "-D", "IDF_TARGET=esp32p4", "-D", "DP8382X_OFFLINE_PACKAGE_CHECK=ON", "build",
     ], root, env, timeout=600)
     output = root / build
+    description = json.loads((output / "project_description.json").read_text(encoding="utf-8"))
+    check_sdk_project(description, root, output)
+    revision = run_command("configured SDK revision", [
+        git_executable, "-C", str(SDK_CHECKOUT), "rev-parse", "--verify", "HEAD",
+    ], root, env, timeout=15).decode("ascii").strip()
+    if revision != SDK_REVISION:
+        raise ValueError(f"configured SDK revision differs from {SDK_REVISION}")
     identity = output / "basic_identity/ExampleIdentity.h"
     check_unknown_identity(identity)
     sdkconfig = root / "examples/esp_idf/basic/sdkconfig"
@@ -360,7 +393,7 @@ def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
         elf.seek(0)
         for block in iter(lambda: elf.read(65536), b""):
             digest.update(block)
-    print(f"extracted ESP32-P4 link: PASS, SDK {SDK_REVISION}, {len(sources)} component units, "
+    print(f"extracted ESP32-P4 link: PASS, SDK {revision}, {len(sources)} component units, "
           f"Git identity unknown / unknown, ELF SHA256 {digest.hexdigest()}")
 
 

@@ -3,6 +3,10 @@ get_filename_component(DP8382X_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../.." A
 set(EXTRA_COMPONENT_DIRS "${DP8382X_SOURCE_DIR}")
 file(READ "${DP8382X_SOURCE_DIR}/library.json" DP8382X_MANIFEST)
 string(JSON PROJECT_VER GET "${DP8382X_MANIFEST}" version)
+if(DP8382X_OFFLINE_PACKAGE_CHECK)
+  # The exported example needs only its local component and the pinned SDK.
+  set(ENV{IDF_COMPONENT_MANAGER} "0")
+endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(dp8382x_p4_ethernet)
 if(NOT IDF_TARGET STREQUAL "esp32p4")

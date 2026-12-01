@@ -76,6 +76,8 @@ renamed source root, installs and moves its library, and builds and runs a
 separate C++17 `find_package` consumer using the relocated prefix. It also checks
 the exported version and the firmware identity script with Git disabled. Child
 commands have time limits and a combined output cap of 2 MiB per command.
+The checker stops the Windows job or the POSIX process group on exit. On POSIX
+the build tools and their children must stay in the group started by the checker.
 
 On Windows, link the archive's board-disabled ESP32-P4 example using the same
 checker and the pinned side-by-side SDK. Choose an existing short work parent.
@@ -84,10 +86,13 @@ checker and the pinned side-by-side SDK. Choose an existing short work parent.
 python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build\dp8382x-loop
 ```
 
-This mode invokes the exported `scripts\idf.cmd` and verifies the ELF, compile
-source selection, board gate and unknown Git identity. SDK activation or build
-failure exits nonzero. The link only establishes SDK integration and does not
-operate a fixture.
+This mode invokes the exported `scripts\idf.cmd`. The basic example configures
+with the component manager disabled for this check. The checker reads the
+generated project description to verify the SDK checkout, target, extracted
+project, configuration file and build directory. It compares the configured
+SDK's Git revision with the pin, checks the component compile units, board
+gate and unknown firmware Git identity, and records the ELF hash. SDK
+activation or build failure exits nonzero.
 
 The archive has the portable and SDK sources and headers, example projects,
 committed version output, build metadata and MIT license at the corresponding
