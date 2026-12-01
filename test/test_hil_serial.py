@@ -138,6 +138,16 @@ class SerialTests(unittest.TestCase):
         data = json.loads(path.read_text(encoding="utf-8"))
         return status, error, data, path.with_suffix(".txt").read_bytes()
 
+    def run_passive_replay(self, kind, extra=()):
+        # Each write queues a whole reply. Allow for worker scheduling on
+        # every 23-byte fragment and one idle poll after the final reply.
+        tail_seconds = 0.25
+        with patch.object(runner, "IDLE_POLL", tail_seconds):
+            return self.run_port(
+                kind, extra=("--session-timeout", "10", "--duration", "7",
+                             "--command-timeout", "2", "--cleanup-timeout", "1",
+                             "--tail-timeout", str(tail_seconds), *extra))
+
     def test_preview_and_invalid_fixture_do_not_import_or_open(self):
         factory = Mock(side_effect=AssertionError("port accessed"))
         with patch.object(runner, "native_port", side_effect=AssertionError("native port accessed")):
@@ -186,11 +196,7 @@ class SerialTests(unittest.TestCase):
                 self.assertEqual(provisional["serial"]["open"]["state"], "not_started")
                 super().open()
 
-        # Each 23-byte fragment goes through its own bounded worker. Allow host
-        # scheduling time while checking the reservation and complete replay.
-        status, error, data, raw = self.run_port(
-            ObserveReservation, extra=("--session-timeout", "10", "--duration", "7",
-                                       "--command-timeout", "2"))
+        status, error, data, raw = self.run_passive_replay(ObserveReservation)
         self.assertEqual(status, 0, f"{error} ({len(raw)} bytes, {len(data['commands'])} commands)")
         self.assertEqual(raw, b"".join(responses()))
         self.assertEqual(self.backend.lines[0], f"session {NONCE}\n".encode())
@@ -220,8 +226,8 @@ class SerialTests(unittest.TestCase):
                 self.rows[0] = self.rows[0].replace(b"console=uart0 baud=115200",
                                                     b"console=usb-serial-jtag baud=0")
 
-        status, error, data, _ = self.run_port(Usb, extra=("--console", "usb-serial-jtag", "--baud", "0"))
-        self.assertEqual(status, 0, error)
+        status, error, data, raw = self.run_passive_replay(Usb, extra=("--console", "usb-serial-jtag", "--baud", "0"))
+        self.assertEqual(status, 0, f"{error} ({len(raw)} bytes, {len(data['serial']['writes'])} writes)")
         serial = data["serial"]
         self.assertFalse(serial["baud_applies"])
         self.assertTrue(serial["reset_silent"])
@@ -509,14 +515,7 @@ class SerialTests(unittest.TestCase):
                     fixture.finish()
                     super().close()
 
-            # Each write queues the entire reply. After the last fragment a
-            # single empty poll can cover the tail, as in the serial soak test.
-            tail_seconds = 0.25
-            with patch.object(runner, "IDLE_POLL", tail_seconds):
-                code, error, data, raw = self.run_port(
-                    Bridge, extra=("--session-timeout", "10", "--duration", "7",
-                                   "--command-timeout", "2", "--cleanup-timeout", "1",
-                                   "--tail-timeout", str(tail_seconds)))
+            code, error, data, raw = self.run_passive_replay(Bridge)
         self.assertEqual(code, 0, f"{error} ({len(raw)} bytes, {len(data['serial']['writes'])} writes)")
         self.assertIn(b"cmd=session", raw)
         self.assertEqual(data["identity"]["firmware"], REVISION)

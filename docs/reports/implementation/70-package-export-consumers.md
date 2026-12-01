@@ -453,3 +453,35 @@ semantics and independent package provenance verification. The bridge now
 uses the receipt's write count so its diagnostic also works if port creation
 fails. Phase (d) stays open for clean checkpoint acceptance, an exact-revision
 archive with both consumers and the extracted ESP32-P4 link.
+
+### USB serial replay at 1dfee0d
+
+**Host acceptance FAIL.** The wrapper synchronized main at
+`1dfee0de57c28ec306f372620b99c1189529a13a`. Its clean Windows Release
+receipt `local-checks/20261202-002226-acceptance-42488` passed whitespace,
+configure and build. CTest passed 652/653 in 255.17 s and exited 8. The
+compiled bridge passed. Lines 18-32 of `04.log` identify the USB baud and
+control-state case as the sole failure. It expired during serial receive.
+The log does not identify the read.
+
+The USB case inherited a 200 ms command deadline and an 850 ms active
+budget while delivering each reply in 23-byte fragments. The three
+positive passive replays now share the compiled bridge's bounded timing
+settings. The USB case still checks the baud recorded in the identity,
+the driver's baud, reset and the requested control-line states.
+The fault and recovery cases use their original budgets.
+
+**Focused host PASS.** Three runs of the serial suite with the wrapper's
+Release fixture passed 17/17 each in 8.547 s, 8.559 s and 8.462 s. See
+`build/p70-d/serial-final-002226.log`. With a controlled 350 ms pause before
+the first receive, the USB test reproduced the error on the base and passed
+on the edit (`build/p70-d/usb-owner-pause-002226.log`). Two independent
+read-only reviews checked the timing change, assertion coverage and the
+revision attached to each receipt.
+
+**Archive and portable consumers NOT RUN at this revision.** The latest
+2/2 consumer receipt belongs to `39bdea9`. **Extracted SDK link BLOCKED**
+at the last pinned tool probe (WinError 5 before configure). This host-only
+slice leaves clean checkpoint acceptance, an exact-revision archive, both
+consumers and the extracted ESP32-P4 link pending. **Remote CI and physical
+qualification NOT RUN.**
