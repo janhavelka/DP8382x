@@ -10,12 +10,17 @@ python scripts/generate_version.py sync
 python scripts/generate_version.py check
 ```
 
-`sync` validates the inputs and prepares every output before replacing changed
-files. Each replacement uses a temporary file in the destination directory.
-Repeating it without metadata changes preserves bytes and modification times.
+`sync` validates the inputs and writes all changed outputs to temporary files
+in their destination directories before replacing the first file. A preparation
+failure preserves the previous outputs. Each replacement is atomic. If a later
+replacement fails, fix the reported I/O error, rerun `sync` and verify all three
+outputs with `check`. Repeating `sync` on current outputs preserves bytes and
+modification times.
 `check` only reads and returns nonzero for stale, missing or invalid output.
 Both return nonzero on input or I/O errors. Generate the version fields through
-`sync`.
+`sync`. The maintained component manifest uses unindented, simple top-level
+keys and a single-line version. Nested dependency versions and trailing
+comments are preserved.
 
 The JSON root must contain exactly `name`, `version`, `description`, `license`,
 `repository` and `authors`. The first five are nonblank strings; `authors` must

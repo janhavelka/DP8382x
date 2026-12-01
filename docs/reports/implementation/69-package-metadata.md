@@ -17,12 +17,11 @@ silicon ledger procedures. [Prompt 10](10-version-tooling.md) ·
 | TMP1x2 `0791429f8fce1170e2082f1b011456fc461318b8`, clean | Reopened `scripts/generate_version.py` (`_expected_outputs`, `_sync_outputs`, `main`), `tools/test_version_sync.py`, CMake, manifests and `AGENTS.md`. Adopted one expected-output pass and conditional component selection. Reviewed `include/TMP1x2/Config.h`, `src/TMP1x2.cpp`, `examples/esp_idf/basic/main/main.cpp` and `tools/hil_tmp1x2_runner.py` for framework boundaries. The root has no portable install/export. |
 | MB85RC `a9a83cafd6cd84cd41e7233332e854d9c32cde47`, clean | Reopened `tools/check_metadata_consistency.py`, CMake, manifests, `AGENTS.md`, `CONTRIBUTING.md` and `CODEOWNERS`. Reviewed `include/MB85RC/Config.h`, `src/MB85RC.cpp`, `examples/espidf_basic/main/main.cpp` and `tools/hil_runner.py`. Adapted check diagnostics and contributor guidance. The root registers an IDF component. The DP8382x six-field manifest, strict generator, maintainer and P4 support remain project-owned. |
 | ESP-IDF v6.1 `fff9895c82d744c7237be8847347bdd1b07c6643` | `tools/cmake/component.cmake` and `tools/cmake/scripts/component_get_requirements.cmake` both provide `idf_component_register`. `components/esp_eth/CMakeLists.txt` exposes `esp_event`, which `Phy.cpp` also calls directly. The adapter's public headers use `esp_eth`, `esp_timer` and FreeRTOS. |
-| DP8382x `2330678` | The Git remote is `https://github.com/janhavelka/DP8382x.git`. `LICENSE` and `AUTHORS` provide the existing ownership and MIT terms. `src/PartTable.h`, `docs/identity.md`, `docs/variants.md` and `docs/esp-idf.md` supply exact software admission. Core and SDK source membership are separate. The project has no CI workflow at this stage. |
+| DP8382x `2330678` | The Git remote is `https://github.com/janhavelka/DP8382x.git`. `LICENSE` records the copyright and MIT terms. The author entries in `library.json` match `scripts/generate_version.py::AUTHORS` and identify Jan Havelka as maintainer. `src/PartTable.h`, `docs/identity.md`, `docs/variants.md` and `docs/esp-idf.md` supply exact software admission. Core and SDK source membership are separate. The project has no CI workflow at this stage. |
 
 ## Phase (b) implementation
 
-**IN PROGRESS. Phase (c) independent review is next.** The lead extended the
-version generator and its named tests, declared the SDK dependencies, added the
+The lead extended the version generator and its named tests, declared the SDK dependencies, added the
 portable install and export, and documented the package contract. The release
 version is still `0.1.0`. The generator prepares all three outputs before
 replacing changed files. The portable install exports `DP8382x::DP8382x`, seven
@@ -41,11 +40,26 @@ rejects local user paths. [Packaging](../../packaging.md) ·
 | Source archive | **PASS for preview.** A real `git archive --worktree-attributes --format=tar.gz` of the base revision produced 190 members and omitted all eight excluded paths. A separate 194-member preview with the edited and added package files passed the payload checker. The checker rejected the base payload against the projected objects. Exact `git archive --format=tar.gz` of the reviewed commit remains pending in phase (d). |
 | Native acceptance, remote CI and physical | **NOT RUN for this revision.** The wrapper owns native acceptance. First-execution remote CI belongs to 71. The P4 links supply SDK build evidence. |
 
-Phase (c) needs two fresh read-only reviewers in parallel. One checks generator
-and metadata preservation against prompt 10 and the actual diff. The other
-checks platform selection, install/export, archive membership, notices and
-support claims. Use the session model for the independent source and contract
-review. The lead verifies findings against the change and keeps branch and
-checkpoint ownership. Phase (d) needs its exact-revision wrapper receipt and
-HEAD archive check. Prompt 70 owns extracted and relocated consumers, archive
-safety qualification and the missing-Git identity test.
+## Phase (c) independent review and fixes
+
+The wrapper verified `main` equal to `origin/main` at
+`19be234de61191f224beac35657be0a3ec5b94da`. The parent and all 17 changed
+paths matched the implementation request. Two fresh read-only reviewers used
+the session model in parallel for the generator failure paths and the separate
+CMake, SDK and source archive contracts. The lead reproduced their findings.
+
+| Finding on the implementation checkpoint | Fix and verification on the phase (c) edits |
+| --- | --- |
+| A quoted duplicate top-level component version passed `check`. | Both commands reject the duplicate. A version bump preserves nested keys and trailing CMake and YAML comments. All three committed release outputs still match `0.1.0`. |
+| Failure creating the second temporary file updated only the header. | All changed temporary files are written and closed before replacement begins. Injected preparation failure preserved all three files. Injected failure during the second replacement left a detectable partial update. A subsequent sync repaired it and both failure paths cleaned up the temporary files. |
+| The checker accepted changed line endings in the shipped command wrapper. The lead also found that JSON-escaped Windows user paths passed its path check. | The checker now requires CRLF at every line break in a command file and recognizes escaped user paths. It accepted all 194 members of the genuine `19be234` archive and rejected a copy with one changed newline. |
+| The assessment cited a root `AUTHORS` file. | Corrected the citation to the generator constant, manifest and license. The authors, remote and MIT license agree. |
+
+Windows, Python 3.12.10. Focused discovery of `test_version_tool.py` and
+`test_package_payload.py` passed **19/19** and **2/2** respectively.
+The portable install/export and SDK source inventories agreed with the phase (b)
+build receipts. The wrapper's edited-tree native receipt on parent `2330678`
+passed 651/651 tests. Phase (d) still needs an acceptance receipt and a fresh
+archive check for the revision containing the review fixes. Remote CI and
+physical qualification are **NOT RUN**. Prompt 70 owns extracted and relocated
+consumers, archive safety qualification and the missing-Git identity test.

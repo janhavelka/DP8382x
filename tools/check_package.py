@@ -26,7 +26,7 @@ REQUIRED = {
     "src/esp_idf/PhyControl.cpp", "examples/portable/basic/CMakeLists.txt",
     "examples/esp_idf/basic/CMakeLists.txt", "examples/esp_idf/owner/CMakeLists.txt",
 }
-LOCAL_PATH = re.compile(rb"(?:[a-z]:[/\\](?:users|documents and settings)[/\\]|/(?:home|Users)/)[^/\\\s]+",
+LOCAL_PATH = re.compile(rb"(?:[a-z]:[/\\]+(?:users|documents and settings)[/\\]+|/(?:home|Users)/)[^/\\\s]+",
                         re.IGNORECASE)
 
 
@@ -82,6 +82,8 @@ def check_archive(archive: Path, revision: str, files: dict[str, tuple[str, int]
             if LOCAL_PATH.search(contents):
                 raise ValueError(f"local user path in archive member: {name}")
             if cmd:
+                if b"\n" in contents.replace(b"\r\n", b""):
+                    raise ValueError(f"expected CRLF in archive member: {name}")
                 contents = contents.replace(b"\r\n", b"\n")
             blob = f"blob {len(contents)}\0".encode("ascii") + contents
             if len(contents) != size or hashlib.new(algorithm, blob).hexdigest() != object_id:

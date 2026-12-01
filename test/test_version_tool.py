@@ -251,6 +251,56 @@ inline constexpr char VERSION_STRING[] = "0.1.0";
             self.assertNotEqual(VERSION_TOOL.main(["bump"]), 0)
         self.assertIn("sync|check", stderr.getvalue())
 
+    def test_quoted_component_version_keeps_comments_and_rejects_duplicates(self):
+        self.seed_header()
+        self.component.write_bytes(b"'version' : '7.8.9'  # release\ndependencies:\n  version: nested\n")
+        self.cmake.write_bytes(b"  project(DP8382x VERSION 7.8.9 LANGUAGES CXX) # release\n")
+        self.assertEqual(self.run_tool("check"), 1)
+        self.assertEqual(self.run_tool("sync"), 0)
+        self.assertEqual(self.component.read_bytes(),
+                         b'version: "0.1.0"  # release\ndependencies:\n  version: nested\n')
+        self.assertEqual(self.cmake.read_bytes(),
+                         b"  project(DP8382x VERSION 0.1.0 LANGUAGES CXX) # release\n")
+        duplicated = self.component.read_bytes() + b'"version": "7.8.9"\n'
+        self.component.write_bytes(duplicated)
+        for command in ("check", "sync"):
+            with self.assertRaisesRegex(ValueError, "duplicate top-level version"):
+                self.run_tool(command)
+            self.assertEqual(self.component.read_bytes(), duplicated)
+
+    def test_late_prepare_and_replace_failures_allow_retry(self):
+        self.seed_header()
+        paths = (self.header, self.cmake, self.component)
+        original = [path.read_bytes() for path in paths]
+        self.write_metadata(dict(self.metadata, version="1.2.3"))
+        create = VERSION_TOOL.tempfile.NamedTemporaryFile
+        replace = os.replace
+
+        def fail_cmake_prepare(**kwargs):
+            if kwargs["prefix"] == ".CMakeLists.txt.":
+                raise OSError("CMake preparation failed")
+            return create(**kwargs)
+
+        def fail_cmake_replace(source, destination):
+            if destination == self.cmake:
+                raise OSError("CMake replacement failed")
+            replace(source, destination)
+
+        with mock.patch.object(VERSION_TOOL.tempfile, "NamedTemporaryFile", side_effect=fail_cmake_prepare):
+            with self.assertRaisesRegex(OSError, "CMake preparation failed"):
+                self.run_tool("sync")
+        self.assertEqual([path.read_bytes() for path in paths], original)
+        self.assertEqual(list(self.root.rglob("*.tmp")), [])
+        with mock.patch.object(VERSION_TOOL.os, "replace", side_effect=fail_cmake_replace):
+            with self.assertRaisesRegex(OSError, "CMake replacement failed"):
+                self.run_tool("sync")
+        self.assertIn(b"1.2.3", self.header.read_bytes())
+        self.assertEqual([path.read_bytes() for path in paths[1:]], original[1:])
+        self.assertEqual(list(self.root.rglob("*.tmp")), [])
+        self.assertEqual(self.run_tool("check"), 1)
+        self.assertEqual(self.run_tool("sync"), 0)
+        self.assertEqual(self.run_tool("check"), 0)
+
     def test_check_stale_output_never_writes(self):
         original = self.seed_header()
         for payload in (b"stale\n", original.replace(b"\n", b"\r\n"), b"\xff\xfe"):

@@ -14,6 +14,7 @@ files. Importing this module never changes the checkout.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -34,8 +35,11 @@ AUTHORS = (
     {"name": "Jan Havelka", "email": "info@thymos.cz", "url": "https://www.thymos.cz", "maintainer": True},
 )
 VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", re.ASCII)
-PROJECT_LINE = re.compile(r"^([ \t]*)project\(DP8382x(?: VERSION [^ \t\r\n)]*)? LANGUAGES CXX\)[ \t]*$", re.MULTILINE)
-COMPONENT_VERSION_LINE = re.compile(r"^version:[^\r\n]*\n?", re.MULTILINE)
+PROJECT_LINE = re.compile(r"^([ \t]*)project\(DP8382x(?: VERSION [^ \t\r\n)]*)? LANGUAGES CXX\)"
+                          r"(?=[ \t]*(?:#[^\n]*)?$)", re.MULTILINE)
+COMPONENT_KEY = re.compile(r"""^(?P<quote>['"]?)(?P<key>[A-Za-z_][A-Za-z0-9_-]*)(?P=quote)[ \t]*:""")
+COMPONENT_VALUE = re.compile(r"""[ \t]*?(?:"[^"\n]*"|'[^'\n]*'|[0-9A-Za-z.+_-]*)"""
+                             r"(?P<suffix>[ \t]*(?:#[^\n]*)?\n?)")
 
 
 def unique_object(pairs):
@@ -103,6 +107,32 @@ inline constexpr char VERSION_STRING[] = "{text}";
 """.encode("utf-8")
 
 
+def component_with_version(component: str, version: str) -> str:
+    """Set one top-level version in the maintained, simple YAML mapping."""
+    field = f'version: "{version}"'
+    lines = component.splitlines(keepends=True)
+    found = False
+    has_root_key = False
+    for index, line in enumerate(lines):
+        if not line.strip() or line.lstrip().startswith("#") or (has_root_key and line.startswith(" ")):
+            continue
+        key = COMPONENT_KEY.match(line)
+        if key is None:
+            raise ValueError(f"{COMPONENT} needs unindented, simple top-level keys")
+        has_root_key = True
+        if key["key"] != "version":
+            continue
+        if found:
+            raise ValueError(f"{COMPONENT} has duplicate top-level version fields")
+        found = True
+        # Keep any trailing comment, its spacing and the original line ending.
+        value = COMPONENT_VALUE.fullmatch(line[key.end():])
+        if value is None:
+            raise ValueError(f"{COMPONENT} needs a single-line version value")
+        lines[index] = field + value["suffix"]
+    return "".join(lines) if found else field + "\n" + component
+
+
 def expected_outputs(root: Path) -> dict[Path, bytes]:
     """Render all outputs before writing, preserving the maintained content."""
     version = read_version(root / "library.json")
@@ -114,63 +144,50 @@ def expected_outputs(root: Path) -> dict[Path, bytes]:
     if count != 1:
         raise ValueError(f"{CMAKE} needs one canonical DP8382x project declaration")
 
-    component = (root / COMPONENT).read_text(encoding="utf-8")
-    field = f'version: "{text}"\n'
-    component, count = COMPONENT_VERSION_LINE.subn(field, component)
-    if count > 1:
-        raise ValueError(f"{COMPONENT} has duplicate top-level version fields")
-    if count == 0:
-        component = field + component
+    component = component_with_version((root / COMPONENT).read_text(encoding="utf-8"), text)
     return {HEADER: render_header(version), CMAKE: cmake.encode("utf-8"),
             COMPONENT: component.encode("utf-8")}
 
 
-def replace_output(destination: Path, expected: bytes) -> None:
-    """Replace a single changed output atomically and clean up on failure."""
+def prepare_output(destination: Path, expected: bytes, cleanup: ExitStack) -> Path:
+    """Write and close a sibling temporary file before replacing any output."""
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="wb", dir=destination.parent,
-                                         prefix=f".{destination.name}.", suffix=".tmp",
-                                         delete=False) as output:
-            temporary = Path(output.name)
-            if output.write(expected) != len(expected):
-                raise OSError(f"short write while preparing {destination.name}")
-            output.flush()
-        os.replace(temporary, destination)
-        temporary = None
-    except OSError as failure:
-        if temporary is not None:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError as cleanup:
-                raise OSError(f"{failure}; temporary cleanup also failed: {cleanup}") from failure
-        raise
+    with tempfile.NamedTemporaryFile(mode="wb", dir=destination.parent,
+                                     prefix=f".{destination.name}.", suffix=".tmp",
+                                     delete=False) as output:
+        temporary = Path(output.name)
+        cleanup.callback(temporary.unlink, missing_ok=True)
+        if output.write(expected) != len(expected):
+            raise OSError(f"short write while preparing {destination.name}")
+    return temporary
 
 
 def run(command: str, root: Path = ROOT) -> int:
     """Check without writes or replace only changed generated outputs."""
     if command not in {"sync", "check"}:
         raise ValueError("usage: generate_version.py sync|check")
-    outputs = expected_outputs(root)
-    current = {}
-    for path in outputs:
+    changed = {}
+    for path, expected in expected_outputs(root).items():
         try:
-            current[path] = (root / path).read_bytes()
+            current = (root / path).read_bytes()
         except FileNotFoundError:
-            current[path] = None
-
-    stale = False
-    for path, expected in outputs.items():
-        if current[path] == expected:
+            current = None
+        if current == expected:
             print(f"current: {path.as_posix()}")
-        elif command == "check":
-            print(f"stale or missing: {path.as_posix()}", file=sys.stderr)
-            stale = True
         else:
-            replace_output(root / path, expected)
+            changed[path] = expected
+    if command == "check":
+        for path in changed:
+            print(f"stale or missing: {path.as_posix()}", file=sys.stderr)
+        return int(bool(changed))
+
+    with ExitStack() as cleanup:
+        prepared = {path: prepare_output(root / path, data, cleanup)
+                    for path, data in changed.items()}
+        for path, temporary in prepared.items():
+            os.replace(temporary, root / path)
             print(f"updated: {path.as_posix()}")
-    return int(stale)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
