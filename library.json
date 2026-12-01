@@ -1,7 +1,7 @@
 {
   "name": "DP8382x",
   "version": "0.1.0",
-  "description": "Portable C++17 DP8382x values and validation foundation.",
+  "description": "Portable C++17 driver for supported TI DP8382x Ethernet PHYs.",
   "authors": [
     {
       "name": "THYMOS Solution s.r.o.",

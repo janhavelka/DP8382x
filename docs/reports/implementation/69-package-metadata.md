@@ -1,0 +1,51 @@
+# Prompt 69 — Version and package metadata
+
+## Phase (a) assessment
+
+The wrapper verified `main` equal to `origin/main` at
+`23306788678efaff0e948b38f808b1757cd835dc` on 2026-12-01 at 10:09 Prague
+time. The closing prompt 68 change matches `commit_20261201-095008.json`,
+its parent `3debb0ba2ce697c4d37639523e2892d683ac3708` and its two documentation
+paths. The parent passed 651/651 native tests in its exact-revision receipt.
+Prompt 10 provides the strict release generator and fixtures. All 14 version
+tests and the release check passed before implementation. Prompt 69 owns no
+silicon ledger procedures. [Prompt 10](10-version-tooling.md) ·
+[Prompt 68](68-portable-owner-consumer.md#phase-d-final-verification)
+
+| Reference | Audit and decision |
+| --- | --- |
+| TMP1x2 `0791429f8fce1170e2082f1b011456fc461318b8`, clean | Reopened `scripts/generate_version.py` (`_expected_outputs`, `_sync_outputs`, `main`), `tools/test_version_sync.py`, CMake, manifests and `AGENTS.md`. Adopted one expected-output pass and conditional component selection. Reviewed `include/TMP1x2/Config.h`, `src/TMP1x2.cpp`, `examples/esp_idf/basic/main/main.cpp` and `tools/hil_tmp1x2_runner.py` for framework boundaries. The root has no portable install/export. |
+| MB85RC `a9a83cafd6cd84cd41e7233332e854d9c32cde47`, clean | Reopened `tools/check_metadata_consistency.py`, CMake, manifests, `AGENTS.md`, `CONTRIBUTING.md` and `CODEOWNERS`. Reviewed `include/MB85RC/Config.h`, `src/MB85RC.cpp`, `examples/espidf_basic/main/main.cpp` and `tools/hil_runner.py`. Adapted check diagnostics and contributor guidance. The root registers an IDF component. The DP8382x six-field manifest, strict generator, maintainer and P4 support remain project-owned. |
+| ESP-IDF v6.1 `fff9895c82d744c7237be8847347bdd1b07c6643` | `tools/cmake/component.cmake` and `tools/cmake/scripts/component_get_requirements.cmake` both provide `idf_component_register`. `components/esp_eth/CMakeLists.txt` exposes `esp_event`, which `Phy.cpp` also calls directly. The adapter's public headers use `esp_eth`, `esp_timer` and FreeRTOS. |
+| DP8382x `2330678` | The Git remote is `https://github.com/janhavelka/DP8382x.git`. `LICENSE` and `AUTHORS` provide the existing ownership and MIT terms. `src/PartTable.h`, `docs/identity.md`, `docs/variants.md` and `docs/esp-idf.md` supply exact software admission. Core and SDK source membership are separate. The project has no CI workflow at this stage. |
+
+## Phase (b) implementation
+
+**IN PROGRESS. Phase (c) independent review is next.** The lead extended the
+version generator and its named tests, declared the SDK dependencies, added the
+portable install and export, and documented the package contract. The release
+version is still `0.1.0`. The generator prepares all three outputs before
+replacing changed files. The portable install exports `DP8382x::DP8382x`, seven
+headers, the static library and its MIT license. Its config uses relative
+installation paths and exact version matching on request. The source archive
+keeps the adapter, examples and reference notices. Its checker compares exact
+file and directory membership and blob contents with the committed tree, and
+rejects local user paths. [Packaging](../../packaging.md) ·
+[Contributor guide](../../../CONTRIBUTING.md)
+
+| Evidence on the phase (b) edits based on `2330678` | Result |
+| --- | --- |
+| Version and source documentation | **PASS.** `python scripts/generate_version.py sync` and `check`, 17/17 version tests and Python discovery (319 tests, 75 skipped). Doxygen generated 326 pages and rejected both negative fixtures. Reference integrity, ledger and whitespace checks passed. Logs are under `build/p69-b`. |
+| Portable build-tree and installation | **PASS.** Windows x64, GCC 15.1.0, Release/Ninja. Built the tests-OFF library in `build/p69-b/portable/lib`, installed to `portable/prefix`, then built and ran `test/consumer` (2/2). A separate CMake 3.16 project using only the installed headers and library passed 2/2 in `portable/probe`. Its sources exercise `healthSnapshot` and `decodeDp83822Peak`, and check the release string. Git, Python, Doxygen and idf.py were absent from the process PATH. The inventories show 18 portable units, seven installed headers, C++17 propagation and no checkout paths in the package config. |
+| SDK link | **PASS, 2/2.** The board-disabled basic and owner examples linked using `scripts/idf.cmd`, ESP32-P4 and the pinned SDK above. Builds in `C:/esp/build/dp8382x-loop/p69b-{basic,owner}` contain both native and all 18 core units. Their identity headers record `2330678` and `dirty`. See `build/p69-b/p4-{basic,owner}.log` and `source-selection.txt` for inventories and ELF hashes. |
+| Source archive | **PASS for preview.** A real `git archive --worktree-attributes --format=tar.gz` of the base revision produced 190 members and omitted all eight excluded paths. A separate 194-member preview with the edited and added package files passed the payload checker. The checker rejected the base payload against the projected objects. Exact `git archive --format=tar.gz` of the reviewed commit remains pending in phase (d). |
+| Native acceptance, remote CI and physical | **NOT RUN for this revision.** The wrapper owns native acceptance. First-execution remote CI belongs to 71. The P4 links supply SDK build evidence. |
+
+Phase (c) needs two fresh read-only reviewers in parallel. One checks generator
+and metadata preservation against prompt 10 and the actual diff. The other
+checks platform selection, install/export, archive membership, notices and
+support claims. Use the session model for the independent source and contract
+review. The lead verifies findings against the change and keeps branch and
+checkpoint ownership. Phase (d) needs its exact-revision wrapper receipt and
+HEAD archive check. Prompt 70 owns extracted and relocated consumers, archive
+safety qualification and the missing-Git identity test.

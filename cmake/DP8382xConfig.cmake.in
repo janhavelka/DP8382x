@@ -1,0 +1,4 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/DP8382xTargets.cmake")
+check_required_components(DP8382x)

@@ -5,3 +5,13 @@
 # Preserve exact archived payloads and derived-text hashes.
 docs/reference/source/** -text -whitespace
 docs/reference/text/** -text -whitespace
+
+# Keep research payloads and development checks out of the source archive.
+docs/reference/source export-ignore
+docs/reference/text export-ignore
+docs/reports export-ignore
+docs/prompts export-ignore
+docs/library-comparison.md export-ignore
+docs/implementation-progress.md export-ignore
+test export-ignore
+tools export-ignore

@@ -1,22 +1,21 @@
 # Release version generation
 
-`library.json` is the sole release-version source. It currently describes the
-existing portable C++17 foundation and actual MIT license/repository; it does
-not claim Arduino, PlatformIO or package publication support. Native ESP-IDF
-availability is recorded separately in the [component guide](../docs/esp-idf.md). The only
-generated output is the committed `include/DP8382x/Version.h`. Neither CMake
-nor ordinary consumers run this script.
+`library.json` is the sole release-version source. The tool updates the committed
+`include/DP8382x/Version.h`, the root CMake project version and the top-level
+ESP-IDF component version. Ordinary consumers use those committed values.
+See the [packaging guide](../docs/packaging.md) for supported build paths.
 
 ```sh
 python scripts/generate_version.py sync
 python scripts/generate_version.py check
 ```
 
-`sync` validates the whole JSON file, prepares the header bytes and replaces a
-changed header through a temporary file in the same directory. Repeating it
-without metadata changes leaves bytes and modification time unchanged. `check`
-only reads and returns nonzero for stale, missing or invalid output. Both return
-nonzero on input or I/O errors. Do not edit `Version.h` by hand.
+`sync` validates the inputs and prepares every output before replacing changed
+files. Each replacement uses a temporary file in the destination directory.
+Repeating it without metadata changes preserves bytes and modification times.
+`check` only reads and returns nonzero for stale, missing or invalid output.
+Both return nonzero on input or I/O errors. Generate the version fields through
+`sync`.
 
 The JSON root must contain exactly `name`, `version`, `description`, `license`,
 `repository` and `authors`. The first five are nonblank strings; `authors` must
@@ -25,18 +24,12 @@ Jan Havelka, both `info@thymos.cz`). `name` is `DP8382x`; duplicate keys,
 unknown/missing keys, malformed UTF-8/JSON and wrong types fail. Version syntax
 is `MAJOR.MINOR.PATCH`: each ASCII decimal component is 0 through 65535 and has
 no leading zero except `0`. Prerelease/build suffixes and `v` prefixes are not
-accepted. Output is UTF-8 with LF line endings. The initial `0.1.0` labels the
-portable foundation; prompts do not automatically increment it.
+accepted. Output is UTF-8 with LF line endings. Increment the version as part
+of a release-version change.
 
-`Version.h` contains only release version constants. Firmware Git identity is
-application build evidence, not core metadata. Later examples should refresh
-their own build-directory identity file at each example build, writing only
-when its content changes. If Git or a commit ID cannot be established, including
-in an archive build, they must report Git identity as `unknown`. Ordinary core
-configuration, compilation and runtime must remain independent of Git, Python,
-Doxygen and sibling paths. Add future SDK/package version outputs to this one
-generator only when those build paths exist; prepare all output before changing
-any generated file.
+The ESP-IDF examples refresh their own build-directory source identity at build
+time. A source tree without its own Git metadata reports the commit and tree
+state as `unknown`. The release version remains available through `Version.h`.
 
 ## ESP-IDF builds
 

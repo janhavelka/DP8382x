@@ -1,5 +1,9 @@
 # Mapping PHY evidence into firmware
 
+Use the [packaging guide](packaging.md) to select the portable CMake target or
+the pinned ESP32-P4 ESP-IDF component. Record the firmware source, SDK and
+build identity separately from the library release version.
+
 Give each physical PHY one application owner, one `DP8382x::DP8382x` instance and one endpoint context. Bind the board-declared part, address and MAC interface after establishing board readiness. Route all requests for that instance through its owner, including cached reads. The owner can copy a snapshot and release ownership before delivering it to a display or network task. The [two-instance application](../examples/portable/basic/README.md) shows this boundary with an ordinary C++ event loop.
 
 ### Mapping table

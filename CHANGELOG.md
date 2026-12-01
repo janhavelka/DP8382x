@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Install the portable C++17 library as a CMake package. Synchronize its release
+  version and the ESP-IDF component version from `library.json`, and exclude
+  research payloads and development checks from source archives.
+
 - Add a standalone two-instance portable application and firmware integration
   guide covering shared MDIO ownership, write uncertainty and explicit recovery.
 

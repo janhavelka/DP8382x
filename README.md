@@ -225,9 +225,8 @@ DP8382x/
       text/             searchable text derived from archived PDFs
 ```
 
-This follows the basic `Projects/` library layout. Package manifests arrive
-with their supported build paths. The family name is a scope
-for development, not a claim that every DP8382x device is supported.
+See the [packaging guide](docs/packaging.md) for portable CMake installation,
+the ESP-IDF component, and supported device and interface combinations.
 
 ## Local verification
 
@@ -245,11 +244,11 @@ derived text and local Markdown links. Ledger checks validate research structure
 coverage and independent literal values. These commands do not contact TI,
 execute a driver or test a physical PHY.
 
-After editing `library.json`, run `python scripts/generate_version.py sync` and
-commit its changed `Version.h`; use `python scripts/generate_version.py check`
-to verify it without writes. Ordinary CMake consumers use the committed header
-without Python or Git. The [tool guide](scripts/README.md) defines supported
-version syntax and failure behavior.
+After changing the release version in `library.json`, run
+`python scripts/generate_version.py sync` and commit the changed version outputs.
+Use `python scripts/generate_version.py check` to verify them without writes.
+Ordinary CMake consumers use the committed outputs without Python or Git.
+The [tool guide](scripts/README.md) defines version syntax and failure behavior.
 
 The portable target needs CMake 3.16 or newer and a C++17 compiler. These
 verification commands use CTest 3.26 or newer so zero registered tests fail.

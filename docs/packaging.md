@@ -1,0 +1,80 @@
+# Packaging and consumption
+
+## Portable CMake
+
+The portable library requires CMake 3.16 or newer and a compiler with C++17
+support. Link `DP8382x::DP8382x` from `add_subdirectory` or from an installed
+package. The target supplies the public include directory and C++17 requirement.
+Tests are off by default. Configuration and linking need only CMake, the build
+tool and compiler.
+
+```sh
+cmake -S . -B build/package -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/package
+cmake --install build/package --prefix build/package-prefix
+```
+
+Point the consumer's `CMAKE_PREFIX_PATH` at the absolute install prefix.
+
+```cmake
+find_package(DP8382x CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE DP8382x::DP8382x)
+```
+
+The prefix contains portable headers in `include/DP8382x`, the static library
+in `lib`, CMake config, version and target files in `lib/cmake/DP8382x`, and the
+MIT license in `share/doc/DP8382x`. Use a matching compiler ABI and architecture.
+If the consumer requests a version, the config requires an exact match.
+
+## Native ESP-IDF component
+
+Use the source tree as an ESP-IDF component. The component manifest specifies
+ESP-IDF 6.1 and `esp32p4`. The local SDK baseline is v6.1 at
+`fff9895c82d744c7237be8847347bdd1b07c6643`. The component builds the portable
+sources and both native adapter sources with `esp_eth`, `esp_timer`, FreeRTOS
+and private `esp_event` dependencies from that SDK.
+
+```powershell
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-package -D IDF_TARGET=esp32p4 build
+```
+
+The basic example keeps the board disabled by default. An application supplies
+the MAC, board wiring, clock and PHY declaration. The P4 adapter supports MII
+and RMII and rejects RGMII. For exact admission and board requirements, see
+the [ESP-IDF guide](esp-idf.md) and [identity decisions](identity.md).
+
+| Application-declared part | Revision | Portable interface and medium |
+| --- | --- | --- |
+| DP83826I, DP83826E | 1 | MII or RMII, copper |
+| DP83826AI, DP83826AE | 4 | MII or RMII, copper |
+| DP83825I | 0 | RMII, copper, with declared clock role |
+| DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper |
+| DP83822IF, DP83822HF | 0 | MII, RMII or RGMII, copper. Forced 100BASE-FX on MII or RMII. |
+
+This table describes software admission. Physical qualification is tracked per
+grade, interface and board. See [device coverage](variants.md).
+
+## Source archive and version
+
+From a project checkout, create and check the archive for the current commit.
+Create the `build` directory first if needed.
+
+```sh
+git archive --format=tar.gz -o build/DP8382x.tar.gz HEAD
+python tools/check_package.py build/DP8382x.tar.gz
+```
+
+The archive has the portable and SDK sources and headers, example projects,
+committed version output, build metadata and MIT license at the corresponding
+checkout paths. Export rules exclude vendor PDFs and ZIPs, derived reference
+text, execution prompts and reports, and development tests and tools. Vendor
+references have their own applicable terms. See the
+[third-party notices](reference/THIRD_PARTY_NOTICES.md).
+
+Maintainers change the release version in `library.json`, run
+`python scripts/generate_version.py sync`, and verify it with `check`. Commit
+the changed version fields in `Version.h`, `CMakeLists.txt` and
+`idf_component.yml` together. The release version describes the library.
+Firmware source SHA, dirty state, SDK and build identity are separate. A source
+archive without its own Git metadata reports its source SHA and tree state as
+`unknown`.
