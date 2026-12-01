@@ -411,3 +411,45 @@ deadline behavior and archive provenance. The archive excludes the changed
 test and reports. The next commit still needs its own clean acceptance
 receipt, Git archive and consumer checks because the archive records its
 source commit.
+
+### Compiled serial bridge at 39bdea9
+
+The Windows wrapper verified main equal to origin/main at
+`39bdea9392ce6b57cef9e00c52f30ff3bf00fac7`. Two clean Release acceptance
+receipts have the same source fingerprint.
+
+| Layer | Result |
+| --- | --- |
+| Host acceptance | **PASS, then FAIL.** `local-checks/20261201-232834-acceptance-39272` passed 653/653 in 240.56 s. In `local-checks/20261202-000204-acceptance-57268`, whitespace, configure and build passed. CTest passed 652/653 in 238.10 s and exited 8. Only the compiled producer case in `cli_hil_serial` failed. Lines 228-241 of `04.log` record a receive deadline without identifying the read. |
+| Archive and portable consumers | **PASS at 39bdea9.** The saved archive matched SHA256 `3a63afadaf50d525eb0471b03882243a907bbda96929f3229dd8f3f1425cfa28`. The PAX commit matched HEAD. The export held 174 files and 20 directories, including the MIT license and third-party notices, in 972167 compressed and 4167680 expanded bytes. Both the extracted tests-OFF consumer and relocated install consumer ran. Archive Git identity was unknown/unknown. See `build/p70-d/payload-230948.json` and `portable-230948.log`. Package fixtures passed 18/18, version tests 19/19 and the generated version check passed. |
+| Extracted SDK link | **BLOCKED before configure.** The checkout matched `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied process creation for the pinned clangd version probe (WinError 5, probe exit 1, `build/p70-d/clangd-000204.log`). Extracted project/component provenance, closed board gate, firmware identity and ELF SHA256 are pending. |
+| Remote CI and physical qualification | **NOT RUN.** |
+
+The compiled bridge queued each reply from the child process and delivered
+23 bytes per serial read. The 0.85 s active limit covered the entire exchange
+and clipped the 1 s per-command limit. The positive bridge test now allows
+7 s of active work, 2 s per command, 1 s for cleanup and 10 s for the
+session. The child has a 12 s watchdog. After the last fragment a single
+empty poll and idle wait cover the 250 ms tail. The test records the received
+byte count and write count on assertion failure.
+
+**Focused host PASS.** On the edited tree the following command passed all
+17 cases three consecutive times in 8.184 s, 7.979 s and 8.080 s. The fixture
+was the wrapper's Windows Release executable. See
+`build/p70-d/serial-final-000204.log`.
+
+```sh
+python -BS test/test_hil_serial.py --fixture C:/esp/build/dp8382x-loop/local-verification/host/test/cli/dp8382x_cli_fixture.exe
+```
+
+A controlled 950 ms pause before the first receive reproduced the deadline
+on the base and passed on the edit with the same executable
+(`build/p70-d/serial-owner-pause-000204.log`). The acceptance log does not
+measure scheduling delay. An earlier delay inside the write worker exited 2
+on the base before unittest could report a comparison.
+
+Two fresh reviewers used the current model in parallel for serial deadline
+semantics and independent package provenance verification. The bridge now
+uses the receipt's write count so its diagnostic also works if port creation
+fails. Phase (d) stays open for clean checkpoint acceptance, an exact-revision
+archive with both consumers and the extracted ESP32-P4 link.

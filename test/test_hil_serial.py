@@ -487,7 +487,9 @@ class SerialTests(unittest.TestCase):
         if FIXTURE is None:
             self.skipTest("compiled fixture supplied by cli_hil_serial CTest")
 
-        with FixtureProcess([str(FIXTURE), "--identity", REVISION], 5, 65536, lambda _: None) as fixture:
+        # The bridge waits for a real child and delivers its replies in 23-byte
+        # fragments. Give both the child and the serial workers time to run.
+        with FixtureProcess([str(FIXTURE), "--identity", REVISION], 12, 65536, lambda _: None) as fixture:
             class Bridge(Port):
                 def write(self, line):
                     self.lines.append(line)
@@ -507,8 +509,15 @@ class SerialTests(unittest.TestCase):
                     fixture.finish()
                     super().close()
 
-            code, error, data, raw = self.run_port(Bridge, extra=("--command-timeout", "1"))
-        self.assertEqual(code, 0, error)
+            # Each write queues the entire reply. After the last fragment a
+            # single empty poll can cover the tail, as in the serial soak test.
+            tail_seconds = 0.25
+            with patch.object(runner, "IDLE_POLL", tail_seconds):
+                code, error, data, raw = self.run_port(
+                    Bridge, extra=("--session-timeout", "10", "--duration", "7",
+                                   "--command-timeout", "2", "--cleanup-timeout", "1",
+                                   "--tail-timeout", str(tail_seconds)))
+        self.assertEqual(code, 0, f"{error} ({len(raw)} bytes, {len(data['serial']['writes'])} writes)")
         self.assertIn(b"cmd=session", raw)
         self.assertEqual(data["identity"]["firmware"], REVISION)
         self.assertEqual(data["serial"]["backend"], "injected serial backend")
