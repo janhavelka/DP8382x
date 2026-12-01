@@ -161,3 +161,36 @@ The GCC 15.1.0 UBSan trap build stopped at three `-Werror=conversion` diagnostic
 | CI and physical | **NOT RUN.** Remote CI belongs to 71. Deep exit/recovery, FX/RGMII applicability and opaque recipe restoration retain their earlier gates. The software evidence for I/H/IF/HF supplies no physical qualification of supplies, sleep/wake, EEE signalling, GPIO polarity, SFD timing or optical operation. |
 
 All three initial P4 attempts stopped during SDK activation. The installed clangd directory was inaccessible to the build process. The successful retries used the phase (a) project and output pairs, the existing pinned clangd at `build/p53-baseline/sdk-tools/esp-clangd/bin` on the process PATH, `CCACHE_DIR=C:/esp/build/dp8382x-loop/53cache` and the three process-local Git entries from the [prompt 53 build](53-regression-transaction-ownership.md). See `build/p67-d/p4-{if,basic,owner}-retry.log`. Before making further tracked edits, verify the next wrapper receipt against the corrected commit and repeat any missing P4 links with clean embedded identities.
+
+## Phase (d) final verification
+
+**COMPLETE for the six assigned procedures within the documented scopes.** At 08:22 Prague time on 2026-12-01, the wrapper verified clean `main` equal to `origin/main` at `28b90c7cee13e0cb95165fb2550d14d47765797f`. The parent `fde0185e50e3507b7eb8d043ce58d2bc9020b594`, title “Fix DP83822 LED and wake register conversions” and four paths match `commit_20261201-080140.json`. Both independent reviews are recorded in phase (c). The matrix covers 31 procedures and 432 named fields across 142 register tables, with 23 source decisions. [Procedure matrix](../../feature-coverage.md#dp83822-procedures)
+
+| Layer | Result |
+| --- | --- |
+| Native host | **PASS.** The clean Windows acceptance receipt `local-checks/20261201-082220-acceptance-91872/receipt.json` records whitespace, configure, build and all 648 tests. |
+| Focused host and SDK host | **PASS.** The corrected inputs passed 142/142 focused Release tests at the preceding checkpoint. On this run, the GCC 15.1.0 UBSan trap selection passed 81/81 and the pinned SDK-host factory, CLI and registration selection passed 24/24. Logs are in `build/p67-d/clean-{ubsan,sdk-host}-tests.log`. |
+| Portable and package consumers | **PASS.** All 35 committed package blobs matched the SHA-256 manifest from the checked export. Both standalone consumers passed again. The isolated exported DP83822IF consumer passed 1/1, including its six-frame denial and seven-frame passive-sleep acquisition. See `build/p67-d/clean-{package-check,consumer-tests,export-tests}.log`. |
+| ESP32-P4 firmware | **PASS.** The phase (a) commands linked the IF adapter, basic example and owner example through `scripts/idf.cmd` against ESP-IDF v6.1 `fff9895c82d744c7237be8847347bdd1b07c6643`. The adapter selected IF fiber/RMII leader with `runBoardFixture = false`. Both examples had `CONFIG_DP8382X_BOARD_READY` unset. All three identity headers and all six artifacts carried the accepted commit and clean-tree indicator. Build logs and digest checks are in `build/p67-d/clean-p4-*.log`. |
+| Sources, ledger and documentation | **PASS.** With the final grade records, Python ran 316 tests with 75 skips. All 17 exact-part ledger tests passed, including the original PDF cells and field/procedure joins. The ledger checker verified four declarations, 31 procedures and 28 scoped writes. Doxygen generated 326 pages and rejected two negative fixtures. References verified 29 vendor artifacts, 27 extracts and 2,668 local links. Generated version and diff whitespace passed. See `build/p67-d/closing-*.log`. |
+| Remote CI | **NOT RUN.** The first-execution CI checkpoint is prompt 71. |
+| Physical qualification | **NOT RUN on all four grades.** Pin levels, SFD timing, on-wire wake delivery, EEE/LPI, sleep and clock behavior require identified boards and peers. IF and HF also need optical fixtures and Q14 measurements. |
+
+| Image | ELF SHA-256 | Application binary SHA-256 |
+| --- | --- | --- |
+| DP83822IF adapter | `4c8fbf8bc21c4c2d0cd15c174be208286cee413ab18c56eff355f528690fe19c` | `359720c913b4bedb87934445b2ceb57a0b5b8987f6e1cdf8d74d7f79d5cbff80` |
+| Basic example | `1c92f316503d3975490ddf4402c29a758d29fdedccdcfdb6ad04c24fcc176fae` | `3a5e561ea8edfdd211a93c147a0a6241ec6ede67e2e66baae1ee89726ab2fdc4` |
+| Owner example | `76d0ba8f2199889f4aa774c7ea0a9349804ac74fb448e3f5193539e8dd0840e6` | `19f20f65100fb26b32c29e634da40ffe11ce96907361055ffa30a2746cfe3633` |
+
+### Verification by grade
+
+The portable copper tests exercised MII, RMII and RGMII under each revision-0 BOM declaration. The pinned SDK-host factory exercised each declaration's MII/RMII admission and RGMII rejection. The P4 adapter image above used the IF declaration.
+
+| Grade | Simulated software evidence | Outstanding grade-specific evidence |
+| --- | --- | --- |
+| DP83822I | Copper power, EEE/LPI, wake and pin controls. FX rejected before I/O. | Identified I copper board, MAC and wake peer. |
+| DP83822H | The H declaration independently exercised the same copper paths and FX denial. | Identified H copper board, MAC and wake peer. |
+| DP83822IF | Copper controls plus forced FX half/full on MII/RMII, optical wake and copper-only feature denials. | IF optical module, peer and SD wiring. FX/RGMII applicability remains open. |
+| DP83822HF | The HF declaration independently exercised the copper and supported forced-FX paths, optical wake and copper-only denials. | HF optical module, peer and SD wiring. FX/RGMII applicability remains open. |
+
+Deep entry stays gated on a verified exit and recovery procedure. The wake owner preserves RXFCFG1[6] while its meaning is open. SFD programming requires MII, pin ownership and acceptance of the 120 ns minimum IPG. The analog BIST and cable-break recipes retain their opaque-register restoration gates. The exact-part ledger retains the remaining source decisions and fixture prerequisites. [DP83822 ledger](../../registers/dp83822.json)

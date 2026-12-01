@@ -25,7 +25,7 @@
       "fxInterfaces": [],
       "fxRgmii": "No FX on this ordering part",
       "admission": "Declare DP83822I from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "software": "Prompts 63 through 67 implemented the procedures for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
       "host": "DP83822I revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_I_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822I copper board.",
       "orderableExamples": [
@@ -33,7 +33,7 @@
         "DP83822IRHBT"
       ],
       "verification": "Copper-only declaration rejects FX before I/O.",
-      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
+      "sdk": "Pinned ESP-IDF v6.1 host tests exercised DP83822I admission on P4 MII/RMII and rejection of RGMII. The prompt 67 target link at 28b90c7c used the DP83822IF declaration."
     },
     {
       "part": "DP83822H",
@@ -57,7 +57,7 @@
       "fxInterfaces": [],
       "fxRgmii": "No FX on this ordering part",
       "admission": "Declare DP83822H from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "software": "Prompts 63 through 67 implemented the procedures for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
       "host": "DP83822H revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_H_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822H copper board.",
       "orderableExamples": [
@@ -65,7 +65,7 @@
         "DP83822HRHBT"
       ],
       "verification": "Copper-only declaration rejects FX before I/O.",
-      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
+      "sdk": "Pinned ESP-IDF v6.1 host tests exercised DP83822H admission on P4 MII/RMII and rejection of RGMII. The prompt 67 target link at 28b90c7c used the DP83822IF declaration."
     },
     {
       "part": "DP83822IF",
@@ -92,7 +92,7 @@
       ],
       "fxRgmii": "OPEN: strap encoding exists; explicit applicability and measurement pending",
       "admission": "Declare DP83822IF from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "software": "Prompts 63 through 67 implemented the procedures for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
       "host": "DP83822IF revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_IF_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822IF copper board and optical transceiver, SD wiring and Q14.",
       "orderableExamples": [
@@ -100,7 +100,7 @@
         "DP83822IFRHBT"
       ],
       "verification": "Forced FX on MII/RMII and copper-only feature denials.",
-      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
+      "sdk": "Pinned ESP-IDF v6.1 host tests exercised DP83822IF admission on P4 MII/RMII and rejection of RGMII. The board-disabled DP83822IF fiber/RMII leader adapter linked at 28b90c7c."
     },
     {
       "part": "DP83822HF",
@@ -127,7 +127,7 @@
       ],
       "fxRgmii": "OPEN: strap encoding exists; explicit applicability and measurement pending",
       "admission": "Declare DP83822HF from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "software": "Prompts 63 through 67 implemented the procedures for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
       "host": "DP83822HF revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_HF_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822HF copper board and optical transceiver, SD wiring and Q14.",
       "orderableExamples": [
@@ -135,7 +135,7 @@
         "DP83822HFRHBT"
       ],
       "verification": "Forced FX on MII/RMII and copper-only feature denials.",
-      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
+      "sdk": "Pinned ESP-IDF v6.1 host tests exercised DP83822HF admission on P4 MII/RMII and rejection of RGMII. The prompt 67 target link at 28b90c7c used the DP83822IF declaration."
     }
   ],
   "encoding": {

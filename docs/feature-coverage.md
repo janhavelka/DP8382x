@@ -858,7 +858,7 @@ For source gates, register literals and physical evidence see the
 
 ### DP83822 procedures
 
-SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows apply to those four BOM declarations unless a row specifies IF/HF. The grade/interface tests expand across all four copper declarations. Physical evidence is outstanding for every grade. The ledger gives the legal settings, reset values, write policy, source and fixture prerequisites for each joined field. [Exact-part ledger](registers/dp83822.json) ? [Verification by grade](reports/implementation/67-p22-optional-closure.md)
+SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows apply to those four BOM declarations unless a row specifies IF/HF. The grade/interface tests expand across all four copper declarations. Physical evidence is outstanding for every grade. The ledger gives the legal settings, reset values, write policy, source and fixture prerequisites for each joined field. [Exact-part ledger](registers/dp83822.json) and [verification by grade](reports/implementation/67-p22-optional-closure.md#verification-by-grade)
 
 | Procedure | Core owner | CLI entry | Executing test | Applicability and outstanding evidence |
 | --- | --- | --- | --- | --- |
