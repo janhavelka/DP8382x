@@ -267,8 +267,8 @@ bool DP8382x::_dp83822PinRow(uint8_t row,uint16_t& address,uint16_t& mask,uint16
         if (!led(i) || (row == 3) != (i == 0)) { continue; }
         const unsigned shift = i == 1 ? 8U : 4U;
         const uint16_t enable = static_cast<uint16_t>(1U << shift);
-        const uint16_t level = i == 0 ? 2U : static_cast<uint16_t>(2U << shift);
-        const uint16_t polarity = i == 0 ? 0x80U : static_cast<uint16_t>(4U << shift);
+        const uint16_t level = static_cast<uint16_t>(i == 0 ? 2U : 2U << shift);
+        const uint16_t polarity = static_cast<uint16_t>(i == 0 ? 0x80U : 4U << shift);
         mask |= enable | level;
         if (s.pins[i].drive == LedDrive::HIGH) { value |= level; }
         if (verifyOnly && s.pins[i].drive != LedDrive::NORMAL) { value |= enable; }

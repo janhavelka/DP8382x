@@ -232,7 +232,7 @@ uint16_t DP8382x::_wakeControl() const noexcept {
   const uint16_t enabled=settings.enabled ? static_cast<uint16_t>(0x0080U |
       ((!p22 || filter.magicMatch) ? 1U : 0U) | ((p22 && filter.patternMatch) ? 2U : 0U)) : 0U;
   const uint16_t order=p22 ? static_cast<uint16_t>((uint16_t{filter.bitNibbleSwap} << 14U) |
-      (filter.alternateSfd ? 0x2000U : 0U)) : 0U;
+      (filter.alternateSfd ? 0x2000U : 0U)) : uint16_t{0};
   return static_cast<uint16_t>((settings.crcGate?0x1000U:0U)|(uint16_t{settings.pulseWidth}<<9U)|
       (settings.levelMode?0x0100U:0U)|enabled|order|
       (settings.enabled && settings.secureOn?0x0020U:0U));
