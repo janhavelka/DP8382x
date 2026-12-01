@@ -186,8 +186,12 @@ class SerialTests(unittest.TestCase):
                 self.assertEqual(provisional["serial"]["open"]["state"], "not_started")
                 super().open()
 
-        status, error, data, raw = self.run_port(ObserveReservation)
-        self.assertEqual(status, 0, error)
+        # Each 23-byte fragment goes through its own bounded worker. Allow host
+        # scheduling time while checking the reservation and complete replay.
+        status, error, data, raw = self.run_port(
+            ObserveReservation, extra=("--session-timeout", "10", "--duration", "7",
+                                       "--command-timeout", "2"))
+        self.assertEqual(status, 0, f"{error} ({len(raw)} bytes, {len(data['commands'])} commands)")
         self.assertEqual(raw, b"".join(responses()))
         self.assertEqual(self.backend.lines[0], f"session {NONCE}\n".encode())
         self.assertEqual((self.backend.opens, self.backend.closes), (1, 1))

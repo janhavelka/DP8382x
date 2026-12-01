@@ -40,10 +40,11 @@ if(Python3_Interpreter_FOUND)
   endif()
   add_test(NAME cli_hil_runner COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_runner.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
-  set_tests_properties(cli_hil_runner PROPERTIES TIMEOUT 30)
+  set_tests_properties(cli_hil_runner PROPERTIES TIMEOUT 90)
   add_test(NAME cli_hil_serial COMMAND "${Python3_EXECUTABLE}" -S
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_serial.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
-  set_tests_properties(cli_hil_serial PROPERTIES TIMEOUT 30)
+  # Eight stall probes have individual six-second child watchdogs.
+  set_tests_properties(cli_hil_serial PROPERTIES TIMEOUT 90)
   add_test(NAME cli_hil_campaign COMMAND "${Python3_EXECUTABLE}" -S
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_campaign.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
     --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
@@ -65,8 +66,9 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(cli_hil_interruptions PROPERTIES TIMEOUT 360)
   if(CMAKE_HOST_WIN32)
     # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
-    set_tests_properties(cli_hil_features cli_hil_features_p22_p25 cli_hil_features_p26_grades
-      cli_hil_interruptions PROPERTIES RUN_SERIAL TRUE)
+    set_tests_properties(cli_hil_runner cli_hil_campaign cli_hil_features
+      cli_hil_features_p22_p25 cli_hil_features_p26_grades cli_hil_interruptions
+      PROPERTIES RUN_SERIAL TRUE)
   endif()
   add_test(NAME cli_fiber_transcript COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/fiber_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
@@ -81,7 +83,9 @@ if(Python3_Interpreter_FOUND)
     "${CMAKE_CURRENT_SOURCE_DIR}/pin_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
   add_test(NAME cli_selftest_transcript COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/selftest_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
-  set_tests_properties(cli_fixture_transcript cli_diagnostic_transcript cli_control_transcript
+  # The diagnostic matrix starts a separate bounded fixture for each scenario.
+  set_tests_properties(cli_diagnostic_transcript PROPERTIES TIMEOUT 120)
+  set_tests_properties(cli_fixture_transcript cli_control_transcript
     cli_pin_transcript cli_selftest_transcript PROPERTIES TIMEOUT 30)
 else()
   message(STATUS "Python unavailable: CLI subprocess transcript check not registered")

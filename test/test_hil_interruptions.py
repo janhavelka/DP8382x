@@ -372,8 +372,9 @@ class Interruptions(unittest.TestCase):
 
     def test_host_publication_stall_leaves_only_the_reserved_pair(self):
         result = subprocess.run([sys.executable, "-S", __file__, "--stall-manifest", str(FIXTURE), str(self.folder)],
-                                capture_output=True, text=True, timeout=8)
+                                capture_output=True, text=True, timeout=16)
         self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("entered manifest sync", result.stderr)
         self.assertIn("soak publication", result.stderr)
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["stalled.json", "stalled.txt"])
         manifest = json.loads((self.folder / "stalled.json").read_bytes())
@@ -382,8 +383,9 @@ class Interruptions(unittest.TestCase):
 
     def test_stalled_final_console_exits_with_the_published_verdict(self):
         result = subprocess.run([sys.executable, "-S", __file__, "--stall-report", str(FIXTURE), str(self.folder)],
-                                capture_output=True, text=True, timeout=8)
+                                capture_output=True, text=True, timeout=16)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("entered console write", result.stderr)
         self.assertEqual(runner.verify(self.folder / "stalled.json")["verdict"], "PASS")
 
     def test_serial_loss_during_target_or_restore(self):
@@ -512,17 +514,20 @@ if __name__ == "__main__":
 
         def stall_manifest(stream):
             if sys.argv[1] == "--stall-manifest" and str(stream.name).endswith(".tmp"):
+                print("entered manifest sync", file=sys.stderr, flush=True)
                 threading.Event().wait()
             sync(stream)
 
         if sys.argv[1] == "--stall-report":
             class BlockedConsole:
                 def write(self, text):
+                    print("entered console write", file=sys.stderr, flush=True)
                     threading.Event().wait()
             sys.stdout = BlockedConsole()
-        with patch.object(artifacts, "_sync", stall_manifest):
+        with (patch.object(artifacts, "_sync", stall_manifest),
+              patch.object(runner, "runner_identity", return_value={"revision": "unknown", "tracked_tree": "unknown"})):
             args = fixture_args(Path(sys.argv[3]), "observe", "stalled")
-            raise SystemExit(runner.main([*args, "--timeout", "2", "--closure", "0.2"]))
+            raise SystemExit(runner.main([*args, "--timeout", "8"]))
     for flag in ("--fixture", "--work-dir"):
         if flag in sys.argv:
             at = sys.argv.index(flag)

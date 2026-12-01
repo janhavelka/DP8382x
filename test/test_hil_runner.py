@@ -61,7 +61,18 @@ def invoke(*args):
     return status, out.getvalue(), err.getvalue()
 
 
+def use_suite_provenance(suite):
+    """Sample this checkout once for offline cases that exercise the fixture and replay."""
+    snapshot = patch.object(runner, "runner_identity", return_value=runner.runner_identity())
+    snapshot.start()
+    suite.addClassCleanup(snapshot.stop)
+
+
 class RunnerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        use_suite_provenance(cls)
+
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

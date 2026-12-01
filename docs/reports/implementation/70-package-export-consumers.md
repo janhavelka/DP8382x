@@ -186,3 +186,124 @@ reviews and the later registration review above cover this implementation.
 Phase (d) remains open for the extracted ESP32-P4 link on a runner that can
 execute the pinned tools. Use the archive and matching Git revision together
 because the checker verifies the PAX commit against HEAD.
+
+### Windows runner and campaign scheduling at c32b804
+
+The wrapper verified `main` equal to `origin/main` at
+`c32b8046e0dde538fcff04ca2539ea53e2beb28c` on 2026-12-01 at 16:21:04.
+Both clean Release acceptance receipts below tested that revision.
+
+| Layer | Result |
+| --- | --- |
+| Host acceptance | **PASS, then FAIL.** The 16:13 receipt (`local-checks/20261201-161342-acceptance-83744`) passed 653/653. The 16:21 receipt (`local-checks/20261201-162107-acceptance-55040`) passed whitespace, configure and build. CTest passed 651/653 and exited 8. Runner, campaign and the injected serial suite started together in both runs. Runner and campaign took 9.36 s and 29.32 s in the first run and timed out at 30.22 s and 90.09 s in the second. |
+| Archive and portable/package consumers | **PASS, 2/2.** The 16:13 archive has SHA256 `34d8a5230f952fd6bdbfd4ab551060114de6827f8fdd8ccc39d144676af66614`, rechecked at 16:21. The PAX commit, 174 files, 20 directories, license and third-party notices matched. The extracted and relocated consumers ran and Git-free identity was unknown/unknown. Package tests passed 18/18 and version tests passed 19/19. See `build/p70-d/payload-161342.json` and `build/p70-d/portable-161342.log`. |
+| Extracted SDK link | **BLOCKED before configure.** On this runner Windows denied execution of pinned `clangd.exe --version` again (WinError 5, probe exit 1, `build/p70-d/clangd-162107.log`). P4 project provenance, firmware identity and the ELF hash are pending. |
+| Remote CI and physical qualification | **NOT RUN.** |
+
+The scheduling edit runs the runner and campaign suites exclusively on Windows.
+Their CTest limits are 30 s and 90 s respectively. A fresh read-only reviewer
+checked the diff, the CTest property, both receipt logs and the Python entry
+points. The logs show contention within CTest was possible. External machine
+load during the failed run is unknown.
+
+On the edited tree, the generated Release CTest plan contained 653 tests.
+`ctest -C Release -j 3 -R "^cli_hil_(runner|campaign|serial|soak)$" -V`
+passed 4/4 in 45.92 s in `build/p70-d/groups-152829` using the fixture
+with the same SHA256 as the wrapper binary. Runner ran alone (16 tests,
+8.52 s), serial and soak overlapped, then campaign ran alone (28 tests,
+28.50 s). See `build/p70-d/schedule-162107.log` and
+`build/p70-d/schedule-plan-162107.json`. Phase (d) remains open for clean
+acceptance on the new revision and the extracted ESP32-P4 link.
+
+### Offline fixture checks at c32b804
+
+The wrapper deferred the previous three-file scheduling request. Both receipts
+below have base `c32b804`, the same source fingerprint and `clean_source: false`.
+Whitespace, Release configure and build passed in both.
+
+| Windows host receipt | Result in `04.log` |
+| --- | --- |
+| `local-checks/20261201-163845-native-91436` | **FAIL, 648/653, exit 8.** Runner, serial, DP83826 grades and the diagnostic transcript timed out. Two interruption tests failed. The stalled publication left an empty transcript and the stalled console child returned 2 instead of 0. |
+| `local-checks/20261201-170221-acceptance-66528` | **FAIL, 651/653, exit 8.** Runner ran alone and timed out at 30.09 s. The diagnostic transcript timed out at 30.04 s. The interruption suite passed in 220.35 s. |
+
+Runner and feature replay tests now sample the checkout's Git identity once per
+test class. Each fixture still supplies its own firmware identity. Runner and
+serial have 90 s suite limits. The diagnostic transcript has 120 s for its
+matrix of fixture launches, each with a 5 s watchdog. The two interruption
+children exercise a real host fixture with a fixed unknown runner identity,
+an 8 s session and a 16 s parent watchdog. Each child writes to stderr when it
+enters the injected stall. The parent checks that marker, the exit code and
+the evidence files.
+
+**Focused host PASS.** On the revised working tree, Windows x64 Release CTest
+ran the eight affected registrations with the wrapper-matched fixture binary
+in `build/p70-d/groups-152829`. The command below passed 8/8 (121 unittest
+methods) in 285.89 s. Runner took 2.21 s, diagnostics 3.18 s, DP83826 grades
+25.35 s and interruptions 183.37 s. See `build/p70-d/focused-170221.log`.
+
+```sh
+ctest --test-dir build/p70-d/groups-152829 -C Release -j 3 -R "^(cli_hil_(runner|serial|features.*|interruptions|campaign)|cli_diagnostic_transcript)$" --no-tests=error -V
+```
+
+Two fresh read-only reviewers used the current model in parallel. One traced
+the registrations and class cleanup against the actual timeout logs. The other
+checked both fault sites, watchdogs, artifact assertions and published
+verdicts. Both found the coverage intact. Full wrapper acceptance on the
+synchronized test changes is pending.
+
+**Archive and portable/package consumers PASS at the base.** The saved archive
+still has SHA256 `34d8a5230f952fd6bdbfd4ab551060114de6827f8fdd8ccc39d144676af66614`.
+The 16:13 receipt above records both consumers on those bytes.
+**Extracted SDK link BLOCKED before configure.** The pinned SDK checkout still
+resolves to `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows CreateProcess
+denied the clangd version probe again (WinError 5, exit 1,
+`build/p70-d/clangd-170221.log`). Project provenance, firmware identity and
+the P4 ELF digest remain pending. **Remote CI and physical qualification NOT RUN.**
+
+### Fragmented serial replay at c32b804
+
+The wrapper deferred the six-file request from 17:02. Its 17:30 native
+receipt and 17:47 acceptance receipt both identify base `c32b804`, source
+fingerprint `3bfc4f9cf78097bd661213ebb1c4a8d227768e53b7ea73f95e7237dc79185770`
+and `clean_source: false`. Both passed whitespace, Release configure and build.
+
+| Windows host receipt | Result |
+| --- | --- |
+| `local-checks/20261201-173000-native-19316` | **FAIL, 652/653.** The fragmented positive replay in `cli_hil_serial` reported a receive deadline. The suite finished in 11.44 s and CTest exited 8. The log does not identify the read that expired. |
+| `local-checks/20261201-174712-acceptance-67800` | **PASS, 653/653**, exit 0 on the same six-file working tree, before the replay edit below. |
+
+The injected port returns at most 23 bytes per read. For the positive replay,
+the test now allows 2 s per command, 7 s for active work and 10 s for the
+session. It still checks the provisional reservation, the entire transcript,
+the close receipt and offline replay. The deadline, recovery and stalled-worker
+tests keep their own budgets. A controlled 300 ms pause after the first
+nonempty read reproduced the receive deadline with the old limits. The same
+pause passed with the new limits (`build/p70-d/replay-pause-174712.log`).
+The original log does not measure host scheduling delay.
+
+**Focused host PASS.** All 17 cases passed, including the compiled host
+producer, in 8.285 s (`build/p70-d/serial-174712.log`).
+
+```sh
+python -BS test/test_hil_serial.py --fixture C:/esp/build/dp8382x-loop/local-verification/host/test/cli/dp8382x_cli_fixture.exe
+```
+
+Two fresh read-only reviewers used the current model in parallel. One traced
+the replay's deadlines and independently ran the replay, recovery and budget
+clipping cases (3/3). The other checked the carried six paths against the
+deferred request and both wrapper receipts. Neither found a blocking issue.
+Full clean-revision acceptance is pending.
+
+**Archive and portable/package consumers PASS at the base.** The checker
+revalidated the saved archive against `c32b804` and ran both exported
+consumers (2/2). Its SHA256 was
+`34d8a5230f952fd6bdbfd4ab551060114de6827f8fdd8ccc39d144676af66614`
+and its Git-free identity was unknown/unknown (`build/p70-d/portable-174712.log`).
+Package tests passed 18/18, version tests passed 19/19 and the generated
+version check passed.
+
+**Extracted SDK link BLOCKED before configure.** The pinned SDK checkout is
+`fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution of
+the clangd version probe (WinError 5, exit 1, `build/p70-d/clangd-174712.log`).
+The extracted project, firmware identity and ELF SHA256 remain pending.
+**Remote CI and physical qualification NOT RUN.**

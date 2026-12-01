@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from test_hil_campaign import assert_required_fields, decoded, replay, row_lines
-from test_hil_runner import NONCE, REVISION, runner
+from test_hil_runner import NONCE, REVISION, runner, use_suite_provenance
 from test_hil_serial import Port, arguments as serial_arguments, invoke as serial_invoke
 from dp8382x_hil_campaign import MAX_COMMANDS, MAX_INTERVENTIONS, feature_modules
 
@@ -97,6 +97,7 @@ class FeaturePlanTests(unittest.TestCase):
 class FeatureFixture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        use_suite_provenance(cls)
         WORK.mkdir(parents=True, exist_ok=True)
         folder = tempfile.TemporaryDirectory(dir=WORK)
         cls.addClassCleanup(folder.cleanup)
