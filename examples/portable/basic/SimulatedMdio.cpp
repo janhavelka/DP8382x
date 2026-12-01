@@ -57,9 +57,19 @@ BatchResult Endpoint::execute(void* context, const MdioBatch& batch,
     result.status = Status::Error(Err::MDIO_ERROR, "Wrong simulated endpoint");
     return result;
   }
-  if (batch.frameCount > budget.maxFrames || bus.nowUs >= budget.deadlineUs ||
-      budget.deadlineUs - bus.nowUs <= batch.frameCount) {
-    result.status = Status::Error(Err::MDIO_TIMEOUT, "Simulated batch exceeds budget");
+  if (bus.nowUs >= budget.deadlineUs) {
+    result.status = Status::Error(Err::OPERATION_TIMEOUT, "Simulated deadline reached",
+                                  static_cast<int32_t>(TimeoutDetail::DEADLINE));
+    return result;
+  }
+  if (batch.frameCount > budget.maxFrames) {
+    result.status = Status::Error(Err::OPERATION_TIMEOUT, "Insufficient frame budget",
+                                  static_cast<int32_t>(TimeoutDetail::FRAME_BUDGET));
+    return result;
+  }
+  if (budget.deadlineUs - bus.nowUs <= batch.frameCount) {
+    result.status = Status::Error(Err::OPERATION_TIMEOUT, "Simulated batch cannot finish before deadline",
+                                  static_cast<int32_t>(TimeoutDetail::BOUND_ADMISSION));
     return result;
   }
   for (uint8_t i = 0; i < batch.frameCount; ++i) {

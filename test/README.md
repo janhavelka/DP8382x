@@ -2,7 +2,11 @@
 
 `operation_portable_owner` exercises the portable application's actual endpoint
 contexts, controller contention, unchanged outputs, zero-frame slices and two
-outstanding operations with equal token numbers. The standalone application
+outstanding operations with equal token numbers. `operation_portable_exit` checks
+detach after a refused peer read and after a terminal first poll, and confirms
+that a write awaiting verification can still block detach.
+`transport_portable_budget` checks the callback's deadline, frame and time-bound
+refusals and the first read that fits. The standalone application
 registers `portable_two_instance_owner` in its own build. The separate
 `test/consumer` project retains its two public link checks.
 [Build and run the application](../examples/portable/basic/README.md).

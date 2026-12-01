@@ -1,4 +1,5 @@
 #include "SimulatedMdio.h"
+#include "OwnerExit.h"
 #include "../Configure.h"
 #include "../DirectRead.h"
 #include "../MmdAccess.h"
@@ -35,9 +36,6 @@ bool finish(example::Controller& bus, Driver& driver, OperationToken token,
     ++bus.nowUs;
   }
   std::fputs("Owner turn limit reached\n", stderr);
-  if (expected("cancel on turn limit", driver.cancel(token))) {
-    expected("take result on turn limit", driver.takeResult(token, result));
-  }
   return false;
 }
 
@@ -127,10 +125,16 @@ int main() {
   example::Controller bus;
   example::Endpoint first(bus, 1, 0x0123), second(bus, 2, 0x0124);
   Driver primary, peer;
-  if (!expected("bind primary", primary.bind(first.config())) ||
-      !expected("bind peer", peer.bind(second.config()))) return 1;
-  const bool completed = demonstrate(bus, first, primary, peer);
-  const bool primaryEnded = expected("end primary", primary.end());
+  const bool completed = expected("bind primary", primary.bind(first.config())) &&
+                         expected("bind peer", peer.bind(second.config())) &&
+                         demonstrate(bus, first, primary, peer);
+  OperationResult outstanding;
+  const bool primaryEnded = expected("end primary", example::endBinding(primary, outstanding));
+  if (outstanding.token.value != 0) {
+    std::fprintf(stderr, "primary exit token=%" PRIu64 " status=%s detail=%ld cleanupOwed=%d\n",
+                 outstanding.token.value, errorName(outstanding.status.code),
+                 static_cast<long>(outstanding.status.detail), outstanding.cleanupOwed);
+  }
   const bool peerEnded = expected("end peer", peer.end());
   return completed && primaryEnded && peerEnded ? 0 : 1;
 }
