@@ -1,17 +1,35 @@
 #!/usr/bin/env python3
-"""Check a locally produced git archive --format=tar.gz of HEAD without extracting it."""
+"""Validate a Git tar.gz of HEAD and optionally run isolated package consumers."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
+import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
+import sys
 import tarfile
+import tempfile
+import unicodedata
+import zlib
+
+if __package__:
+    from .package_process import run_command
+else:
+    from package_process import run_command
 
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_COMPRESSED = 8 * 1024 * 1024
+MAX_EXPANDED = 8 * 1024 * 1024
+MAX_MEMBERS = 512
+BLOCK = tarfile.BLOCKSIZE
+ZERO_BLOCK = bytes(BLOCK)
+SDK_REVISION = "fff9895c82d744c7237be8847347bdd1b07c6643"
 EXCLUDED = {
     PurePosixPath(name) for name in (
         "docs/reference/source", "docs/reference/text", "docs/reports", "docs/prompts",
@@ -25,14 +43,32 @@ REQUIRED = {
     "include/DP8382x/esp_idf/Phy.h", "src/DP8382x.cpp", "src/esp_idf/Phy.cpp",
     "src/esp_idf/PhyControl.cpp", "examples/portable/basic/CMakeLists.txt",
     "examples/esp_idf/basic/CMakeLists.txt", "examples/esp_idf/owner/CMakeLists.txt",
+    "examples/esp_idf/basic/main/BuildIdentity.cmake", "scripts/generate_version.py",
+    "scripts/idf.cmd", "scripts/idf.ps1",
 }
 LOCAL_PATH = re.compile(rb"(?:[a-z]:[/\\]+(?:users|documents and settings)[/\\]+|/(?:home|Users)/)[^/\\\s]+",
                         re.IGNORECASE)
+DEVICE_NAME = re.compile(r"(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])",
+                         re.IGNORECASE)
+PRIVATE_DIRECTORIES = {".git", ".pio", ".vscode", "__pycache__", "hil_logs", "managed_components"}
+PRIVATE_SUFFIXES = {
+    ".a", ".bin", ".dll", ".elf", ".exe", ".gz", ".jsonl", ".log", ".map", ".o",
+    ".obj", ".pdf", ".pyc", ".so", ".zip",
+}
 
 
 def git(*args: str) -> bytes:
     """Read commit or tree data from the project checkout."""
-    return subprocess.check_output(["git", *args], cwd=ROOT, timeout=15)
+    return run_command("Git tree query", ["git", *args], ROOT, timeout=15)
+
+
+def validate_path(name: str) -> None:
+    """Reject ambiguous paths before interpreting any components on the host."""
+    for part in name.split("/"):
+        if (not part or part in {".", ".."} or part.endswith((".", " "))
+                or any(char in '\\:<>"|?*' or unicodedata.category(char) == "Cc" for char in part)
+                or DEVICE_NAME.fullmatch(part.split(".", 1)[0].rstrip(" "))):
+            raise ValueError(f"unsafe archive path: {name!r}")
 
 
 def expected_files(revision: str) -> dict[str, tuple[str, int]]:
@@ -46,6 +82,14 @@ def expected_files(revision: str) -> dict[str, tuple[str, int]]:
         path = PurePosixPath(name)
         if path in EXCLUDED or EXCLUDED.intersection(path.parents):
             continue
+        validate_path(name)
+        if (any(part.casefold() in PRIVATE_DIRECTORIES or part.casefold().startswith("build")
+                for part in path.parts[:-1])
+                or path.suffix.casefold() in PRIVATE_SUFFIXES
+                or path.name.casefold() in {"sdkconfig", "dependencies.lock", "compile_commands.json"}
+                or (path.name.casefold().startswith("sdkconfig.")
+                    and not path.name.casefold().startswith("sdkconfig.defaults"))):
+            raise ValueError(f"private or generated path in package tree: {name}")
         if kind != "blob" or mode not in {"100644", "100755"}:
             raise ValueError(f"unsupported tracked package entry: {name}")
         files[name] = (object_id, int(size))
@@ -54,57 +98,301 @@ def expected_files(revision: str) -> dict[str, tuple[str, int]]:
     return files
 
 
-def check_archive(archive: Path, revision: str, files: dict[str, tuple[str, int]]) -> int:
-    """Verify commit identity, file/directory membership and Git blob contents."""
+def archive_snapshot(archive: Path) -> tuple[bytes, str, int]:
+    """Read once, bound actual decompression and verify the single gzip trailer."""
+    with archive.open("rb") as source:
+        packed = source.read(MAX_COMPRESSED + 1)
+    if len(packed) > MAX_COMPRESSED:
+        raise ValueError("archive exceeds compressed byte limit")
+    stream = zlib.decompressobj(wbits=31)
+    try:
+        data = stream.decompress(packed, MAX_EXPANDED + 1)
+    except zlib.error as error:
+        raise ValueError(f"invalid gzip archive: {error}") from error
+    if len(data) > MAX_EXPANDED:
+        raise ValueError("archive exceeds expanded byte limit")
+    if not stream.eof or stream.unused_data:
+        raise ValueError("incomplete gzip stream or trailing compressed data")
+    return data, hashlib.sha256(packed).hexdigest(), len(packed)
+
+
+def read_payload(data: bytes, revision: str, files: dict[str, tuple[str, int]]) -> dict[str, bytes]:
+    """Validate the Git USTAR/PAX subset completely and retain only file contents."""
     directories = {parent.as_posix() for name in files for parent in PurePosixPath(name).parents
                    if parent != PurePosixPath(".")}
-    seen = set()
+    seen = {}
+    contents_by_name = {}
     algorithm = "sha256" if len(revision) == 64 else "sha1"
-    with tarfile.open(archive, "r|gz") as payload:
-        if payload.pax_headers.get("comment") != revision:
-            raise ValueError("archive commit does not match the requested checkout revision")
-        for member in payload:
-            name = member.name
-            if name in seen:
-                raise ValueError(f"duplicate archive member: {name}")
-            seen.add(name)
-            if member.isdir() and name in directories and member.size == 0:
-                continue
-            if not member.isreg() or name not in files:
-                raise ValueError(f"unexpected archive member: {name}")
+    comment = f"comment={revision}\n".encode("ascii")
+    pax_record = str(len(comment) + 3).encode("ascii") + b" " + comment
+    offset = 0
+    while True:
+        header = data[offset:offset + BLOCK]
+        if header == ZERO_BLOCK:
+            trailer = data[offset:]
+            if len(trailer) < 2 * BLOCK or len(trailer) % BLOCK or any(trailer):
+                raise ValueError("invalid tar end records")
+            break
+        if len(header) != BLOCK or header[257:265] != tarfile.POSIX_MAGIC:
+            raise ValueError("missing or malformed USTAR header")
+        # TarInfo validates the checksum. Decode the raw name separately because
+        # tarfile normalizes directory slashes before exposing TarInfo.name.
+        info = tarfile.TarInfo.frombuf(header, "utf-8", "strict")
+        if any(header[157:257]) or any(header[345:500]):
+            raise ValueError("unexpected link target or extended USTAR name")
+        raw_name, _, padding = header[:100].partition(b"\0")
+        if any(padding):
+            raise ValueError("malformed tar name field")
+        name = raw_name.decode("utf-8")
+        start = offset + BLOCK
+        end = start + info.size
+        following = (end + BLOCK - 1) // BLOCK * BLOCK
+        if info.size < 0 or following > len(data):
+            raise ValueError(f"invalid declared tar member size: {name!r}")
+        if any(data[end:following]):
+            raise ValueError(f"nonzero tar member padding: {name!r}")
+        contents = data[start:end]
+        first = offset == 0
+        offset = following
+        if first:
+            if info.type != tarfile.XGLTYPE or name != "pax_global_header" or contents != pax_record:
+                raise ValueError("archive commit does not match the requested checkout revision")
+            continue
+        if len(seen) >= MAX_MEMBERS:
+            raise ValueError("archive exceeds member limit")
+        if info.type not in {tarfile.REGTYPE, tarfile.DIRTYPE}:
+            raise ValueError(f"unexpected archive member type: {name!r}")
+        directory = info.type == tarfile.DIRTYPE
+        if directory:
+            name = name.removesuffix("/")
+        validate_path(name)
+        key = name.casefold()
+        if key in seen:
+            raise ValueError(f"duplicate or case-colliding archive member: {name}")
+        seen[key] = name
+        if directory:
+            if name not in directories or info.size != 0:
+                raise ValueError(f"unexpected archive directory: {name}")
+            continue
+        if name not in files:
+            raise ValueError(f"unexpected archive member: {name}")
+        object_id, size = files[name]
+        canonical = contents
+        if name.endswith(".cmd"):  # Git exports these files with CRLF.
+            canonical = contents.replace(b"\r\n", b"\n")
+            if canonical.replace(b"\n", b"\r\n") != contents:
+                raise ValueError(f"expected CRLF in archive member: {name}")
+        if LOCAL_PATH.search(contents):
+            raise ValueError(f"local user path in archive member: {name}")
+        blob = f"blob {len(canonical)}\0".encode("ascii") + canonical
+        if len(canonical) != size or hashlib.new(algorithm, blob).hexdigest() != object_id:
+            raise ValueError(f"archive content differs from tree: {name}")
+        contents_by_name[name] = contents
 
-            object_id, size = files[name]
-            cmd = name.endswith(".cmd")  # The archive applies the tracked eol=crlf rule.
-            if member.size > size * (2 if cmd else 1):
-                raise ValueError(f"archive content too large: {name}")
-            with payload.extractfile(member) as stream:
-                contents = stream.read()
-            if LOCAL_PATH.search(contents):
-                raise ValueError(f"local user path in archive member: {name}")
-            if cmd:
-                if b"\n" in contents.replace(b"\r\n", b""):
-                    raise ValueError(f"expected CRLF in archive member: {name}")
-                contents = contents.replace(b"\r\n", b"\n")
-            blob = f"blob {len(contents)}\0".encode("ascii") + contents
-            if len(contents) != size or hashlib.new(algorithm, blob).hexdigest() != object_id:
-                raise ValueError(f"archive content differs from tree: {name}")
-
-    if missing := (files.keys() | directories) - seen:
+    if missing := (files.keys() | directories) - set(seen.values()):
         raise ValueError(f"missing archive members: {', '.join(sorted(missing))}")
-    return len(seen)
+    if offset == 0:
+        raise ValueError("missing archive commit")
+    return contents_by_name
+
+
+def extract_payload(files: dict[str, bytes], root: Path) -> None:
+    """Write validated files beneath a new directory in the private work tree."""
+    root.mkdir()
+    for name, contents in files.items():
+        target = root.joinpath(*name.split("/"))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as stream:
+            stream.write(contents)
+
+
+def check_unknown_identity(header: Path) -> None:
+    """Require the archive's Git provenance to stay unknown."""
+    expected = ('#pragma once\n#define EXAMPLE_GIT_COMMIT "unknown"\n'
+                '#define EXAMPLE_GIT_TREE "unknown"\n')
+    if header.read_text(encoding="utf-8") != expected:
+        raise ValueError(f"unexpected archive firmware identity in {header.name}")
+
+
+INSTALLED_PROJECT = """\
+cmake_minimum_required(VERSION 3.16)
+project(RelocatedConsumer LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+find_package(DP8382x CONFIG REQUIRED PATHS "${PACKAGE_PREFIX}" NO_DEFAULT_PATH)
+get_target_property(headers DP8382x::DP8382x INTERFACE_INCLUDE_DIRECTORIES)
+get_target_property(library DP8382x::DP8382x IMPORTED_LOCATION_RELEASE)
+get_filename_component(library_dir "${library}" DIRECTORY)
+if(NOT headers STREQUAL "${PACKAGE_PREFIX}/include"
+   OR NOT library_dir STREQUAL "${PACKAGE_PREFIX}/lib")
+  message(FATAL_ERROR "Imported usage requirements left the relocated prefix")
+endif()
+add_executable(relocated_probe main.cpp)
+target_link_libraries(relocated_probe PRIVATE DP8382x::DP8382x)
+"""
+INSTALLED_SOURCE = """\
+#include <DP8382x/DP8382x.h>
+#include <DP8382x/Version.h>
+#include <string_view>
+
+#ifdef _MSVC_LANG
+static_assert(_MSVC_LANG >= 201703L, "C++17 must propagate");
+#else
+static_assert(__cplusplus >= 201703L, "C++17 must propagate");
+#endif
+static_assert(!std::string_view(DP8382x::VERSION_STRING).empty());
+
+int main() {
+    DP8382x::DP8382x phy;
+    return phy.healthSnapshot().state == DP8382x::DriverState::UNINIT ? 0 : 1;
+}
+"""
+
+
+def portable_consumers(root: Path, work: Path) -> None:
+    """Run the example, install its library, then run a distinct relocated consumer."""
+    cmake = shutil.which("cmake")
+    ninja = shutil.which("ninja")
+    compiler = shutil.which("g++" if os.name == "nt" else "c++")
+    if not all((cmake, ninja, compiler)):
+        raise ValueError("portable verification requires CMake, Ninja and a C++ compiler")
+    tool_dirs = [str(Path(compiler).parent)]
+    env = {}
+    if os.name == "nt":
+        env = {key: os.environ[key] for key in ("SystemRoot", "SystemDrive", "ComSpec")
+               if key in os.environ}
+        tool_dirs += [str(Path(env["SystemRoot"]) / "System32"), env["SystemRoot"]]
+    home = work / "home"
+    home.mkdir()
+    env.update(PATH=os.pathsep.join(tool_dirs), HOME=str(home), USERPROFILE=str(home),
+               TEMP=str(home), TMP=str(home), TMPDIR=str(home))
+    configure = [
+        cmake, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_MAKE_PROGRAM={ninja}",
+        f"-DCMAKE_CXX_COMPILER={compiler}", "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=FALSE",
+        "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=FALSE", "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Python=TRUE", "-DCMAKE_DISABLE_FIND_PACKAGE_Python3=TRUE",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_PythonInterp=TRUE", "-DCMAKE_DISABLE_FIND_PACKAGE_Doxygen=TRUE",
+    ]
+    identity = work / "ExampleIdentity.h"
+    run_command("missing-Git identity", [
+        cmake, "-DCMAKE_DISABLE_FIND_PACKAGE_Git=TRUE", f"-DSOURCE_DIR={root}",
+        f"-DOUTPUT_FILE={identity}", "-P", "examples/esp_idf/basic/main/BuildIdentity.cmake",
+    ], root, env, timeout=30)
+    check_unknown_identity(identity)
+    print("archive firmware Git identity: unknown / unknown")
+
+    example_build = work / "example-build"
+    run_command("extracted consumer configure", configure + [
+        "-S", str(root / "examples/portable/basic"), "-B", str(example_build),
+        "-DDP8382X_BUILD_TESTS=OFF", "-DDP8382X_BUILD_PINNED_IDF_TESTS=OFF",
+    ], work, env, timeout=90)
+    run_command("extracted consumer build", [cmake, "--build", str(example_build), "--parallel", "4"],
+                work, env, timeout=180)
+    suffix = ".exe" if os.name == "nt" else ""
+    run_command("extracted consumer run", [str(example_build / f"portable_phy_owner{suffix}")],
+                work, env, timeout=15)
+    print("extracted portable consumer: build and run PASS")
+    prefix = work / "prefix"
+    run_command("portable install", [
+        cmake, "--install", str(example_build / "dp8382x"), "--prefix", str(prefix),
+    ], work, env, timeout=30)
+    relocated = prefix.rename(work / "relocated")
+    if (relocated / "share/doc/DP8382x/LICENSE").read_bytes() != (root / "LICENSE").read_bytes():
+        raise ValueError("relocated license differs from the exported license")
+    headers = Path("include/DP8382x")
+    exported_headers = {header.name: header.read_bytes() for header in (root / headers).glob("*.h")}
+    installed_headers = {header.name: header.read_bytes()
+                         for header in (relocated / headers).glob("*.h")}
+    if installed_headers != exported_headers:
+        raise ValueError("relocated public headers differ from the exported portable headers")
+
+    project = work / "installed-consumer"
+    project.mkdir()
+    (project / "CMakeLists.txt").write_text(INSTALLED_PROJECT, encoding="utf-8")
+    (project / "main.cpp").write_text(INSTALLED_SOURCE, encoding="utf-8")
+    installed_build = work / "installed-build"
+    run_command("relocated consumer configure", configure + [
+        "-S", str(project), "-B", str(installed_build), f"-DPACKAGE_PREFIX={relocated.as_posix()}",
+    ], work, env, timeout=90)
+    run_command("relocated consumer build", [cmake, "--build", str(installed_build), "--parallel", "4"],
+                work, env, timeout=90)
+    run_command("relocated consumer run", [str(installed_build / f"relocated_probe{suffix}")],
+                work, env, timeout=15)
+    print("relocated find_package consumer: build and run PASS")
+
+
+def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
+    """Link the board-disabled P4 application through the exported SDK launcher."""
+    if os.name != "nt":
+        raise ValueError("the side-by-side ESP-IDF wrapper requires Windows")
+    command = [os.environ["ComSpec"], "/d", "/v:off", "/c", r"scripts\idf.cmd"]
+    # Keep SDK launcher inputs and the caller's process-local Git configuration.
+    # CMake and compiler customization from the checkout must not reach this build.
+    env = {key: value for key, value in os.environ.items()
+           if key.upper() in {"PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+                              "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+                              "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432"}
+           or key.upper().startswith("GIT_CONFIG_")}
+    env["IDF_COMPONENT_MANAGER"] = "0"  # All component dependencies ship with the pinned SDK.
+    env["IDF_CCACHE_ENABLE"] = "0"
+    env["TEMP"] = env["TMP"] = str(root.parent)
+    run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
+    build = "p4-build"
+    run_command("extracted ESP32-P4 link", command + [
+        "-C", "examples/esp_idf/basic", "-B", build, "-D", "IDF_TARGET=esp32p4", "build",
+    ], root, env, timeout=600)
+    output = root / build
+    identity = output / "basic_identity/ExampleIdentity.h"
+    check_unknown_identity(identity)
+    sdkconfig = root / "examples/esp_idf/basic/sdkconfig"
+    if "# CONFIG_DP8382X_BOARD_READY is not set" not in sdkconfig.read_text(encoding="utf-8").splitlines():
+        raise ValueError("extracted ESP32-P4 example did not keep its board gate closed")
+    database = json.loads((output / "compile_commands.json").read_text(encoding="utf-8"))
+    units = {Path(item["directory"], item["file"]).resolve() for item in database}
+    sources = {root / name for name in files if name.startswith("src/") and name.endswith(".cpp")}
+    if not sources or not sources <= units:
+        raise ValueError(f"missing extracted component compile units: {sorted(sources - units)}")
+    digest = hashlib.sha256()
+    with (output / "dp8382x_p4_ethernet.elf").open("rb") as elf:
+        if elf.read(4) != b"\x7fELF":
+            raise ValueError("extracted ESP32-P4 image has an invalid ELF signature")
+        elf.seek(0)
+        for block in iter(lambda: elf.read(65536), b""):
+            digest.update(block)
+    print(f"extracted ESP32-P4 link: PASS, SDK {SDK_REVISION}, {len(sources)} component units, "
+          f"Git identity unknown / unknown, ELF SHA256 {digest.hexdigest()}")
 
 
 def main() -> int:
     """Return nonzero on any payload or archive error."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--consumers", action="store_true", help="build and run both portable consumers")
+    parser.add_argument("--sdk", action="store_true", help="link the extracted native ESP32-P4 example")
+    parser.add_argument("--work-dir", type=Path, default=ROOT / "build",
+                        help="existing parent for the private temporary tree (keep short for ESP-IDF)")
     args = parser.parse_args()
     try:
         revision = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
-        count = check_archive(args.archive, revision, expected_files(revision))
-    except (OSError, EOFError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+        data, digest, compressed = archive_snapshot(args.archive)
+        files = read_payload(data, revision, expected_files(revision))
+        print(f"package payload: {len(files)} files and exact parent directories match {revision}; "
+              f"{compressed} compressed bytes, {len(data)} expanded bytes, SHA256 {digest}", flush=True)
+        if args.consumers or args.sdk:
+            with tempfile.TemporaryDirectory(prefix="pkg-", dir=args.work_dir.resolve(strict=True)) as temp:
+                work = Path(temp).resolve(strict=True)
+                root = work / "renamed-source"
+                extract_payload(files, root)
+                run_command("exported version check", [
+                    sys.executable, "-BI", "scripts/generate_version.py", "check",
+                ], root, timeout=30)
+                if args.consumers:
+                    portable_consumers(root, work)
+                if args.sdk:
+                    sdk_consumer(root, files)
+    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.exit(1, f"package check failed: {error}\n")
-    print(f"package payload: {count} members match {revision}")
     return 0
 
 

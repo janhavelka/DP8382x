@@ -1,31 +1,51 @@
-"""Exercise source archive content and local user path checks without extraction."""
+"""Verify bounded Git archive validation and isolated package child processes."""
 
+import gzip
 import hashlib
-import io
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tarfile
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
-from tools.check_package import check_archive
+from tools import check_package as package
+from tools.package_process import run_command
+
+
+REVISION = "a" * 40
+END = b"\0" * 1024
+
+
+def object_id(data):
+    return hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest(), len(data)
+
+
+def member(name, data=b"", kind=tarfile.REGTYPE, declared_size=None):
+    info = tarfile.TarInfo(name)
+    info.type = kind
+    info.size = len(data) if declared_size is None else declared_size
+    if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
+        info.linkname = "outside"
+    padding = b"\0" * (-len(data) % 512)
+    return info.tobuf(tarfile.USTAR_FORMAT) + data + padding
+
+
+PAX = member("pax_global_header", f"52 comment={REVISION}\n".encode(), tarfile.XGLTYPE)
 
 
 class PackagePayloadTests(unittest.TestCase):
     def check_member(self, name, blob, contents):
-        """Check one real tar member against its independent Git blob identity."""
-        oid = hashlib.sha1(f"blob {len(blob)}\0".encode("ascii") + blob).hexdigest()
-        revision = "a" * 40
-        with tempfile.TemporaryDirectory() as directory:
-            archive = Path(directory) / "source.tar.gz"
-            with tarfile.open(archive, "w:gz", pax_headers={"comment": revision}) as payload:
-                member = tarfile.TarInfo(name)
-                member.size = len(contents)
-                payload.addfile(member, io.BytesIO(contents))
-            return check_archive(archive, revision, {name: (oid, len(blob))})
+        return package.read_payload(PAX + member(name, contents) + END, REVISION,
+                                    {name: object_id(blob)})
 
     def test_command_file_requires_crlf_for_every_line_break(self):
         blob = b"@echo off\nexit /b 0\n"
-        self.assertEqual(self.check_member("run.cmd", blob, b"@echo off\r\nexit /b 0\r\n"), 1)
+        correct = b"@echo off\r\nexit /b 0\r\n"
+        self.assertEqual(self.check_member("run.cmd", blob, correct), {"run.cmd": correct})
         for contents in (b"@echo off\r\nexit /b 0\n", blob):
             with self.subTest(contents=contents), self.assertRaisesRegex(ValueError, "CRLF.*run.cmd"):
                 self.check_member("run.cmd", blob, contents)
@@ -34,3 +54,186 @@ class PackagePayloadTests(unittest.TestCase):
         blob = rb'{"prefix":"C:\\Users\\sample\\project"}'
         with self.assertRaisesRegex(ValueError, "local user path.*settings.json"):
             self.check_member("settings.json", blob, blob)
+
+    def test_unsafe_names_fail_before_membership(self):
+        for name in ("/root", "C:/file", "//server/share", r"\\server\share",
+                     r"directory\file", "file:stream", "a//b", "a/./b", "a/../b", "/",
+                     "a\x01b", "a\x7fb", "a\x85b", "NUL.txt", "a/COM1", "a/LPT².h",
+                     "conin$", "a./b", "a /b", "a/b.", "a/b ", "a?", "file/"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unsafe archive path"):
+                package.read_payload(PAX + member(name) + END, REVISION, {name: object_id(b"")})
+        # A Git directory member ends with a slash. A second slash creates an empty segment.
+        with self.assertRaisesRegex(ValueError, "unsafe archive path"):
+            package.read_payload(PAX + member("a//", kind=tarfile.DIRTYPE) + END, REVISION, {})
+
+    def test_rejects_duplicate_and_case_colliding_names(self):
+        for name in ("path/header.h", "Path/Header.h"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "duplicate or case-colliding"):
+                body = member("path", kind=tarfile.DIRTYPE) + member("path/header.h") + member(name)
+                package.read_payload(PAX + body + END, REVISION, {"path/header.h": object_id(b"")})
+
+    def test_rejects_links_sparse_and_other_special_types(self):
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.GNUTYPE_SPARSE,
+                     tarfile.FIFOTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE,
+                     tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.GNUTYPE_LONGNAME):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "type|link target"):
+                package.read_payload(PAX + member("file", kind=kind) + END,
+                                     REVISION, {"file": object_id(b"")})
+
+    def test_rejects_unexpected_and_missing_members(self):
+        allowed = {"src/Driver.cpp": object_id(b"abc")}
+        parent = member("src", kind=tarfile.DIRTYPE)
+        source = member("src/Driver.cpp", b"abc")
+        for extra in ("pkg", "build", "docs/reference/source", "hil_logs"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "unexpected archive directory"):
+                package.read_payload(PAX + parent + source + member(extra, kind=tarfile.DIRTYPE) + END,
+                                     REVISION, allowed)
+        with self.assertRaisesRegex(ValueError, "unexpected archive directory"):
+            package.read_payload(PAX + member("src", b"x", tarfile.DIRTYPE) + source + END,
+                                 REVISION, allowed)
+        with self.assertRaisesRegex(ValueError, "unexpected archive member"):
+            package.read_payload(PAX + parent + source + member("firmware.elf") + END, REVISION, allowed)
+        for body in (parent, source):
+            with self.subTest(body=body[:20]), self.assertRaisesRegex(ValueError, "missing archive members"):
+                package.read_payload(PAX + body + END, REVISION, allowed)
+        for changed in (b"abd", b"abcd"):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "differs from tree"):
+                package.read_payload(PAX + parent + member("src/Driver.cpp", changed) + END, REVISION, allowed)
+
+    def test_rejects_private_or_generated_entries_in_git_tree(self):
+        for path in ("build-old/anything", "other/managed_components/main.c", "local/hil_logs/data.txt",
+                     "img.bin", "member.zip", "sdkconfig", "sdkconfig.old", "dependencies.lock"):
+            with self.subTest(path=path), patch.object(package, "git", return_value=(
+                f"100644 blob {'a' * 40} 0\t{path}\0".encode()
+            )), self.assertRaisesRegex(ValueError, "private or generated path"):
+                package.expected_files(REVISION)
+        with patch.object(package, "git", return_value=(
+            f"100644 blob {'a' * 40} 0\tREADME.md\0".encode()
+        )), self.assertRaisesRegex(ValueError, "required package files missing.*LICENSE"):
+            package.expected_files(REVISION)
+
+    def test_checks_header_checksum_size_padding_commit_and_end(self):
+        source = member("file", b"x")
+        allowed = {"file": object_id(b"x")}
+        for body, error in (
+            (PAX + source[:100], "header"), (PAX + source[:512], "size"),
+            (PAX + b"x" + source[1:] + END, "checksum"),
+            (PAX + source[:513] + b"x" + source[514:] + END, "padding"),
+            (PAX + member("file", declared_size=10**8) + END, "size"),
+            (PAX + source + END[:512], "end records"),
+            (PAX + source + END + source, "end records"),
+            (PAX + source + END + b"\0", "end records"),
+            (source + END, "commit"),
+            (PAX + source + END, "commit"),
+        ):
+            revision = "b" * 40 if body == PAX + source + END else REVISION
+            with self.subTest(error=error, size=len(body)), self.assertRaisesRegex(
+                (ValueError, tarfile.HeaderError), error
+            ):
+                package.read_payload(body, revision, allowed)
+
+    def test_member_count_bound(self):
+        with patch.object(package, "MAX_MEMBERS", 1), self.assertRaisesRegex(ValueError, "member limit"):
+            package.read_payload(PAX + member("first") + member("second") + END, REVISION,
+                                 {"first": object_id(b""), "second": object_id(b"")})
+
+    def test_compressed_and_actual_expanded_limits(self):
+        compressed = gzip.compress(b"\0" * 10000)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "package.tar.gz"
+            path.write_bytes(compressed)
+            with patch.object(package, "MAX_COMPRESSED", len(compressed) - 1):
+                with self.assertRaisesRegex(ValueError, "compressed byte limit"):
+                    package.archive_snapshot(path)
+            with patch.object(package, "MAX_EXPANDED", 10000):
+                self.assertEqual(len(package.archive_snapshot(path)[0]), 10000)
+            with patch.object(package, "MAX_EXPANDED", 9999):
+                with self.assertRaisesRegex(ValueError, "expanded byte limit"):
+                    package.archive_snapshot(path)
+
+    def test_rejects_bad_gzip_trailer_extra_members_and_trailing_data(self):
+        compressed = gzip.compress(PAX + END)
+        for data in (b"", b"not-gzip", compressed[:-1], compressed + b"x",
+                     compressed + compressed, compressed[:-8] + bytes(8)):
+            with self.subTest(size=len(data)), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "package.tar.gz"
+                path.write_bytes(data)
+                with self.assertRaisesRegex(ValueError, "gzip|compressed"):
+                    package.archive_snapshot(path)
+
+    def test_extracts_the_validated_snapshot_after_input_replacement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            archive = work / "package.tar.gz"
+            archive.write_bytes(gzip.compress(PAX + member("file", b"valid") + END))
+            data, digest, measured = package.archive_snapshot(archive)
+            self.assertEqual(digest, hashlib.sha256(archive.read_bytes()).hexdigest())
+            self.assertEqual(measured, archive.stat().st_size)
+            archive.unlink()
+            archive.write_bytes(gzip.compress(PAX + member("file", b"other") + END))
+            files = package.read_payload(data, REVISION, {"file": object_id(b"valid")})
+            root = work / "renamed"
+            package.extract_payload(files, root)
+            self.assertEqual((root / "file").read_bytes(), b"valid")
+            with self.assertRaises(FileExistsError):
+                package.extract_payload(files, root)
+
+
+class PackageChildTests(unittest.TestCase):
+    def test_child_exit_and_stderr_are_reported_for_each_phase(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for phase in ("configure", "build", "run"):
+                with self.subTest(phase=phase), self.assertRaisesRegex(
+                    ValueError, f"{phase} exited 7\nchild failed"
+                ):
+                    run_command(phase, [sys.executable, "-c",
+                                       "import sys; sys.stderr.write('child failed'); sys.exit(7)"],
+                                Path(directory), timeout=5)
+
+    def test_child_combined_output_cap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            command = [sys.executable, "-c", "import os; os.write(1, b'x'*512); os.write(2, b'y'*513)"]
+            with self.assertRaisesRegex(ValueError, "output limit"):
+                run_command("build", command, work, timeout=5, output_limit=1024)
+            self.assertEqual(len(run_command("build", command, work, timeout=5, output_limit=1025)), 1025)
+
+    def test_timed_out_child_and_grandchild_cannot_write_after_return(self):
+        child = (
+            "from pathlib import Path; import time; "
+            "Path('launched').touch(); time.sleep(2); Path('grandchild').touch()"
+        )
+        command = [
+            sys.executable, "-c",
+            "import subprocess, sys, time; from pathlib import Path; "
+            "subprocess.Popen([sys.executable, '-c', sys.argv[1]]); "
+            "time.sleep(2); Path('child').touch()", child,
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with self.assertRaisesRegex(ValueError, "timed out"):
+                run_command("run", command, work, timeout=1)
+            self.assertTrue((work / "launched").is_file())
+            time.sleep(1.2)
+            self.assertFalse((work / "child").exists())
+            self.assertFalse((work / "grandchild").exists())
+
+    def test_failure_cleanup_preserves_outside_sentinel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            outside = parent / "outside"
+            outside.mkdir()
+            sentinel = outside / "sentinel"
+            sentinel.write_bytes(b"keep")
+            with self.assertRaisesRegex(ValueError, "configure exited 7"):
+                with tempfile.TemporaryDirectory(dir=parent) as temp:
+                    work = Path(temp)
+                    link = work / "outside-link"
+                    if os.name == "nt":
+                        subprocess.run([os.environ["ComSpec"], "/d", "/c", "mklink", "/J",
+                                        str(link), str(outside)], check=True, capture_output=True, timeout=10)
+                    else:
+                        link.symlink_to(outside, target_is_directory=True)
+                    run_command("configure", [sys.executable, "-c", "raise SystemExit(7)"], work, timeout=5)
+            self.assertFalse(work.exists())
+            self.assertEqual(sentinel.read_bytes(), b"keep")

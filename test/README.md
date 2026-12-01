@@ -299,6 +299,17 @@ The second `sync` must leave the generated header unchanged. The
 separate future firmware Git-identity rule. Neither CMake configure nor the
 consumer invokes the generator.
 
+Run the bounded archive and child-process fixtures from the repository root.
+
+```sh
+python -B -m unittest discover -s test -p "test_package_payload.py" -v
+```
+
+These fixtures check malformed archives, path and membership rules, measured
+limits, input replacement, child failure and termination, and cleanup.
+Use the [packaging guide](../docs/packaging.md#source-archive-and-version) to
+build and run consumers from an actual Git export and the relocated install.
+
 Prompt 6 also supplies an isolated C11 SDK encoding probe. Obtain the original
 [pinned register header](https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_eth/include/eth_phy_802_3_regs.h)
 outside the repository (an existing exact SDK checkout is sufficient), then run:

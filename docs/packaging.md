@@ -57,12 +57,37 @@ grade, interface and board. See [device coverage](variants.md).
 ## Source archive and version
 
 From a project checkout, create and check the archive for the current commit.
-Create the `build` directory first if needed.
+Create the `build` directory first if needed. The checker uses Python 3.10 or
+newer. The portable check also needs CMake, Ninja and a C++ compiler (`g++`
+on Windows or `c++` on POSIX).
 
 ```sh
 git archive --format=tar.gz -o build/DP8382x.tar.gz HEAD
 python tools/check_package.py build/DP8382x.tar.gz
+python tools/check_package.py build/DP8382x.tar.gz --consumers --work-dir build
 ```
+
+The checker verifies the exact exported paths, Git blob contents and commit
+against HEAD. It validates one gzip stream, with limits of 8 MiB each for
+compressed and expanded data and 512 file/directory members. The consumer mode
+writes the validated snapshot into a new temporary directory under the given
+existing parent. It builds and runs the tests-OFF portable example from a
+renamed source root, installs and moves its library, and builds and runs a
+separate C++17 `find_package` consumer using the relocated prefix. It also checks
+the exported version and the firmware identity script with Git disabled. Child
+commands have time limits and a combined output cap of 2 MiB per command.
+
+On Windows, link the archive's board-disabled ESP32-P4 example using the same
+checker and the pinned side-by-side SDK. Choose an existing short work parent.
+
+```powershell
+python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build\dp8382x-loop
+```
+
+This mode invokes the exported `scripts\idf.cmd` and verifies the ELF, compile
+source selection, board gate and unknown Git identity. SDK activation or build
+failure exits nonzero. The link only establishes SDK integration and does not
+operate a fixture.
 
 The archive has the portable and SDK sources and headers, example projects,
 committed version output, build metadata and MIT license at the corresponding

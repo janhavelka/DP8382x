@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Validate bounded Git source archives and check portable consumption directly
+  from the export and from a relocated CMake installation.
+
 - Install the portable C++17 library as a CMake package. Synchronize its release
   version and the ESP-IDF component version from `library.json`, and exclude
   research payloads and development checks from source archives.
