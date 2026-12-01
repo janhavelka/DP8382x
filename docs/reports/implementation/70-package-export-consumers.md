@@ -76,3 +76,31 @@ recorded revisions.
 
 Phase (d) requires a fresh archive of the synchronized review commit, its
 wrapper acceptance receipt and a successful extracted SDK link.
+
+## Phase (d) acceptance checkpoint
+
+The wrapper verified `main` equal to `origin/main` at
+`a5b9b5748fd64810be205d6499a62bef77a8ba46` on 2026-12-01. The results below
+apply to that revision. The test registration edit still needs a wrapper
+acceptance receipt on the synchronized checkpoint.
+
+| Layer | Result |
+| --- | --- |
+| Host acceptance | **FAIL, 650/651.** The 14:02 wrapper receipt `local-checks/20261201-140207-acceptance-69508/receipt.json` records successful Release configure, build and whitespace checks. CTest ran three suites concurrently and stopped `cli_hil_features` at 180.01 s. The same revision passed 651/651 in the 13:44 receipt. |
+| Archive and portable/package consumers | **PASS, 2/2.** `git archive --format=tar.gz -o build/p70-d/DP8382x.tar.gz HEAD` produced 174 files and 20 directories. The PAX record matched the synchronized SHA. SHA256 was `55bf84c1ea3113fe756fd7af4c42b3997a2f073ac758a8c27c02bd74f768f943`, with 972170 compressed bytes and 4167680 expanded bytes. The exact blob checks covered LICENSE and the third-party notices. The archive checker with `--consumers --work-dir build/p70-d` ran the renamed tests-OFF consumer and relocated install consumer and verified unknown/unknown Git identity. Windows x64, GCC 15.1.0, CMake 4.0.1, Ninja 1.12.1, Python 3.12.10, Release. |
+| Package and documentation checks | **PASS.** Package tests 18/18, version tests 19/19, generated version, references, ledger and Doxygen (326 pages, two rejected negatives). Logs and exit codes are in `build/p70-d`. |
+| Extracted SDK link | **BLOCKED before configure.** The archive checker with `--sdk --work-dir C:/esp/build/dp8382x-loop` stopped during activation (exit 1, `build/p70-d/sdk-124140.log`). The 14:02 dispatch reverified the archive hash, PAX record and installed SDK revision `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution of the pinned esp-clangd binary with `--version` (WinError 5, exit 1, `build/p70-d/clangd-140207.log`). Extracted P4 project provenance, firmware identity and ELF hash are pending. |
+| Remote CI and physical qualification | **NOT RUN.** |
+
+The 180 s aggregate limit dated to the original 12 feature tests. The suite
+now has 32 tests covering additional variants and replay cases. The checkpoint
+raises its CTest limit to 300 s and enables verbose unittest output to identify
+the active case in a timeout log. Fixture commands and individual deadlines
+are unchanged. The compiled offline fixture passed all 32 tests alone in
+105.197 s. A focused concurrent run of the wrapper's three starting suites
+passed features (111.23 s), interruptions (157.69 s) and campaign (27.92 s).
+See `build/p70-d/features-140207.log` and `build/p70-d/parallel-140207.json`.
+
+Phase (d) remains open for acceptance and a fresh archive of the next
+synchronized revision, including the extracted P4 link on a runner with
+access to the pinned tools.
