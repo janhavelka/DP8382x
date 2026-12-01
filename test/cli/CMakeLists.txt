@@ -47,8 +47,9 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(cli_hil_serial PROPERTIES TIMEOUT 90)
   add_test(NAME cli_hil_campaign COMMAND "${Python3_EXECUTABLE}" -S
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_campaign.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
-    --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
-  set_tests_properties(cli_hil_campaign PROPERTIES TIMEOUT 90)
+    --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
+  # Includes all compiled campaign cases and over 30,000 field mutations.
+  set_tests_properties(cli_hil_campaign PROPERTIES TIMEOUT 300)
   set(feature_test_command "${Python3_EXECUTABLE}" -S
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_features.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
     --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)

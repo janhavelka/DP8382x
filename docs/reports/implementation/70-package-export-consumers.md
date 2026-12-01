@@ -307,3 +307,52 @@ version check passed.
 the clangd version probe (WinError 5, exit 1, `build/p70-d/clangd-174712.log`).
 The extracted project, firmware identity and ELF SHA256 remain pending.
 **Remote CI and physical qualification NOT RUN.**
+
+### Campaign suite timeout at 7740caa6
+
+The wrapper verified `main` equal to `origin/main` at
+`7740caa6d4f59544b2990c13e66b4c00efe25d27` on 2026-12-01 at 19:57:40.
+Two Windows Release acceptance receipts have the same clean source fingerprint.
+
+| Host receipt | Result |
+| --- | --- |
+| `local-checks/20261201-194705-acceptance-33700` | **PASS, 653/653** in 272.18 s. The campaign suite passed in 30.79 s. |
+| `local-checks/20261201-195754-acceptance-59028` | **FAIL, 652/653** in 579.29 s. Whitespace, configure and build passed. Only `cli_hil_campaign` timed out, at 90.08 s. CTest exited 8. |
+
+The campaign suite was already running alone on Windows. The failed log
+identifies the suite deadline and gives no individual case or assertion.
+The compiled campaign tests now sample runner checkout provenance once per
+class using the existing fixture helper. Each run still checks its own firmware
+identity and transcript. CTest prints unittest case names and allows 300 s
+for the full campaign suite, matching the feature suites. That budget covers
+fixture launches and more than 30,000 field mutations. Individual operation
+deadlines and the mutation assertions are unchanged.
+
+**Focused host PASS.** On the edited tree, the Release build directory
+`build/p70-d/groups-152829` was reconfigured. Its compiled fixture matched
+the wrapper fixture by SHA256. The following command passed 1/1 registration
+in 28.11 s, including all 28 unittest cases. See `build/p70-d/campaign-195753.log`.
+
+```sh
+ctest --test-dir build/p70-d/groups-152829 -C Release -R "^cli_hil_campaign$" --no-tests=error -V
+```
+
+**Package and portable consumers PASS at 7740caa6.** The saved archive has
+SHA256 `c0047145a747cb0bb860207efc2472c54ca44c625a13f9286a5cdfb1918266cc`,
+972163 compressed and 4167680 expanded bytes. Its 174 files and 20 directories
+matched the Git export, including LICENSE and the third-party notices. The
+extracted tests-OFF consumer and relocated install consumer both ran (2/2).
+Git-free identity was unknown/unknown. See `build/p70-d/payload-182115.json`
+and `portable-182115.log`. Package fixtures passed 18/18 and version tests 19/19.
+
+**Extracted SDK link BLOCKED before configure.** The pinned SDK checkout is
+`fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution of the
+clangd version probe (WinError 5, probe exit 1, `build/p70-d/clangd-195753.log`).
+Extracted project provenance, firmware identity and ELF SHA256 remain pending.
+**Remote CI and physical qualification NOT RUN.**
+
+Two fresh read-only reviewers used the current model in parallel. One traced
+the campaign deadlines, provenance and assertions. The other matched the
+archive digest and consumer results to the base revision and verified both
+acceptance receipts. Full clean acceptance and a fresh archive with portable
+consumers and the extracted P4 link are required at the next checkpoint.

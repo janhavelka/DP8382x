@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from test_hil_runner import NONCE, REVISION, runner
+from test_hil_runner import NONCE, REVISION, runner, use_suite_provenance
 from test_hil_serial import Port, arguments as serial_arguments, device_identity, invoke
 from dp8382x_hil_artifacts import EvidenceError, aggregate
 from dp8382x_hil_campaign import CASES, Profile
@@ -144,6 +144,7 @@ class PlanTests(unittest.TestCase):
 class CompiledCampaignTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        use_suite_provenance(cls)
         WORK.mkdir(parents=True, exist_ok=True)
         directory = tempfile.TemporaryDirectory(dir=WORK)
         cls.addClassCleanup(directory.cleanup)
