@@ -1,5 +1,12 @@
 # Verification
 
+`operation_portable_owner` exercises the portable application's actual endpoint
+contexts, controller contention, unchanged outputs, zero-frame slices and two
+outstanding operations with equal token numbers. The standalone application
+registers `portable_two_instance_owner` in its own build. The separate
+`test/consumer` project retains its two public link checks.
+[Build and run the application](../examples/portable/basic/README.md).
+
 The [DP83826I coverage matrix](../docs/feature-coverage.md) maps all primary
 feature and procedure IDs to commands, test names and physical cases. In a
 combined portable and pinned SDK host build, `cli_matrix_registrations`

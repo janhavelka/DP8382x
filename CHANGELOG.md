@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add a standalone two-instance portable application and firmware integration
+  guide covering shared MDIO ownership, write uncertainty and explicit recovery.
+
 - Add DP83822 active/passive sleep, copper EEE and MAC TX_ER steering,
   64-byte wake filtering, LED/GPIO controls and MII SFD routing. Deep-power
   recovery and physical signal qualification remain open.

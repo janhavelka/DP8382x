@@ -1,0 +1,30 @@
+# Two PHYs on one simulated MDIO controller
+
+This C++17 application links the build-tree `DP8382x` target. It runs two declared DP83826I bindings at addresses 1 and 2. The controller, clock, register values and lost acknowledgement are local simulation. Run these commands from the repository root with CMake, Ninja and a C++17 compiler.
+
+```sh
+cmake -S examples/portable/basic -B build/portable-basic -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=OFF
+cmake --build build/portable-basic
+ctest --test-dir build/portable-basic -V --output-on-failure --no-tests=error
+```
+
+The project registers one application run. A successful demonstration exits zero. It reports a cancelled verification and a deliberate `MDIO_TIMEOUT` before restoring the original advertisement. Unexpected outcomes exit nonzero. The separate public link check lives in [test/consumer](../../../test/consumer/CMakeLists.txt).
+
+### Reading the output
+
+| Output | What the application did |
+| --- | --- |
+| `peer raw PHYIDR1=2000 strap=0124` | Read a word directly and a strap latch through MMD on the peer between primary initialization polls. |
+| `primary health=READY trust=verified`, `link=down resolved=0` | Initialized without reset, configured 100/full advertisement and explicitly sampled link. It then rendered the cached observations. |
+| `peer health=UNINIT` | The peer has its own driver and context. Its raw reads did not initialize it. |
+| `verification token=3 status=CANCELLED` | Cancelled before the first verification poll and took the retained result. |
+| `failed token=4 status=MDIO_TIMEOUT detail=-37` | The script applied an advertisement write and lost the acknowledgement. The owner sees a possible effect, successful controller release and a restoration obligation. |
+| `restoration token=5 status=OK persistentRestored=1 primary=MDIO_TIMEOUT` | The owner admitted a new configuration with a new deadline to restore the 100/full policy. It kept the failed result for reporting. |
+
+### Ownership and bounds
+
+One application thread serializes both drivers, including their cached views. Each binding borrows a different endpoint. Each endpoint refers to the same controller. One try-lock covers every frame of a batch, including the read prerequisite and dependent write. The callback completes or reports failure before it returns. Formatting and scheduler waits happen after release. [Scripted controller](SimulatedMdio.cpp)
+
+Each operation gets 128 physical frames and an exclusive deadline 100,000 simulated microseconds after admission. Each scheduler turn calls `pollOperation` at most once and allows up to `MAX_BATCH_FRAMES`. The finite host scheduler advances the caller-owned clock to the next due observation. In firmware, schedule that turn on the application's monotonic clock. The example uses `ResetKind::NONE`; a hard reset would also require the controller owner to enforce its quiet interval across peers.
+
+The controller and endpoints are constructed before the drivers and live through cancellation, result delivery, restoration and detach. A real device with failed restoration needs an owner decision about continued isolation or external recovery. Exiting this host process disposes only its simulated devices. [Firmware integration guide](../../../docs/firmware-integration.md)

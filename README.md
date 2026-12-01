@@ -212,7 +212,7 @@ DP8382x/
   include/DP8382x/       public driver, passive values, Status and register constants
   scripts/              release-version sync/check
   src/                  portable bounded direct-access implementation
-  examples/portable/    compiling application-owned direct-read example
+  examples/portable/    two-instance owner application and public API helpers
   examples/esp_idf/      future P4 networking and EtherCAT-owner examples
   test/                 host driver/foundation, consumer and research tests
   tools/                source-document, reference and ledger checks
@@ -263,6 +263,12 @@ cmake -S test/consumer -B build/consumer
 cmake --build build/consumer
 ctest --test-dir build/consumer --output-on-failure --no-tests=error
 ```
+
+The [two-instance portable application](examples/portable/basic/README.md) runs
+two simulated PHYs on one shared MDIO controller. It demonstrates cancellation,
+a write with a lost acknowledgement and separately admitted restoration.
+The [firmware integration guide](docs/firmware-integration.md) maps retained
+results and cached observations to application status.
 
 If Doxygen is installed, `python tools/check_doxygen.py` checks generated public
 pages, member comments and links, and exercises two rejected documentation
