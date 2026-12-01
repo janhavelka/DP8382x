@@ -104,3 +104,32 @@ See `build/p70-d/features-140207.log` and `build/p70-d/parallel-140207.json`.
 Phase (d) remains open for acceptance and a fresh archive of the next
 synchronized revision, including the extracted P4 link on a runner with
 access to the pinned tools.
+
+### Windows acceptance at 7649f69
+
+The wrapper verified `main` equal to `origin/main` at
+`7649f69b0f8a457883a3b6d7e38e02b1454ce558`. Both receipts below tested
+that clean revision on Windows x64 with the Release configuration.
+
+| Layer | Result |
+| --- | --- |
+| Host acceptance | **PASS, then FAIL.** The 14:32 receipt (`local-checks/20261201-143240-acceptance-56516`) passed 651/651. The 14:47 receipt (`local-checks/20261201-144705-acceptance-73500`) passed whitespace, configure and build. CTest with three jobs passed 649/651 and exited 8. The runner hit its 30 s limit while features and interruptions were active. Interruptions passed in 263.37 s. Features completed 20 test methods before its 300 s timeout. |
+| Archive and portable/package consumers | **PASS, 2/2.** The archive SHA256 was `7a112831d1c7469316c391024699cb4e72b26339e3fb90072aad2ee6096cd1e0`. The PAX commit matched this revision. The checker verified the committed blobs, including LICENSE and the third-party notices, across 174 files and 20 directories. It measured 972151 compressed bytes and 4167680 expanded bytes. Both the renamed tests-OFF consumer and relocated install consumer built and ran. The Git-free identity was unknown/unknown. See `build/p70-d/portable-142245.log`. |
+| Package and documentation checks | **PASS.** Package tests 18/18, version tests 19/19, generated version, references, ledger and Doxygen (326 pages, two rejected negatives). Logs in `build/p70-d` use the suffix `-142245`. |
+| Extracted SDK link | **BLOCKED before configure.** SDK HEAD was `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution of the pinned esp-clangd binary with `--version` (WinError 5, probe exit 1, `build/p70-d/clangd-144705.log`). This archive still lacks extracted P4 project provenance, firmware identity and an ELF hash. |
+| Remote CI and physical qualification | **NOT RUN.** |
+
+The scheduling edit gives the feature and interruption suites exclusive CTest
+execution on Windows. The remaining suites can still run in parallel. A fresh
+read-only reviewer checked the registration diff, Python entry points and
+timeout log and confirmed that the fixture commands and deadlines are intact.
+
+A separate Release configure used the edited registration and the compiled
+fixture from the wrapper build (matching SHA256
+`09f3d38a07f49b7bc1f4395ebd73dd7d46216d99c0fbbcff338eab8ba1aed8b2`).
+`ctest -C Release -j 3 -R "^cli_hil_(campaign|runner|features|interruptions)$"`
+passed 4/4 in 337.01 s. Runner and campaign overlapped (7.98 s and 24.90 s).
+Features ran alone in 114.52 s, followed by interruptions in 197.58 s.
+See `build/p70-d/schedule-144705.log` and `schedule-plan-144705.json` in
+the same directory. Phase (d) awaits full wrapper acceptance and an archive
+from the synchronized scheduling checkpoint, including the extracted P4 link.

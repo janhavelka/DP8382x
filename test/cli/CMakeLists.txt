@@ -51,7 +51,6 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME cli_hil_features COMMAND "${Python3_EXECUTABLE}" -S
     "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_features.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
     --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
-  # Allow the full variant matrix to run alongside the interruption suite.
   set_tests_properties(cli_hil_features PROPERTIES TIMEOUT 300)
   foreach(suite soak interruptions)
     add_test(NAME cli_hil_${suite} COMMAND "${Python3_EXECUTABLE}" -S
@@ -60,6 +59,10 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(cli_hil_${suite} PROPERTIES TIMEOUT 240)
   endforeach()
   set_tests_properties(cli_hil_interruptions PROPERTIES TIMEOUT 360)
+  if(CMAKE_HOST_WIN32)
+    # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
+    set_tests_properties(cli_hil_features cli_hil_interruptions PROPERTIES RUN_SERIAL TRUE)
+  endif()
   add_test(NAME cli_fiber_transcript COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/fiber_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
   set_tests_properties(cli_fiber_transcript PROPERTIES TIMEOUT 30)
