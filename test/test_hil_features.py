@@ -149,6 +149,17 @@ class CompiledFeatureTests(unittest.TestCase):
                         self.assertEqual((code, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
                         self.assertEqual(data["cases"][0]["restoration"]["verdict"], "PASS")
                         self.assertEqual(replay(data, decoded(raw)), "PASS")
+                        if variant == "DP83822I" and name == "power-passive":
+                            line = next(r for r in row_lines(raw) if b"cmd=power.read" in r.split()
+                                        and b"requested_sleep=2" in r.split())
+                            asleep = line.replace(b" biscr=256", b" biscr=0")
+                            self.assertNotEqual(replay(data, decoded(raw.replace(line, asleep, 1))), "PASS")
+                            asleep = asleep.replace(b" power_state=1", b" power_state=6")
+                            cached = next(r for r in row_lines(raw) if b"cmd=power.status" in r.split()
+                                          and b"requested_sleep=2" in r.split())
+                            asleep_cached = cached.replace(b" biscr=256", b" biscr=0").replace(b" power_state=1", b" power_state=6")
+                            both = raw.replace(line, asleep, 1).replace(cached, asleep_cached, 1)
+                            self.assertEqual(replay(data, decoded(both)), "PASS")
                         if variant == "DP83822I":
                             command, key = {"wol-pattern": ("wol.filter-status", "mask_verified"),
                                 "pins": ("controls.pins-status", "trust"), "sfd": ("controls.sfd-status", "valid"),

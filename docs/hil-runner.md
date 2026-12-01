@@ -495,6 +495,9 @@ On copper, `power-ieee`, `power-sleep` and `power-passive` require
 `--power-record` identifying the independent clock and recovery arrangement.
 They check BMCR, PHYSCR, BISCR and the 50/100 ms deep-exit selection on apply
 and restore. Deep-power entry remains blocked pending a qualified exit.
+For an active or passive sleep policy, the runner accepts either a normal
+indication with BISCR[8] set or the selected sleep indication with the bit
+clear. The cached state must match the preceding live observation.
 
 The MII `pins` and `sfd` cases require `--cable` to identify the simulated
 pad wiring. They restore the installed LED0 or TX/RX SFD profile. Copper

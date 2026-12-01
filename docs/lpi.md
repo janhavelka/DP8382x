@@ -107,8 +107,9 @@ On copper, configure the MAC request with `EeeSettings::txErPin` and
 `txErPinOwned` while the application has quiesced traffic and released the
 selected pad. INT/PWDN_N uses PTPCFG[9:8]=2 and contributes 4020 hex to
 EEECFG2. COL/GPIO2 uses code 3 and 4040 hex. A live SFD output or conflicting INT or
-COL mux blocks acquisition. MII COL also requires full-duplex-only link
-advertisement. Selecting NONE under an explicit grant disconnects the route.
+COL mux blocks acquisition. The driver also reads PHYSCR[4] and rejects an
+active full-duplex collision output before any route write. MII COL requires
+full-duplex-only link advertisement. Selecting NONE under an explicit grant disconnects the route.
 NONE_ALTERNATE selects the second documented disconnect encoding, 0060 hex.
 The application must release an active route before dropping its ownership.
 

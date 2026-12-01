@@ -41,6 +41,11 @@ struct Bus {
   }
   static uint64_t clock(void* ctx) noexcept { auto& b = *static_cast<Bus*>(ctx); ++b.clocks; return b.now; }
   uint16_t read(unsigned target) {
+    if (target == 18 || target == 19) {
+      const auto retained = words[target];
+      words[target] = 0; // Exercise the conservative RC/W interrupt-mask model.
+      return retained;
+    }
     if (target == 0x4A1) {
       const auto retained = vendor[target];
       vendor[target] &= 0xFF00;

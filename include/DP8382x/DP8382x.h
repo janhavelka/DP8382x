@@ -2555,10 +2555,10 @@ private:
     HARVEST_DISABLE, DISABLE, VERIFY_DISABLE, WRITE_CREDENTIAL, VERIFY_CREDENTIAL,
     HARVEST_APPLY, APPLY, VERIFY_CONTROL, READ_SELECTOR, DRAIN_SELECTOR, HARVEST_ACK, ACK };
   Dp83822SfdSnapshot _sfd{};
-  bool _sfdWorking{false}, _sfdPending{false}, _sfdVerifyOnly{false};
+  bool _sfdWorking{false}, _sfdPending{false}, _sfdVerifyOnly{false}, _sfdRestartVerified{false};
   uint8_t _sfdMuxOwned{0}, _sfdRow{0};
   bool _sfdOwnsWake{false}, _sfdPriorEnable{false}, _sfdPriorSelector{false};
-  enum class SfdStep : uint8_t { MODE, TX_ER, PTP_INPUT, WAKE, SELECTOR, APPLY, VERIFY, RESTART, WAIT };
+  enum class SfdStep : uint8_t { MODE, TX_ER, PTP_INPUT, WAKE, SELECTOR, HARVEST, APPLY, VERIFY, CROSSING, RESTART, WAIT };
   SfdStep _sfdStep{SfdStep::MODE};
   Status _validateSfd(const Dp83822SfdSettings& settings) const noexcept;
   bool _sfdUses(Dp83822SfdPin pin) const noexcept;
@@ -2569,6 +2569,7 @@ private:
   MdioBatch _sfdBatch() const noexcept;
   Status _advanceSfd(Status status,bool called,const MdioBatch& batch) noexcept;
   Status _admitSfd(const IoBudget& budget,uint64_t upper) const noexcept;
+  void _sfdPassCost(uint32_t& frames,uint32_t& callbacks) const noexcept;
   WakeSnapshot _wake{};
   Dp83822WakeSnapshot _p22Wake{}, _terminalP22Wake{};
   Status _startConfigureWake(const WakeSettings&,const Dp83822WakeFilter&,const OperationBudget&,OperationToken&) noexcept;
@@ -2591,7 +2592,7 @@ private:
   MdioBatch _wakeControlBatch(uint16_t mask, uint16_t value, bool acknowledge) const noexcept;
   enum class EeeStep : uint8_t { CAPABILITY, RECIPE, ADVERTISEMENT_CHECK, SET_ADVERTISEMENT,
     SET_CONTROL, VERIFY_ADVERTISEMENT, VERIFY_CONTROL, MODE_WRITE, MODE_WAIT, PCS_CHECK, PCS_CLOCK, PCS_VERIFY,
-    P22_READ_PTP_ROUTING, P22_READ_MUX, P22_SET_PTP_PIN, P22_VERIFY_PTP_PIN, P22_SET_TX_ER, P22_VERIFY_TX_ER };
+    P22_READ_PTP_ROUTING, P22_READ_MUX, P22_READ_COL_CONTROL, P22_SET_PTP_PIN, P22_VERIFY_PTP_PIN, P22_SET_TX_ER, P22_VERIFY_TX_ER };
   FunctionalModeSnapshot _functionalMode{}, _terminalMode{};
   bool _modeAppliedThisPass{false}, _pcsClockChecked{false}, _pcsResetChecked{false};
   Status _admitFunctionalMode(const IoBudget& budget, uint64_t raw) const noexcept;

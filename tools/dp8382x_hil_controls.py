@@ -209,7 +209,7 @@ P25_POWER = {**POWER, "power_state": (0, 5), "deep_word": WORD,
              **bits("deep_valid deep_attempt deep_complete deep_possible")}
 
 
-P22_POWER = {**P25_POWER, "requested_sleep": (0, 2)}
+P22_POWER = {**P25_POWER, "power_state": (0, 6), "requested_sleep": (0, 2)}
 P22_EEE = {**EEE, **bits("tx_er_valid ptp_valid"), **word_fields("tx_er_control ptp")}
 P22_PINS = {**STABLE, **word_fields("ledcr phycr mledcr ledcfg ledcfg2 ioctrl1 ioctrl2 cr2")}
 P22_SFD = {**word_fields("observed_mask ptpcfg ptppsel gencfg"), **bits("valid sfd_aid"), "trust": (0, 3), "sfd_tx": (3, 9), "sfd_rx": (3, 9),
@@ -417,12 +417,20 @@ def evidence(row, expected, message, verdict="FAIL"):
     require(matches(row.fields, **expected), row, message, verdict)
 
 
+def power_indication(row, schema, expected):
+    # A configured sleep policy may still see partner energy. A sleeping
+    # indication must agree with both BISCR[8] and the selected PHYSCR mode.
+    if schema is P22_POWER and expected.get("requested_sleep") in (1, 2) and row.fields.get("biscr") == "0":
+        return dict(expected, biscr=0, power_state=6 if expected["requested_sleep"] == 2 else 2)
+    return expected
+
+
 def inspect(c, text, schema, expected, *, cleanup=False, verdict="FAIL"):
     row = yield from c.command(text, cleanup=cleanup)
     # Failed reads may omit payloads or report an older retained prefix.
     require(clean(row), row, f"{text} did not complete cleanly", verdict)
     feature_fields(row, schema, verdict)
-    evidence(row, expected, f"{text} does not prove the required observed control state", verdict)
+    evidence(row, power_indication(row, schema, expected), f"{text} does not prove the required observed control state", verdict)
     return row
 
 
@@ -525,7 +533,7 @@ def check_setting(row, spec, setting):
     elif spec.schema is P22_FILTER:
         operation(row, WOL, p22_wake_state(setting))
     elif spec.form == "operation":
-        operation(row, spec.schema, setting.fields)
+        operation(row, spec.schema, power_indication(row, spec.schema, setting.fields))
     else:
         direct(row, spec.schema, setting.fields)
 
@@ -540,9 +548,14 @@ def p22_wake_state(setting):
 def observe(c, spec, setting, *, cleanup=False, verdict="FAIL"):
     if spec.schema is P22_FILTER:
         yield from inspect(c, "wol read", WOL, p22_wake_state(setting), cleanup=cleanup, verdict=verdict)
+    expected = setting.fields
     if spec.live:
-        yield from inspect(c, spec.live, spec.schema, setting.fields, cleanup=cleanup, verdict=verdict)
-    return (yield from inspect(c, spec.status, spec.schema, setting.fields, cleanup=cleanup, verdict=verdict))
+        live = yield from inspect(c, spec.live, spec.schema, expected, cleanup=cleanup, verdict=verdict)
+    cached = yield from inspect(c, spec.status, spec.schema, expected, cleanup=cleanup, verdict=verdict)
+    if spec.schema is P22_POWER:
+        evidence(cached, {key: live.fields[key] for key in ("biscr", "power_state")},
+                 "cached power indication differs from the preceding live observation", verdict)
+    return cached
 
 
 def persistent_case(c, saved):

@@ -146,6 +146,8 @@ reads the 100BASE-TX capability at MMD3/0014, installs the local advertisement
 in MMD7/003C, updates 04D1[3:0] and verifies the owned fields before the link
 owner replays its profile. This path requires no opaque analog script or hard
 reset. A later initialization reapplies these settings before link restart.
+On an IF/HF board strapped for FX and declared for copper, initialization
+selects and verifies copper before replaying the PCS RX clock and EEE policy.
 Verification reads them without commanding a restart. Forced 100BASE-FX
 does not exchange EEE advertisements.
 
@@ -167,5 +169,7 @@ a 10BASE-Te link, absent link or disabled next-page reception cannot establish
 a negotiated 100BASE-TX LPI path. MMD3/0001 has ordinary read access on
 DP83822. The wake-error counter at MMD3/0016 saturates at FFFF and clears on
 read or PCS reset. The collector retains consumed samples across later errors.
+A BMCR PCS-reset indication invalidates PCS observations and preserves the
+strap capture on these grades.
 Physical interoperability and power measurements remain pending per grade.
 [SNLS505H §7.3.1 and tables 8-132/133, 8-137–142](reference/source/TI-DP83822-SNLS505H.pdf)

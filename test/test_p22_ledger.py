@@ -36,10 +36,15 @@ class P22LedgerTests(unittest.TestCase):
         rows = [line.strip("|").split("|") for line in procedures.splitlines() if line.startswith("| `")]
         self.assertEqual([row[0].strip(" `") for row in rows], list(self.owners))
         header = (ROOT / "include/DP8382x/DP8382x.h").read_text(encoding="utf-8")
+        cli = ROOT / "examples/common"
+        commands = "\n".join(p.read_text(encoding="utf-8") for p in
+                             [cli / "Dp8382xCli.cpp", *cli.glob("*Commands.inc")])
         for _, api, command, test, scope in rows:
             for symbol in api.strip().split(" / "):
                 self.assertIn(symbol + "(", header)
-            self.assertTrue(command.strip(" `") and test.strip(" `") and scope.strip())
+            for entry in command.strip(" `").split("` / `"):
+                self.assertIn(f'"{entry}"', commands)
+            self.assertTrue(test.strip(" `") and scope.strip())
         fields, exceptions = rest.split("### DP83822 exceptional access")
         actual = {}
         for row in fields.splitlines():

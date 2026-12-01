@@ -95,8 +95,11 @@ Status DP8382x::startConfigureDp83822Sfd(const Dp83822SfdSettings& s,const Opera
 }
 
 void DP8382x::_beginSfd(bool verifyOnly) noexcept {
+  _wakeWorking = _eeeWorking = _pinsWorking = _interfaceWorking = _qualityWorking = _analogWorking = false;
+  _cableWorking = _bistWorking = _loopWorking = _configuring = false;
   _sfdWorking = true;
   _sfdVerifyOnly = verifyOnly;
+  if (!verifyOnly) { _sfdRestartVerified = false; }
   _sfdRow = 0;
   _sfd.observedMask = 0;
   _sfdStep = SfdStep::MODE;
@@ -133,7 +136,9 @@ bool DP8382x::_sfdRowValue(unsigned row,uint16_t& address,uint16_t& mask,uint16_
     case 6:
       address=0x04A1;
       if (s.accuracyAid || _sfdOwnsWake) {
-        mask=0x1000; value=s.accuracyAid || _sfdPriorSelector ? 0x1000 : 0;
+        const bool restoreWake = _interrupts.desiredValid ?
+            _interrupts.desired.sharedSource == InterruptSharedSource::WAKE : _sfdPriorSelector;
+        mask=0x1000; value=s.accuracyAid || restoreWake ? 0x1000 : 0;
       }
       break;
     default: break;
@@ -142,13 +147,18 @@ bool DP8382x::_sfdRowValue(unsigned row,uint16_t& address,uint16_t& mask,uint16_
 }
 
 void DP8382x::_retainSfdWord(uint16_t address,uint16_t value) noexcept {
-  if (!_sfd.desiredValid || _sfdWorking) { return; }
+  if (!_sfd.desiredValid || (_sfdWorking && _polling)) { return; }
   for (unsigned row=0; row<7; ++row) {
     uint16_t target=0,mask=0,expected=0;
     if (_sfdRowValue(row,target,mask,expected) && address==target) {
+      if (_sfdWorking && !(_sfd.observedMask & (1U<<row))) { return; }
       _sfd.observed[row]=value;
       _sfd.observedMask|=static_cast<uint8_t>(1U<<row);
-      if ((value^expected)&mask) { _sfd.trust=ConfigurationTrust::DIRTY; }
+      if ((value^expected)&mask) {
+        _sfd.trust=ConfigurationTrust::DIRTY;
+        _sfdRestartVerified=false;
+        if (_sfdWorking) { _result.mismatch={true,true,31,address,mask,expected,value}; }
+      }
       return;
     }
   }
@@ -160,12 +170,23 @@ void DP8382x::_nextSfdRow() noexcept {
   if (_sfdRow==7) { _sfdStep=SfdStep::RESTART; }
   else {
     // Enabling RXFCFG1 sets the selector itself. Read it through the collector.
-    _sfdStep=_sfdVerifyOnly || (_sfdRow==6 && _sfd.desired.accuracyAid) ? SfdStep::VERIFY : SfdStep::APPLY;
+    if (_sfdVerifyOnly || (_sfdRow==6 && _sfd.desired.accuracyAid)) { _sfdStep=SfdStep::VERIFY; }
+    else { _sfdStep=_sfdRow==5 ? SfdStep::HARVEST : SfdStep::APPLY; }
   }
 }
 
 MdioBatch DP8382x::_sfdBatch() const noexcept {
   MdioBatch batch;
+  if (_sfdStep==SfdStep::HARVEST) {
+    batch=_mmdBatch(0x04A1,FrameKind::READ,0);
+    batch.frames[batch.frameCount++]={FrameKind::READ,0x13,0,0,NO_READ_INDEX};
+    return batch;
+  }
+  if (_sfdStep==SfdStep::CROSSING) {
+    batch.frameCount=1;
+    batch.frames[0]={FrameKind::READ,0x13,0,0,NO_READ_INDEX};
+    return batch;
+  }
   if (_sfdStep==SfdStep::MODE || _sfdStep==SfdStep::RESTART || _sfdStep==SfdStep::WAIT) {
     batch.frameCount=1;
     batch.frames[0]={_sfdStep==SfdStep::RESTART ? FrameKind::WRITE : FrameKind::READ,
@@ -195,31 +216,49 @@ MdioBatch DP8382x::_sfdBatch() const noexcept {
   return batch;
 }
 
-Status DP8382x::_admitSfd(const IoBudget& budget,uint64_t upper) const noexcept {
-  const auto valid=_validateSfd(_sfd.desired);
-  if (!valid.ok()) { return valid; }
-  // Reserve the entire remaining finite pass before a destructive read or write.
-  unsigned frames=0,calls=0;
-  if (_sfdStep==SfdStep::MODE) { ++frames; ++calls; }
-  if (_sfdStep<=SfdStep::TX_ER) { frames+=4; ++calls; }
-  if (_sfdStep<=SfdStep::PTP_INPUT) { frames+=4; ++calls; }
+void DP8382x::_sfdPassCost(uint32_t& frames,uint32_t& calls) const noexcept {
+  const auto step=_sfdWorking ? _sfdStep : SfdStep::MODE;
+  const unsigned firstRow=_sfdWorking ? _sfdRow : 0;
+  const bool verifyOnly=_sfdWorking && _sfdVerifyOnly;
+  frames=calls=0;
+  if (step==SfdStep::MODE) { ++frames; ++calls; }
+  if (step<=SfdStep::TX_ER) { frames+=4; ++calls; }
+  if (step<=SfdStep::PTP_INPUT) { frames+=4; ++calls; }
   const bool acquire=_sfd.desired.accuracyAid && !_sfdOwnsWake && !_wake.desiredValid;
-  if (acquire && _sfdStep<=SfdStep::SELECTOR) {
-    if (_sfdStep<=SfdStep::WAKE) { frames+=4; ++calls; }
+  if (acquire && step<=SfdStep::SELECTOR) {
+    if (step<=SfdStep::WAKE) { frames+=4; ++calls; }
     frames+=4; ++calls;
   }
-  if (_sfdStep<=SfdStep::VERIFY) {
-    for (unsigned row=_sfdRow;row<7;++row) {
+  if (step<=SfdStep::VERIFY) {
+    for (unsigned row=firstRow;row<7;++row) {
       if ((row==2 && !(_sfdMuxOwned&1U)) || (row==3 && !(_sfdMuxOwned&2U)) ||
           (row>=5 && !_sfd.desired.accuracyAid && !_sfdOwnsWake)) { continue; }
       frames+=4; ++calls;
-      if (!_sfdVerifyOnly && !(row==_sfdRow && _sfdStep==SfdStep::VERIFY) &&
+      if (!verifyOnly && !(row==firstRow && step==SfdStep::VERIFY) &&
           !(row==6 && _sfd.desired.accuracyAid)) {
+        if (row==5 && (firstRow<5 || step<=SfdStep::HARVEST)) { frames+=5; ++calls; }
         frames+=row==4 || row==6 ? 4U : 5U; ++calls;
       }
     }
   }
-  if (!_sfdVerifyOnly) { ++frames; ++calls; if (_sfdStep!=SfdStep::WAIT) { ++frames; ++calls; } }
+  if (!verifyOnly) {
+    if ((_sfd.desired.accuracyAid || _sfdOwnsWake) && step<=SfdStep::CROSSING) { ++frames; ++calls; }
+    ++frames; ++calls;
+    if (step!=SfdStep::WAIT) { ++frames; ++calls; }
+  }
+}
+
+Status DP8382x::_admitSfd(const IoBudget& budget,uint64_t upper) const noexcept {
+  const auto valid=_validateSfd(_sfd.desired);
+  if (!valid.ok()) { return valid; }
+  if (_sfdVerifyOnly && !_sfdRestartVerified) { return conflict("SFD configuration needs a completed restart"); }
+  uint32_t frames,calls;
+  _sfdPassCost(frames,calls);
+  if (_operation.kind==OperationKind::SFD_CONFIGURE && _interruptTailPending) {
+    uint32_t irqFrames,irqCalls;
+    _interruptPassCost(false,irqFrames,irqCalls);
+    frames+=irqFrames; calls+=irqCalls;
+  }
   const auto& bounds=_config.transport.bounds;
   const uint64_t cost=uint64_t{frames}*bounds.frameUs+uint64_t{calls}*(bounds.fixedUs+uint64_t{2}*bounds.clockLagUs)+
       (!_sfdVerifyOnly && _sfdStep!=SfdStep::WAIT ? _commandWaitUs() : 0U);
@@ -281,6 +320,11 @@ Status DP8382x::_advanceSfd(Status status,bool called,const MdioBatch& batch) no
       _sfdOwnsWake=true;
       _nextSfdRow();
       break;
+    case SfdStep::HARVEST: _sfdStep=SfdStep::APPLY; break;
+    case SfdStep::CROSSING:
+      _interrupts.selector=(_sfd.observed[6]&0x1000U) ? InterruptSharedSource::WAKE : InterruptSharedSource::POLARITY;
+      _sfdStep=SfdStep::RESTART;
+      break;
     case SfdStep::APPLY: _sfdStep=SfdStep::VERIFY; break;
     case SfdStep::VERIFY: {
       uint16_t address=0,mask=0,value=0;
@@ -291,14 +335,24 @@ Status DP8382x::_advanceSfd(Status status,bool called,const MdioBatch& batch) no
       }
       ++_sfdRow;
       _nextSfdRow();
+      if (_sfdRow==7 && address==0x04A1 && !_sfdVerifyOnly) {
+        // The verified selector applies to future events after the ambiguous crossing is drained.
+        _interrupts.selector=InterruptSharedSource::UNKNOWN;
+        _sfdStep=SfdStep::CROSSING;
+      }
       break;
     }
-    case SfdStep::RESTART: _sfdStep=SfdStep::WAIT; break;
+    case SfdStep::RESTART:
+      _sfdStep=SfdStep::WAIT;
+      _operation.phase=OperationPhase::WAIT;
+      return _waitOperation();
     case SfdStep::WAIT:
-      if ((target.value&0xC000U)!=0U) {
+      if (target.value&0x8000U) { return _finishOperation(conflict("Unexpected HARD reset during SFD restart")); }
+      if (target.value&0x4000U) {
         const auto anchored=_anchorQuiet();
-        return anchored.ok() ? _operation.status : _finishOperation(anchored);
+        return anchored.ok() ? _waitOperation() : _finishOperation(anchored);
       }
+      _sfdRestartVerified=true;
       break;
   }
   if ((_sfdVerifyOnly && _sfdStep==SfdStep::RESTART) ||
@@ -311,6 +365,9 @@ Status DP8382x::_advanceSfd(Status status,bool called,const MdioBatch& batch) no
     _result.persistentRestored=true;
     return _finishOperation(Status::Ok());
   }
+  if (_sfdStep==SfdStep::RESTART) { _operation.phase=OperationPhase::COMMAND; }
+  else if (_sfdStep==SfdStep::APPLY) { _operation.phase=OperationPhase::RESTORE; }
+  else if (_sfdStep==SfdStep::VERIFY) { _operation.phase=OperationPhase::VERIFY; }
   return _operation.status;
 }
 } // namespace DP8382x

@@ -146,4 +146,67 @@ void optional() {
       CHECK(d.dp83822SfdSnapshot().trust==ConfigurationTrust::DIRTY && b.calls==calls);
     }
   }
+
+  // Matching staged registers cannot prove the final digital restart happened.
+  Bus b; Driver d; ready(d,b,Variant::DP83822H);
+  cfg.accuracyAid=false;
+  CHECK(d.startConfigureDp83822Sfd(cfg,budget(),t).inProgress());
+  for (unsigned i=0; i<40 && !(d.dp83822SfdSnapshot().observedMask & 0x10U); ++i) { pollOne(d,b,t); }
+  CHECK(d.dp83822SfdSnapshot().observedMask & 0x10U);
+  CHECK(d.cancel(t).ok() && finish(d,b,t).cleanupOwed);
+  if (d.startVerify(budget(),t).inProgress()) { CHECK(!finish(d,b,t).status.ok()); }
+  CHECK(d.dp83822SfdSnapshot().trust==ConfigurationTrust::DIRTY);
+  CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+  CHECK(finish(d,b,t).persistentRestored && d.dp83822SfdSnapshot().trust==ConfigurationTrust::VERIFIED);
+  CHECK(d.invalidateDeviceState(InvalidationReason::EXTERNAL_POWER_ON).ok());
+  CHECK(d.dp83822SfdSnapshot().trust==ConfigurationTrust::DIRTY);
+
+  // Claim the selector with SFD first, then install an IRQ owner for that source.
+  Bus irqBus; Driver irqDriver; ready(irqDriver,irqBus,Variant::DP83822IF);
+  cfg.accuracyAid=true;
+  CHECK(irqDriver.startConfigureDp83822Sfd(cfg,budget(),t).inProgress());
+  CHECK(finish(irqDriver,irqBus,t).status.ok());
+  CHECK(irqDriver.interruptSnapshot().selector==InterruptSharedSource::WAKE);
+  InterruptSettings irq;
+  irq.globalEnable=irq.outputEnable=irq.maintenanceAdmitted=irq.pinAvailable=true;
+  irq.sharedSource=InterruptSharedSource::WAKE;
+  irq.misr1Mask=3; irq.misr2Mask=2;
+  CHECK(irqDriver.startConfigureInterrupts(irq,budget(),t).inProgress());
+  CHECK(finish(irqDriver,irqBus,t).status.ok());
+  irqBus.words[19]|=0x200;
+  cfg.accuracyAid=false;
+  CHECK(irqDriver.startConfigureDp83822Sfd(cfg,budget(),t).inProgress());
+  CHECK(finish(irqDriver,irqBus,t).status.ok());
+  CHECK(irqDriver.evidenceSnapshot().samples[static_cast<unsigned>(EvidenceSource::MISR2)].wakeSeen);
+  CHECK(irqBus.vendor[0x4A0]==0 && irqBus.vendor[0x4A1]==0x1000);
+  CHECK(irqBus.words[18]==3 && irqBus.words[19]==2 && irqDriver.interruptSnapshot().misr2EnablesKnown);
+
+  // An F grade can relatch FX before restoring copper. Reserve the complete
+  // SFD tail before the CR2 write: 9 preflight, 3 RMW/readbacks, literal
+  // write/readback and command/poll = 46 frames, plus 27 for copper selection/AN.
+  Bus fb; Driver fd;
+  auto board=fb.board(Variant::DP83822HF,0,true);
+  board.medium=Medium::COPPER; board.dp83822BootMedium=Dp83822BootMedium::FIBER;
+  CHECK(fd.bind(board).ok() && fd.startInitialize({},budget(),t).inProgress());
+  CHECK(finish(fd,fb,t).status.ok());
+  LinkSettings link; link.advertisement.technologyMask=15;
+  CHECK(fd.startConfigure(link,budget(),t).inProgress() && finish(fd,fb,t).status.ok());
+  CHECK(fd.startConfigureDp83822Sfd(cfg,budget(),t).inProgress() && finish(fd,fb,t).status.ok());
+  unsigned prefix=0;
+  for (bool shortBudget : {false,true}) {
+    fb.reset(); fb.trace.clear();
+    CHECK(fd.invalidateDeviceState(InvalidationReason::EXTERNAL_POWER_ON).ok());
+    auto allowance=budget();
+    if (shortBudget) { allowance.io.maxFrames=prefix+72; }
+    CHECK(fd.startInitialize({ResetKind::NONE},allowance,t).inProgress());
+    const auto restored=finish(fd,fb,t);
+    const auto write=std::find_if(fb.trace.begin(),fb.trace.end(),[](auto f){return effect(f,10,0);});
+    if (shortBudget) {
+      CHECK(restored.status.is(Err::OPERATION_TIMEOUT) && write==fb.trace.end() && (fb.words[10]&0x4000U));
+      CHECK(fb.trace.size()==prefix);
+    } else {
+      CHECK(restored.status.ok() && write!=fb.trace.end() && write!=fb.trace.begin());
+      prefix=static_cast<unsigned>(write-fb.trace.begin()-1);
+    }
+  }
 }

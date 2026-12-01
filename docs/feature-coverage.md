@@ -862,8 +862,8 @@ SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows app
 
 | Procedure | Core owner | CLI entry | Executing test | Applicability and outstanding evidence |
 | --- | --- | --- | --- | --- |
-| `identity` | readIdentity | `connection identity` | `p22_identity_I_MII` | Check both words and BOM suffix separately on each grade. |
-| `straps` | captureDp83822Straps | `fiber straps` | `p22_straps` | Capture both strap words after relatch. Record resistor modes and address. |
+| `identity` | readIdentity | `connection probe` | `p22_identity_I_MII` | Check both words and BOM suffix separately on each grade. |
+| `straps` | captureDp83822Straps / startInitialize | `connection initialize` / `fiber straps` | `p22_straps` | Initialization captures both strap words after relatch. The cached command reports them. Record resistor modes and address. |
 | `management` | readMmd | `registers read` | `p22_collector` | Whole C22 or indirect transaction. Destructive words require the collector. |
 | `reset` | startInitialize | `recovery reset` | `p22_startup` | Five domains below. Board supplies rail, RESET_N and reference clock. |
 | `copper-link` | readLinkStatus | `link read` | `p22_link` | Copper 10/100, both duplexes. A link indication requires a peer. |
@@ -889,7 +889,7 @@ SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows app
 | `repeater` | configureInterface | `controls interface` | `cli_hil_features` | RMII, copper and crossed peer wiring. Verify local and peer paths separately. |
 | `power` | startConfigurePower | `power configure` | `p22_power_pins_sfd` | Sleep and IEEE power need a continuous management clock. 0428 exit speed is writable. Deep entry/recovery OPEN. |
 | `eee` | startConfigureEee | `eee configure` | `p22_eee` | Copper AN and explicit MAC grants. No FX AN. Check partner and actual LPI on the wire. |
-| `lpi` | startConfigureEee / startInitialize | `eee configure` | `p22_eee` | Copper PCS RX clock and external MAC TX_ER. No vendor software TX force on these grades. |
+| `lpi` | startConfigureEee / startInitialize | `eee configure` / `connection initialize` | `p22_eee` | Copper external MAC TX_ER and PCS RX clock, respectively. No vendor software TX force on these grades. |
 | `wol` | startConfigureDp83822Wake | `wol filter` | `p22_wol` | Quiesced RX on copper or supported FX. One selector/event owner. Confirm match and wake pin on a real peer. |
 | `led-gpio` | configurePins | `controls pins` | `p22_power_pins_sfd` | Mux and indication ownership depend on interface, SD, clocks and board loading. |
 | `sfd` | startConfigureDp83822Sfd | `controls sfd` | `p22_power_pins_sfd` | MII, 120 ns IPG and released pins. Verify TX/RX delay and optional accuracy aid on a scope. |

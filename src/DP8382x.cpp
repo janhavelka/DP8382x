@@ -1114,6 +1114,8 @@ ConfigurationMismatch DP8382x::_clockRoleMismatch() const noexcept {
 }
 
 void DP8382x::_invalidateEvidence() noexcept {
+  if (_sfd.desiredValid) { _sfd.trust = ConfigurationTrust::DIRTY; }
+  _sfdRestartVerified = false;
   _p22Cable.fresh=false;
   _dp83822Medium.stale = true;
   _dp83822Medium.softwareSelected = false;
@@ -1835,7 +1837,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
     // The raw read remains valid; the interrupted operation freezes separately.
     _finishOperation(configError(ConfigDetail::DEVICE_INVALIDATED));
   }
-  if (!_polling && (((_interruptWorking || _wakeWorking || (_qualityWorking && !_qualityVerifyOnly) || (_analogWorking && !_analogVerifyOnly)) && _result.mismatch.valid) ||
+  if (!_polling && (((_sfdWorking || _interruptWorking || _wakeWorking || (_qualityWorking && !_qualityVerifyOnly) || (_analogWorking && !_analogVerifyOnly)) && _result.mismatch.valid) ||
       (_pinsWorking && _pinResult.mismatch.valid) ||
       (_interfaceWorking && _interfaceResult.mismatch.valid)) &&
       _operation.state == OperationState::RUNNING) {
@@ -2157,7 +2159,7 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
 // A narrow cross-owner proof check: repairing one policy cannot bless another.
 bool DP8382x::_otherControlsVerified(OperationKind owner) const noexcept {
   return (owner == OperationKind::SFD_CONFIGURE || !_sfd.desiredValid || _sfd.trust == ConfigurationTrust::VERIFIED ||
-          (_polling && _sfdPending)) &&
+          (owner == OperationKind::POWER_CONFIGURE && _polling && _powerPreparingReset && _sfdPending)) &&
       (owner == OperationKind::ANALOG_CONFIGURE || !_analog.desiredValid || _analog.trust == ConfigurationTrust::VERIFIED) &&
       (owner == OperationKind::QUALITY_CONFIGURE || !_quality.desiredValid || _quality.trust == ConfigurationTrust::VERIFIED) &&
       (owner == OperationKind::INTERFACE_CONFIGURE || !_interface.desiredValid || _interface.trust == ConfigurationTrust::VERIFIED) &&
@@ -2374,7 +2376,7 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     return _operation.status;
   }
   if (status.ok() && _result.persistentRestored && _interruptTailPending &&
-      (_operation.kind == OperationKind::WOL_CONFIGURE || (_operation.kind == OperationKind::WOL_ACKNOWLEDGE && isDp83822(_config.variant)) || _operation.kind == OperationKind::EEE_CONFIGURE || _operation.kind == OperationKind::INITIALIZE || _operation.kind == OperationKind::VERIFY ||
+      (_operation.kind == OperationKind::SFD_CONFIGURE || _operation.kind == OperationKind::WOL_CONFIGURE || (_operation.kind == OperationKind::WOL_ACKNOWLEDGE && isDp83822(_config.variant)) || _operation.kind == OperationKind::EEE_CONFIGURE || _operation.kind == OperationKind::INITIALIZE || _operation.kind == OperationKind::VERIFY ||
        _operation.kind == OperationKind::CONFIGURE || _operation.kind == OperationKind::LOOPBACK_STOP ||
        _operation.kind == OperationKind::BIST_STOP || _operation.kind == OperationKind::CABLE_STOP)) {
     _interruptTailPending = false;
@@ -2557,6 +2559,11 @@ void DP8382x::_setInitStep(InitStep step) noexcept {
     // until a completed read replaces it, even if recapture is interrupted.
     _straps = {};
   }
+  // Select the wired medium before replaying PCS, EEE or power on a relatched F grade.
+  if (step == InitStep::APPLY && isDp83822(_config.variant) && _dp83822Medium.medium() != _config.medium &&
+      _dp83822BootMedium() != _config.medium && _dp83822BoardStatus(true).ok()) {
+    step = InitStep::SELECT_MEDIUM;
+  }
   if (step == InitStep::APPLY && _result.reset == ResetKind::HARD && _result.commandAccepted &&
       _functionalMode.desired != FunctionalMode::RETAIN && _beginFunctionalModePass()) { return; }
   if ((_config.variant == Variant::DP83825I || isDp83822(_config.variant)) && _beginPcsPass(step)) { return; }
@@ -2578,10 +2585,7 @@ void DP8382x::_setInitStep(InitStep step) noexcept {
   }
   if ((step == InitStep::APPLY || step == InitStep::VERIFY) &&
       _part->map != detail::RegisterMap::DP83826 && _part->map != detail::RegisterMap::DP83826A) {
-    if (step == InitStep::APPLY && isDp83822(_config.variant) && _dp83822Medium.medium() != _config.medium &&
-        _dp83822BootMedium() != _config.medium && _dp83822BoardStatus(true).ok()) {
-      _setInitStep(InitStep::SELECT_MEDIUM);
-    } else if (_config.dp83822TransitionAdmitted) { _beginP22Mode(); }
+    if (_config.dp83822TransitionAdmitted) { _beginP22Mode(); }
     else { _finishInitSettings(); }
     return;
   }
@@ -2691,10 +2695,26 @@ Status DP8382x::_admitProfilePass(const IoBudget& budget, uint64_t upper) const 
     _interruptPassCost(_interruptVerifyOnly, frames, callbacks);
   }
   if (frames == 0U) { return Status::Ok(); }
-  if (selecting) { _addOwnedReplayCost(frames, callbacks); }
+  if (selecting) {
+    _addOwnedReplayCost(frames, callbacks);
+    if (_eee.rxClock != PcsRxClock::RETAIN && !_pcsClockChecked) { frames += 9; callbacks += 2; }
+    if (_eee.desiredValid) {
+      // Each owned word needs a masked write, readback and final post-link verification.
+      const unsigned groups = _eee.desired.txErPinOwned ? 4U : 2U;
+      frames += 13U * groups; callbacks += 3U * groups;
+      if (_eee.desired.enabled) { frames += 4; ++callbacks; }
+      if (_eee.desired.txErPinOwned) {
+        frames += 4; ++callbacks; // PTPPSEL preflight.
+        if (_eee.desired.txErPin == Dp83822TxErPin::INT_PWRDN) { ++frames; ++callbacks; }
+        if (_eee.desired.txErPin == Dp83822TxErPin::COL) { frames += 5; callbacks += 2; }
+      }
+    }
+  }
   if (budget.maxFrames < frames) { return timeout(TimeoutDetail::FRAME_BUDGET); }
   const auto& bounds = _config.transport.bounds;
-  const uint64_t cost = uint64_t{frames} * bounds.frameUs + uint64_t{callbacks} * bounds.fixedUs;
+  const bool replaySfd = selecting && _sfd.desiredValid;
+  const uint64_t cost = uint64_t{frames} * bounds.frameUs + uint64_t{callbacks} * bounds.fixedUs +
+      (replaySfd ? _commandWaitUs() + uint64_t{2} * callbacks * bounds.clockLagUs : 0U);
   if (upper >= budget.deadlineUs || cost >= budget.deadlineUs - upper) {
     return timeout(TimeoutDetail::BOUND_ADMISSION);
   }
@@ -2734,6 +2754,12 @@ void DP8382x::_addOwnedReplayCost(uint32_t& frames, uint32_t& callbacks) const n
   addPass(_quality.desiredValid, &DP8382x::_qualityPassCost);
   addPass(_pins.desiredValid, &DP8382x::_pinPassCost);
   addPass(_wake.desiredValid, &DP8382x::_wakePassCost);
+  if (_sfd.desiredValid) {
+    uint32_t sfdFrames, sfdCalls;
+    _sfdPassCost(sfdFrames, sfdCalls);
+    frames += sfdFrames;
+    callbacks += sfdCalls;
+  }
   addPass(_interrupts.desiredValid, &DP8382x::_interruptPassCost);
   if (_analog.desiredValid) {
     uint32_t analogFrames = 0, analogCallbacks = 0;

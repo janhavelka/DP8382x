@@ -356,7 +356,47 @@ void p22OpticalLifecycle() {
     }
 }
 
+void p22SfdRestart() {
+    using Core = ::DP8382x::DP8382x;
+    Host::reset();
+    Fixture f;
+    f.config.core.variant = Variant::DP83822I;
+    f.config.core.interface = MacInterface::MII;
+    f.config.core.phyAddress = 1;
+    f.config.core.dp83822Led1Mode = 1;
+    f.mac.registers[3] = 0xA240;
+    f.mac.extended[0x0467] = 0x0FC3;
+    f.create();
+    BoardControl board;
+    board.setReset = [](void*, bool) { return ESP_OK; };
+    assert(f.owner->prepareBoard(board, Host::state().nowUs + 400000) == ESP_OK);
+    assert(f.owner->install(f.handle) == ESP_OK);
+    OperationToken token;
+    OperationBudget allowance{{Host::state().nowUs + 1000000, 256}, 10, 16};
+    assert(f.owner->startInitialize({ResetKind::NONE}, allowance, token).inProgress());
+    f.finish(token);
+    Dp83822SfdSettings sfd;
+    sfd.rx = Dp83822SfdPin::LED0;
+    sfd.pinsGranted = sfd.minimumIpgAllowed = sfd.maintenanceAdmitted = true;
+    assert(f.owner->startFeature<&Core::startConfigureDp83822Sfd>(allowance, token, sfd).inProgress());
+    OperationSnapshot progress;
+    for (unsigned i = 0; i < 32 && !progress.busQuietValid; ++i) {
+        assert(f.owner->pollOperation(token).inProgress());
+        assert(f.owner->operationSnapshot(progress).ok());
+    }
+    assert(progress.busQuietValid && progress.nextPollValid && progress.nextPollAtUs == progress.busQuietUntilUs);
+    assert(f.bus.quietUntilUs == progress.busQuietUntilUs && !Host::semaphoreHeld(f.bus.mutex));
+    const auto frames = f.mac.frames.size();
+    uint16_t identity = 0;
+    assert(f.owner->pollOperation(token).inProgress() && readPeerIdentity(f, identity) == ESP_ERR_INVALID_STATE);
+    assert(frames == f.mac.frames.size());
+    const auto result = f.finish(token);
+    assert(result.protocolComplete && result.commandAccepted && f.mac.extended[0x0456] == 0x000A);
+    assert(readPeerIdentity(f, identity) == ESP_OK && identity == 0x2000);
+}
+
 void factory() {
+    p22SfdRestart();
     p22OpticalLifecycle();
     for (auto grade : {Variant::DP83822I, Variant::DP83822H, Variant::DP83822IF, Variant::DP83822HF}) {
         Host::reset();

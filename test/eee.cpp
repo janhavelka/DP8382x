@@ -27,7 +27,7 @@ struct Controller {
   uint16_t capability{2}; bool corruptAdvertisement{false};
   int failFrame{-1},releaseCall{-1},corruptFrame{-1},lateCall{-1},regressCall{-1},invalidCall{-1},badReceiptCall{-1};
   uint16_t corruptMask{1};
-  bool acceptedFailure{true},locked{false},powerPin{false},stickyRestart{false};
+  bool acceptedFailure{true},locked{false},powerPin{false},stickyRestart{false},fiberBoot{false};
   int poisonBmcrFrame{-1},changeBmcrFrame{-1}; uint16_t bmcrChange{0};
   uint64_t frameTime{2};
   Driver* competitor{nullptr}; unsigned excluded{0};
@@ -38,7 +38,8 @@ struct Controller {
     words[25]=0x8001;words[22]=0x0100;words[30]=0x0102;words[23]=0x0061;
     ext[0x030E]=0x8400;ext[0x04A1]=0x1000;ext[0x04D1]=0x0080;
     if (id2==0xA240) {
-      words[0x17]=0x0041; ext[0x0467]=0x0FC3; ext[0x04A1]=0;
+      words[0x17]=0x0041; ext[0x0467]=fiberBoot ? 0x0BC3 : 0x0FC3; ext[0x04A1]=0;
+      if (fiberBoot) words[10]=0x4000;
       ext[0x04D1]=0x9E0B; ext[0x003F]=0xB4F0; ext[0x04D0]=0x0F8F;
     }
   }

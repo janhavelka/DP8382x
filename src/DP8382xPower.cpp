@@ -159,7 +159,6 @@ MdioBatch DP8382x::_powerBatch() const noexcept {
 void DP8382x::_retainPowerWord(uint8_t address,uint16_t value) noexcept {
   if (address==0U) {
     _power.rawBmcr=value; _power.bmcrValid=true; _power.observedBmcrPowerDown=(value&0x0800U)!=0U;
-    if ((value&0x8000U)!=0U) { _invalidateResetEvidence(true); }
     if (_power.desiredValid && _power.observedBmcrPowerDown!=_power.requestedPowerDown) { _power.trust=ConfigurationTrust::DIRTY; }
   } else if (address==0x11U) {
     _power.rawPhyscr=value; _power.physcrValid=true;

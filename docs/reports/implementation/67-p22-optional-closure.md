@@ -112,3 +112,34 @@ The Windows host results below cover the working tree based on `2165516d`. The w
 | SDK target, CI and physical | New revision P4 links await the wrapper's acceptance receipt at phase (d). CI is reserved for 71. Physical wake delivery, deep recovery, supplies, LPI signalling, LED polarity, SFD timing and optical equipment are NOT RUN. |
 
 Review the shared owner and replay order, CLI/SDK admission, negative vectors and every matrix exception against the actual checkpoint diff. Keep deep recovery, unassigned silicon meanings and the earlier opaque recipe restoration gates explicit throughout review and acceptance.
+
+## Phase (c) independent review
+
+The wrapper synchronized `5e60d6c78ec54bd5ab5ef2e7015533e26bc5c035` on main. Its parent, title and all 51 paths match `commit_20261201-005806.json`. The diff includes the new SFD implementation and three part-specific test includes. The preceding wrapper native receipt ran 648 tests on the edited tree based on `2165516d`. Acceptance of the review fixes requires a new receipt.
+
+Two fresh read-only reviewers worked in parallel with the session model. One traced power, EEE and LPI. The other traced wake, LED/GPIO and SFD. Both followed the core paths through SDK admission, CLI, simulations and source cells. The lead checked their eight findings against the actual parent diff, the archived SNLS505H, the collector and the reset dispatcher. Sibling revisions and clean status match the phase (a) audit. The same configuration, dispatch, CLI and runner files support the adopted zero-callback denial and missing-fixture conventions.
+
+| Review finding | Fix and executing evidence |
+| --- | --- |
+| SFD readback could verify a cancelled update before its final restart. External power invalidation left the old route verified. | The original regression failed three assertions. The core retains restart proof separately, withdraws it on invalidation and requires a completed programming pass to regain it. `p22_power_pins_sfd` covers cancellation, read-only verification, HARD replay and external power invalidation. |
+| Changing the SFD accuracy aid lost MISR2 attribution and could restore an obsolete selector. | The collector harvests before the change, drains the crossing as ambiguous and establishes the verified source for future events. An installed IRQ policy supplies the selector on release and reinstalls its enables after restart. Tests exercise a pending event on the old source and a simulated read-clear mask. |
+| Medium-selection admission omitted the later SFD pass. | Preflight includes the SFD frames, callback bounds and restart wait, plus applicable PCS and EEE work. An HF test leaves CR2 at its FX boot value when the remaining budget is one frame short of the copper and SFD passes. |
+| The MAC could claim COL for TX_ER while PHYSCR[4] still enabled collision output. | COL preflight now reads PHYSCR as well as IOCTRL2 and PTPPSEL. A literal `0011=0010` on an otherwise released COL fails before the first target write. SNLS505H tables 8-17/34/82/132 apply. |
+| A fiber-strapped F grade tried to replay copper PCS/EEE before selecting copper. EEE and power acquisition could also discard strap evidence after observing BMCR PCS reset. | Initialization verifies the medium first. The collector applies the observed reset domain once. Tests cover both IF and HF on first PCS clock setup and HARD replay, and retained straps on both read paths. |
+| The runner rejected the valid passive sleep indication. | Live and cached evidence must agree on BISCR[8] and the selected mode. Compiled campaign replay accepts passive state 6 and rejects a contradictory normal result. |
+
+The SDK host test also exercises a successful MII SFD operation. After the write to 001F, the core publishes the next poll time at the shared quiet floor. Early owner and peer traffic produce zero frames, the mutex is free during the wait, and peer access resumes after result delivery. The earlier factory test still checks RMII denial.
+
+The lead checked the 31 matrix procedures against actual CLI registrations and executing test names. The matrix now identifies live identity acquisition, strap acquisition and cached display, and both MAC routing and PCS clock CLI entries. The ledger test checks the spelled command names as well as production symbols, field joins and recipe/source rows. All 23 source decisions remain visible, including deep exit/recovery, FX/RGMII, the opaque BIST/cable-break settings and SFD timing. The software review supplies no physical measurements.
+
+### Review verification
+
+The following checks ran on Windows x86-64 on the review edits based on `5e60d6c7`. Logs are in `build/p67-c/`.
+
+| Layer | Result |
+| --- | --- |
+| Host and compiled CLI | **PASS**. Rebuilt the executables selected by the phase (a) CTest expression in `build/p63-baseline`. All 142 tests passed, including the actual CLI, campaign replay, DP83822 and previous-family controls. See `final-build.log` and `final-tests.log`. |
+| Pinned SDK host | **PASS**. ESP-IDF v6.1 `fff9895c82d744c7237be8847347bdd1b07c6643`. Rebuilt the four phase (a) targets in `build/p60-tests`. CTest selection `native_factory|native_cli_|cli_matrix_registrations` passed 24/24. The SDK identity subprocess initially rejected the SDK checkout's Windows ownership. The successful retry used an exact-path, process-local Git safe-directory setting. See `sdk-final-build.log` and `sdk-final-tests.log`. |
+| Sources and documentation | **PASS**. All 17 exact-part ledger tests passed, including original PDF cells and the joined coverage matrix. Python discovery ran 316 tests with 75 skips. The ledger checker passed. References verified 29 vendor artifacts, 27 extracts and 2,667 local links. Doxygen generated 326 pages and rejected both negative fixtures. Generated version and diff whitespace passed. See `matrix-tests.log`, `python.log`, `ledger.log`, `references.log` and `doxygen.log`. |
+| Portable consumer, clean exported consumer and SDK target link | **NOT RUN** on the review edits. Phase (d) needs the wrapper acceptance receipt on the synchronized fix revision, the three board-disabled P4 links, and the planned UBSan and clean-export checks. |
+| Remote CI and physical qualification | **NOT RUN**. CI belongs to 71. Each grade still needs identified boards, clock and pin measurements, wake/EEE peers and applicable optical fixtures. |

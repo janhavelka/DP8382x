@@ -445,6 +445,7 @@ void DP8382x::_setEeeStep(EeeStep step) noexcept {
 MdioBatch DP8382x::_eeeBatch() const noexcept {
   switch (_eeeStep) {
     case EeeStep::P22_READ_PTP_ROUTING: return _mmdBatch(0x003E,FrameKind::READ,0);
+    case EeeStep::P22_READ_COL_CONTROL: return directRead(0x11);
     case EeeStep::P22_READ_MUX:
       return _eee.desired.txErPin==Dp83822TxErPin::INT_PWRDN ?
           directRead(0x11) : _mmdBatch(0x0463,FrameKind::READ,0);
@@ -542,6 +543,8 @@ Status DP8382x::_advanceEee(Status status,bool called,const MdioBatch& batch) no
       // Changing the input while an output owns the pad creates contention.
       const bool intr=_eee.desired.txErPin==Dp83822TxErPin::INT_PWRDN;
       mask=intr ? 1 : 7; address=intr ? 0x11 : 0x0463; devad=intr ? 0 : 31;
+    } else if (_eeeStep==EeeStep::P22_READ_COL_CONTROL) {
+      mask=0x0010; address=0x11; // Full-duplex COL output competes with the MAC TX_ER driver.
     } else if (_eeeStep==EeeStep::P22_READ_PTP_ROUTING && p22TxErConnected(_eee.desired.txErPin)) {
       const uint16_t code=_eee.desired.txErPin==Dp83822TxErPin::COL ? 5 : 6;
       if ((word&7U)==code || ((word>>4U)&7U)==code) {
@@ -590,7 +593,10 @@ Status DP8382x::_advanceEee(Status status,bool called,const MdioBatch& batch) no
     case EeeStep::P22_READ_PTP_ROUTING:
       _setEeeStep(p22TxErConnected(_eee.desired.txErPin) ? EeeStep::P22_READ_MUX : EeeStep::SET_ADVERTISEMENT);
       break;
-    case EeeStep::P22_READ_MUX: _setEeeStep(EeeStep::SET_ADVERTISEMENT); break;
+    case EeeStep::P22_READ_MUX:
+      _setEeeStep(_eee.desired.txErPin==Dp83822TxErPin::COL ? EeeStep::P22_READ_COL_CONTROL : EeeStep::SET_ADVERTISEMENT);
+      break;
+    case EeeStep::P22_READ_COL_CONTROL: _setEeeStep(EeeStep::SET_ADVERTISEMENT); break;
     case EeeStep::P22_SET_PTP_PIN: _setEeeStep(EeeStep::P22_SET_TX_ER); break;
     case EeeStep::P22_SET_TX_ER: _setEeeStep(EeeStep::VERIFY_ADVERTISEMENT); break;
     case EeeStep::P22_VERIFY_PTP_PIN: _setEeeStep(EeeStep::P22_VERIFY_TX_ER); break;
@@ -697,7 +703,7 @@ Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noex
         const auto& frame=_transport.lastBatch.frames[i];
         if (!frame.attempted || !frame.completed || !frame.valueValid) { break; }
         if (batch.frames[i].registerAddress==0U && (frame.value&0x8000U)!=0U) {
-          resetObserved=true; _invalidateResetEvidence(true);
+          resetObserved=true; // The collector already invalidated the observed reset domain.
         }
       }
       if (resetObserved && _operation.state==OperationState::RUNNING) {

@@ -50,6 +50,17 @@ void p22EeeFailures() {
     token=configure(driver,bus,want);
     CHECK(drain(driver,bus,token).is(Err::CONFIG_MISMATCH));
     CHECK(take(driver,token).mismatch.registerAddress==0x003E && bus.mutations==count);
+    bus.ext[0x003E]=0; bus.words[0x11]=0x10; // COL remains a driven full-duplex output.
+    token=configure(driver,bus,want);
+    CHECK(drain(driver,bus,token).is(Err::CONFIG_MISMATCH));
+    CHECK(take(driver,token).mismatch.registerAddress==0x11 && bus.mutations==count);
+  }
+  for (bool power : {false,true}) {
+    Controller bus; Driver driver; ready(driver,bus);
+    bus.poisonBmcrFrame=static_cast<int>(bus.frames);
+    PowerSnapshot p; EeeSnapshot e;
+    CHECK(!(power ? driver.readPowerStatus(p,budget().io) : driver.readEeeStatus(e,budget().io)).ok());
+    CHECK(!driver.isInitialized() && driver.strapSnapshot().sor1Valid && !driver.strapSnapshot().stale);
   }
   for (unsigned i=0;i<39;++i) {
     Controller bus; Driver driver; ready(driver,bus);
@@ -89,6 +100,21 @@ void p22EeeMedia(Variant part) {
     }
   }
   if (part==Variant::DP83822IF || part==Variant::DP83822HF) {
+    {
+      Controller bus; Driver driver; bus.fiberBoot=true; bus.defaults();
+      auto board=bus.config(); board.dp83822BootMedium=Dp83822BootMedium::FIBER;
+      InitializeOptions init; init.reset=ResetKind::NONE; init.rxClock=PcsRxClock::STOPPABLE;
+      OperationToken token{};
+      CHECK(driver.bind(board).ok() && driver.startInitialize(init,budget(),token).inProgress());
+      CHECK(drain(driver,bus,token).ok()); take(driver,token);
+      CHECK(!(bus.words[10]&0x4000U) && bus.mmd3[0]==0x400);
+      LinkSettings link; link.advertisement.technologyMask=8;
+      CHECK(driver.startConfigure(link,budget(),token).inProgress() && drain(driver,bus,token).ok()); take(driver,token);
+      configured(driver,bus,settings());
+      init.reset=ResetKind::HARD;
+      CHECK(driver.startInitialize(init,budget(),token).inProgress() && drain(driver,bus,token).ok()); take(driver,token);
+      CHECK(!(bus.words[10]&0x4000U) && bus.mmd3[0]==0x400 && bus.mmd7[0x3C]==2);
+    }
     Controller bus; Driver driver; auto board=bus.config();
     board.medium=Medium::FIBER;
     bus.ext[0x0467]=0x08C3; bus.words[10]=0x4082;
