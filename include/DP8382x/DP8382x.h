@@ -306,7 +306,8 @@ enum class OperationKind : uint8_t {
   CALIBRATION_RECOVERY, ///< One CDCR contingency and bounded HARD completion.
   QUALITY_CONFIGURE, ///< Owned quality, TX and hardware link-loss policy.
   INTERFACE_CONFIGURE, ///< Direct interface/clock mutation owns restoration debt, without a job token.
-  FIBER_REFRESH ///< Foreground FX digital restart and two BMSR samples.
+  FIBER_REFRESH, ///< Foreground FX digital restart and two BMSR samples.
+  SFD_CONFIGURE ///< DP83822 timestamp indication routing and digital restart.
 };
 /// @brief One retained operation slot.
 enum class OperationState : uint8_t {
@@ -655,6 +656,12 @@ enum class PowerRequest : uint8_t {
   IEEE_POWER_DOWN, ///< Assert BMCR 11; no separate actual-state register exists.
   DEEP_POWER_DOWN ///< DP83825I IEEE down then 0428[2], requiring an independent recovery route.
 };
+/// @brief DP83822 DPDWN[3] exit duration selection. Neither selection specifies a maximum.
+enum class DeepExitSelection : uint8_t {
+  PRESERVE, ///< Leave vendor 0428[3] to its current owner.
+  MS_100, ///< Clear the selection bit.
+  MS_50 ///< Set the selection bit.
+};
 /// @brief Complete opt-in policy. SNLS647I 8.3.6 and tables 8-19/35/40.
 struct PowerSettings {
   PowerRequest request{PowerRequest::NORMAL}; ///< Software intent, distinct from BMCR's software/pin OR.
@@ -664,6 +671,8 @@ struct PowerSettings {
   bool clockLossApproved{false}; ///< Application permits loss of PHY-generated clocks.
   bool managementClockAvailable{false}; ///< Board guarantees the reference/MDIO access needed through transition.
   bool recoveryAvailable{false}; ///< Board can recover the PHY and its reference if management access is lost.
+  DeepExitSelection deepExit{DeepExitSelection::PRESERVE}; ///< DP83822 speed field ownership, independent of deep entry.
+  bool passiveSleep{false}; ///< DP83822 PHYSCR[14:12]=111. Mutually exclusive with active sleep.
 };
 /// @brief Read indications only, not measured clock, supply or partner readiness.
 enum class PowerState : uint8_t {
@@ -672,7 +681,37 @@ enum class PowerState : uint8_t {
   ACTIVE_SLEEP_INDICATED, ///< BMCR 11=0 and BISCR 8=0 under enabled active-sleep policy.
   POWER_DOWN_INDICATED, ///< BMCR 11=1, a software/pin OR rather than actual-state proof.
   WAKE_BLOCKED_OR_UNCONFIRMED, ///< Owner requested normal but BMCR 11 remains high.
-  DEEP_POWER_DOWN_INDICATED ///< DP83825I down controls read back asserted. Physical power requires independent evidence.
+  DEEP_POWER_DOWN_INDICATED, ///< Deep and IEEE power-down controls both read back asserted.
+  PASSIVE_SLEEP_INDICATED ///< DP83822 reports sleep with passive energy detection selected.
+};
+/// @brief DP83822 SFD routing per SNLS505H tables 8-33/81/82.
+enum class Dp83822SfdPin : uint8_t {
+  LED0=3, ///< PTPPSEL LED_0 output.
+  CRS=4, ///< PTPPSEL CRS output.
+  COL=5, ///< PTPPSEL collision output.
+  INT_PWRDN=6, ///< PTPPSEL interrupt/power-down pad.
+  DISABLED=7, ///< Explicit no-output code.
+  GPIO1=8, ///< IOCTRL1 LED_1 mux.
+  GPIO2=9 ///< IOCTRL2 COL mux.
+};
+/// @brief Persistent MII-only pulse routing. The application measures timestamps.
+struct Dp83822SfdSettings {
+  Dp83822SfdPin tx{Dp83822SfdPin::DISABLED}; ///< Transmit indication pad.
+  Dp83822SfdPin rx{Dp83822SfdPin::DISABLED}; ///< Receive indication pad.
+  uint8_t txPhase{5}; ///< Table 8-34 TX delay code 0..7, in 8 ns steps.
+  uint8_t rxPhase{5}; ///< Table 8-34 RX delay code 0..7, in 8 ns steps.
+  bool accuracyAid{false}; ///< Use RXFCFG1[7] with the wake owner or inactive filters.
+  bool pinsGranted{false}; ///< Application releases all affected pads, including previous routes.
+  bool minimumIpgAllowed{false}; ///< MII MAC owner accepts the required 120 ns minimum IPG.
+  bool maintenanceAdmitted{false}; ///< MAC stopped, RX quiesced and digital restart admitted.
+};
+/// @brief Cached SFD intent and register verification. Timing needs an external measurement.
+struct Dp83822SfdSnapshot {
+  Dp83822SfdSettings desired{}; ///< Last admitted settings, including uncertain or cancelled operations.
+  bool desiredValid{false}; ///< This instance owns a routing policy.
+  uint16_t observed[7]{}; ///< PTPCFG, PTPPSEL, IOCTRL1/2, GENCFG, RXFCFG1 and RXFS in pass order.
+  uint8_t observedMask{0}; ///< Bit per completed verification read in this pass, including a failed release.
+  ConfigurationTrust trust{ConfigurationTrust::UNKNOWN}; ///< Verified after readback and restart completion.
 };
 /// @brief Passive power intent and independently valid raw evidence.
 struct PowerSnapshot {
@@ -683,7 +722,7 @@ struct PowerSnapshot {
   uint16_t rawBmcr{0}; ///< Latest returned BMCR.
   uint16_t rawPhyscr{0}; ///< Latest returned PHYSCR.
   uint16_t rawBiscr{0}; ///< Latest collector-routed BISCR.
-  uint16_t rawDeep{0}; ///< DP83825I vendor 0428 observed control word.
+  uint16_t rawDeep{0}; ///< DP83822 or DP83825I vendor 0428 observed control word.
   bool deepValid{false}; ///< The deep control read returned a valid word.
   bool deepWriteAttempted{false}; ///< Latest power pass attempted its 0428 target write.
   bool deepWriteCompleted{false}; ///< The controller confirmed completion of that target.
@@ -932,7 +971,8 @@ enum class PinFunction : uint8_t {
   CARRIER_SENSE3, ///< MII CRS on A pin 29 through mux code 3.
   CARRIER_SENSE5, ///< MII CRS on A pin 29 through mux code 5.
   CARRIER_SENSE6, ///< MII CRS on A pin 29 through mux code 6.
-  LOW7 ///< Constant low on DP83825I pin 2 through mux code 7.
+  LOW7, ///< Constant low on DP83825I pin 2 through mux code 7.
+  DEFAULT_MUX ///< DP83822 mux zero. GPIO1 goes high impedance, COL/RX_D3 return to MAC use.
 };
 /// @brief Source encodings from SNLS647I tables 8-49/85; reserved 15 is rejected.
 enum class LedSource : uint8_t {
@@ -988,6 +1028,10 @@ struct PinSettings {
   bool led1ClockUnused{false}; ///< No consumer depends on LED1/CLKOUT during this profile.
   bool colUnused{false}; ///< Required for non-COL roles on ENHANCED MII LED2.
   bool crsUnused{false}; ///< Board releases MII CRS for alternate use of A pin 29.
+  bool enhancedLinkOwned{false}; ///< DP83822 owns CR2[4] enhanced 100/full indication.
+  bool enhancedLink{false}; ///< Restrict LED link indication to 100BASE-TX full duplex.
+  bool led0ActivityOwned{false}; ///< Own DP83822 PHYCR[5] LED0 link/activity choice.
+  bool led0Activity{false}; ///< Include activity blink with link when enabled.
 };
 /// @brief Pin intent and stable register evidence, never measured electrical output.
 struct PinSnapshot {
@@ -997,9 +1041,10 @@ struct PinSnapshot {
   bool observedStale{true}; ///< Failed, partial or invalidated acquisition.
   bool timeValid{false}; ///< Completion timestamp validity; zero may be valid.
   uint64_t observedAtUs{0}; ///< Conservative completion upper bound, microseconds.
-  uint16_t raw[10]{}; ///< LEDCR, PHYCR, MLEDCR, LEDCFG, LEDCFG2, IO_CFG1, GPIO0..3 in that order.
+  uint16_t raw[10]{}; ///< LEDCR, PHYCR, MLEDCR, LEDCFG, LEDCFG2, then IO_CFG1 and GPIO0..3. DP83822 slots 5..7 hold IOCTRL1, IOCTRL2 and CR2.
   uint16_t validMask{0}; ///< Bits 0..9 identify successfully retained words; stale values remain historical.
   Status lastStatus{Err::RESULT_NOT_AVAILABLE,0,"No pin observation"}; ///< Last apply/replay result.
+  Variant variant{Variant::UNKNOWN}; ///< Board declaration selecting the register layout.
 };
 /// @brief One bounded direct pin application; restoration uses a separate initialize result.
 struct PinResult {
@@ -1377,6 +1422,31 @@ struct WakeSettings {
   bool colUnused{false}; ///< Required for ENHANCED MII LED2 route.
   bool crsUnused{false}; ///< Board releases MII CRS for alternate use of A pin 29.
 };
+/// @brief DP83822 pattern and packet classifier configuration, with octets in wire order.
+struct Dp83822WakeFilter {
+  bool magicMatch{true}; ///< DP83822 Magic comparator enable, independent of custom pattern match.
+  bool patternMatch{false}; ///< DP83822 compares enabled bytes starting at patternOffset after the SFD.
+  uint8_t pattern[64]{}; ///< Packet octets in transmission order, first at vendor 04A8[7:0].
+  uint16_t ignoreMask[4]{}; ///< DP83822 one ignores a byte. Bit zero of word zero selects byte zero.
+  uint8_t patternOffset{12}; ///< DP83822 offset 0..63 in bytes after the SFD.
+  uint8_t bitNibbleSwap{0}; ///< DP83822 RXFCFG[15:14] order code 0..3 (table 8-87).
+  bool alternateSfd{false}; ///< DP83822 matches 5D when true, D5 otherwise.
+};
+/// @brief Complete DP83822 receive and indication policy.
+struct Dp83822WakeSettings {
+  WakeSettings wake{}; ///< Common credentials, indication and maintenance grants.
+  Dp83822WakeFilter filter{}; ///< Independent comparators and pattern bytes.
+};
+/// @brief DP83822 filter intent and partial readbacks, under the driver instance owner.
+struct Dp83822WakeSnapshot {
+  Dp83822WakeFilter desired{}; ///< Current admitted filter, interpreted with WakeSnapshot::desiredValid.
+  uint16_t rawPattern[32]{}; ///< DP83822 pattern register pairs in ascending wire-register order.
+  uint32_t patternValidMask{0}; ///< One bit per independently returned pattern word.
+  uint16_t rawIgnoreMask[4]{}; ///< Most recently observed DP83822 pattern byte masks.
+  uint8_t ignoreValidMask{0}; ///< One bit per returned byte-mask word.
+  uint16_t rawOffset{0}; ///< DP83822 vendor 04CC, including raw reserved bits.
+  bool offsetValid{false}; ///< The offset read returned a valid word.
+};
 /// @brief Persistent intent and partial observations; event history lives in the collector.
 struct WakeSnapshot {
   WakeSettings desired{}; ///< Last admitted complete intent, retained across failures.
@@ -1441,7 +1511,14 @@ struct LpiSnapshot {
   LpiResult lastResult{}; ///< Last admitted call, unchanged by local preflight rejection.
 };
 
-/// @brief Explicit EEE intent; defaults do not activate the feature.
+/// @brief Documented DP83822 external MAC TX_ER input selectors.
+enum class Dp83822TxErPin : uint8_t {
+  NONE, ///< No external TX_ER request.
+  INT_PWRDN, ///< Select the shared interrupt and power-down pad.
+  COL, ///< Select the shared collision pad.
+  NONE_ALTERNATE ///< EEECFG2 disconnect encoding 11.
+};
+/// @brief EEE policy, applied under the application maintenance owner.
 struct EeeSettings {
   bool enabled{false}; ///< Select the exact-part recipe (18 original, 27 A or 32 DP83825I mode writes). Disable uses HARD and replay.
   uint16_t advertisement{0x0002}; ///< Only 0 or 2 (100BASE-TX EEE); no other technologies.
@@ -1450,6 +1527,8 @@ struct EeeSettings {
   bool maintenanceAdmitted{false}; ///< Application admits link disruption and shared-bus silence.
   bool disableNextPageReception{false}; ///< DP83825I 04D1[2]. Disable reception of EEE next pages when true.
   bool shutdownRxDuringQuiet{true}; ///< DP83825I 04D1[1]. Disable analog RX during LPI Quiet. Default matches table 6-7.
+  Dp83822TxErPin txErPin{Dp83822TxErPin::NONE}; ///< DP83822 external MAC TX_ER route.
+  bool txErPinOwned{false}; ///< Board releases the selected pad and grants the PHY routing owner access.
 };
 /// @brief EEE policy and bounded observation; source-implied fields await physical Q1.
 struct EeeSnapshot {
@@ -1481,6 +1560,10 @@ struct EeeSnapshot {
   bool recipeRestartAttempted{false}; ///< The current EEE recipe reached the restart write.
   bool recipeRestartAccepted{false}; ///< The backend reported a completed recipe restart.
   bool recipeRestartPossible{false}; ///< Restart may have taken effect, including an uncertain write.
+  uint16_t txErControl{0}; ///< DP83822 vendor 04D0 external LPI request selection.
+  uint16_t txErPtp{0}; ///< DP83822 PTPCFG TX error pin readback.
+  bool txErControlValid{false}; ///< TX_ER control was acquired.
+  bool txErPtpValid{false}; ///< PTPCFG routing was acquired.
 };
 
 /// @brief Frozen evidence delivered once; restoration uses a separate token/result.
@@ -1923,11 +2006,36 @@ public:
   /// verify all words, then enable last. Q3 gates physical live-reconfiguration safety.
   /// Owned settings extend shared reset restoration; no default WoL-off assumption.
   Status startConfigureWake(const WakeSettings& settings, const OperationBudget& budget, OperationToken& token) noexcept;
+  /// @brief Apply DP83822 MII SFD outputs and restart digital logic under the application owner.
+  /// @param[in] settings Released pads, phase codes, IPG permission and optional wake accuracy aid.
+  /// @param[in] budget Exclusive deadline, cumulative frames and finite poll settings.
+  /// @param[out] token Published on admission. Poll through restart and take the terminal result.
+  /// @return IN_PROGRESS on admission, otherwise a validation, ownership or budget failure before I/O.
+  Status startConfigureDp83822Sfd(const Dp83822SfdSettings& settings,const OperationBudget& budget,OperationToken& token) noexcept;
+  /// @brief Copy SFD intent and configuration trust without accessing the bus.
+  /// @return Instance-owned state copied under application serialization.
+  Dp83822SfdSnapshot dp83822SfdSnapshot() const noexcept { return _sfd; }
+  /// @brief Start a quiesced DP83822 filter update with the complete matching policy.
+  /// @param[in] settings Packet classifiers, credentials, indication route and board grants.
+  /// @param[in] budget Exclusive deadline and aggregate transfer allowance.
+  /// @param[out] token Published on admission. Poll and collect the terminal result.
+  /// @return IN_PROGRESS on admission, otherwise a validation, ownership or budget failure.
+  Status startConfigureDp83822Wake(const Dp83822WakeSettings& settings, const OperationBudget& budget, OperationToken& token) noexcept;
+  /// @brief Copy the retained filter words and per-word validity under application serialization.
+  /// @return Cached DP83822 filter evidence. This call performs no MDIO.
+  Dp83822WakeSnapshot dp83822WakeSnapshot() const noexcept { return _p22Wake; }
+  /// @brief Collect the operation result and its frozen DP83822 filter evidence.
+  /// @param[in] token Token returned on admission.
+  /// @param[out] result Matching terminal operation result.
+  /// @param[out] filter Filter state at termination, independent of subsequent reads.
+  /// @return Same collection status as takeResult(token,result). Outputs require a matching terminal token.
+  Status takeResult(OperationToken token, OperationResult& result, Dp83822WakeSnapshot& filter) noexcept;
+
   /// @brief Admit one explicit level acknowledgement, never an automatic drain.
-  /// @param[in] budget Separate finite allowance; harvest RXFS/MISR2 before writing W0C zero.
+  /// @param[in] budget Separate finite allowance. Harvest RXFS/MISR2 before the part-specific acknowledge command.
   /// @param[out] token Assigned only on admission; acknowledgement is a retained operation.
   /// @return IN_PROGRESS or validation/ownership error; cancel issues no cleanup I/O.
-  /// @note Requires owned verified level policy. Neutral unrelated writes use one.
+  /// @note Requires owned verified level policy. Unrelated writes emit zero at DP83822 W1S bit 11 and one on the W0C parts.
   /// Completed acknowledgement proves command acceptance, not an awakened host or deasserted pin.
   Status acknowledgeWake(const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Acquire control, owned match words and collector RXFS/MISR2 once. On DP83825I password access requires a Secure-ON profile.
@@ -2433,6 +2541,8 @@ private:
   MdioBatch _pinsBatch() const noexcept;
   Status _advancePins(Status status, bool called, const MdioBatch& batch) noexcept;
   void _retainPinWord(uint16_t address, uint16_t value) noexcept;
+  Status _validateDp83822Pins(const PinSettings& settings) const noexcept;
+  bool _dp83822PinRow(uint8_t row,uint16_t& address,uint16_t& mask,uint16_t& value,bool verifyOnly) const noexcept;
   bool _pinRowValue(uint8_t row, uint16_t& address, uint16_t& mask, uint16_t& value, bool verifyOnly) const noexcept;
   void _pinPassCost(bool verifyOnly, uint32_t& frames, uint32_t& callbacks) const noexcept;
   void _wakePassCost(bool verifyOnly, uint32_t& frames, uint32_t& callbacks) const noexcept;
@@ -2444,7 +2554,24 @@ private:
   enum class WakeStep : uint8_t { IDENTIFY, PIN_CLOCK, PIN_MUX, PIN_APPLY, PIN_VERIFY, READ_CONTROL, READ_CREDENTIAL,
     HARVEST_DISABLE, DISABLE, VERIFY_DISABLE, WRITE_CREDENTIAL, VERIFY_CREDENTIAL,
     HARVEST_APPLY, APPLY, VERIFY_CONTROL, READ_SELECTOR, DRAIN_SELECTOR, HARVEST_ACK, ACK };
+  Dp83822SfdSnapshot _sfd{};
+  bool _sfdWorking{false}, _sfdPending{false}, _sfdVerifyOnly{false};
+  uint8_t _sfdMuxOwned{0}, _sfdRow{0};
+  bool _sfdOwnsWake{false}, _sfdPriorEnable{false}, _sfdPriorSelector{false};
+  enum class SfdStep : uint8_t { MODE, TX_ER, PTP_INPUT, WAKE, SELECTOR, APPLY, VERIFY, RESTART, WAIT };
+  SfdStep _sfdStep{SfdStep::MODE};
+  Status _validateSfd(const Dp83822SfdSettings& settings) const noexcept;
+  bool _sfdUses(Dp83822SfdPin pin) const noexcept;
+  void _beginSfd(bool verifyOnly) noexcept;
+  void _retainSfdWord(uint16_t address,uint16_t value) noexcept;
+  bool _sfdRowValue(unsigned row,uint16_t& address,uint16_t& mask,uint16_t& value) const noexcept;
+  void _nextSfdRow() noexcept;
+  MdioBatch _sfdBatch() const noexcept;
+  Status _advanceSfd(Status status,bool called,const MdioBatch& batch) noexcept;
+  Status _admitSfd(const IoBudget& budget,uint64_t upper) const noexcept;
   WakeSnapshot _wake{};
+  Dp83822WakeSnapshot _p22Wake{}, _terminalP22Wake{};
+  Status _startConfigureWake(const WakeSettings&,const Dp83822WakeFilter&,const OperationBudget&,OperationToken&) noexcept;
   WakeStep _wakeStep{WakeStep::IDENTIFY};
   uint8_t _wakeWord{0};
   bool _wakeCredentialsChanged{false};
@@ -2463,7 +2590,8 @@ private:
   void _retainWakeWord(uint16_t address, uint16_t value) noexcept;
   MdioBatch _wakeControlBatch(uint16_t mask, uint16_t value, bool acknowledge) const noexcept;
   enum class EeeStep : uint8_t { CAPABILITY, RECIPE, ADVERTISEMENT_CHECK, SET_ADVERTISEMENT,
-    SET_CONTROL, VERIFY_ADVERTISEMENT, VERIFY_CONTROL, MODE_WRITE, MODE_WAIT, PCS_CHECK, PCS_CLOCK, PCS_VERIFY };
+    SET_CONTROL, VERIFY_ADVERTISEMENT, VERIFY_CONTROL, MODE_WRITE, MODE_WAIT, PCS_CHECK, PCS_CLOCK, PCS_VERIFY,
+    P22_READ_PTP_ROUTING, P22_READ_MUX, P22_SET_PTP_PIN, P22_VERIFY_PTP_PIN, P22_SET_TX_ER, P22_VERIFY_TX_ER };
   FunctionalModeSnapshot _functionalMode{}, _terminalMode{};
   bool _modeAppliedThisPass{false}, _pcsClockChecked{false}, _pcsResetChecked{false};
   Status _admitFunctionalMode(const IoBudget& budget, uint64_t raw) const noexcept;
@@ -2491,7 +2619,7 @@ private:
   Status _advanceEee(Status status, bool called, const MdioBatch& batch) noexcept;
   uint16_t _eeeControl() const noexcept;
   enum class PowerStep : uint8_t { READ_BMCR, READ_PHYSCR, CLEAR_PLL, VERIFY_CLEAR_PLL,
-    POLICY, VERIFY_POLICY, BMCR, VERIFY_BMCR, PLL, VERIFY_PLL, BISCR, READ_DEEP, CLEAR_DEEP, VERIFY_CLEAR_DEEP, SET_DEEP, VERIFY_DEEP };
+    POLICY, VERIFY_POLICY, BMCR, VERIFY_BMCR, PLL, VERIFY_PLL, BISCR, READ_DEEP, CLEAR_DEEP, VERIFY_CLEAR_DEEP, SET_DEEP, VERIFY_DEEP, SET_EXIT_SPEED, VERIFY_EXIT_SPEED };
   PowerStep _powerStep{PowerStep::READ_BMCR};
   PowerSnapshot _power{};
   bool _powerWorking{false}, _powerTailPending{false}, _powerVerifyOnly{false}, _powerPreparingReset{false}, _powerPreparationDone{false};

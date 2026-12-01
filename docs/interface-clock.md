@@ -439,3 +439,7 @@ Set both `repeater` and `rxDv` and grant `repeaterWiringAdmitted`. Isolation,
 recovered RX clock and FIFO bypass conflict with this profile. Local register
 verification covers one PHY. Peer wiring, COL timing and reach require a
 separate observation. [SNLS505H figures 7-7 and 7-8](reference/source/TI-DP83822-SNLS505H.pdf)
+
+## DP83822 MII delimiter outputs
+
+Under stopped-MAC maintenance, grant the affected pads and the 120 ns minimum IPG to `startConfigureDp83822Sfd`. Select independent TX/RX pads and phase codes 0?7 in 8 ns steps. The core confirms live MII, programs PTPPSEL, PTPCFG, any owned GPIO mux and the documented 0456=000A word, then observes the digital restart clear. The optional accuracy aid shares wake enable and RXFS selection. Active packet filters require their wake owner. The cached snapshot retains each verified register with a validity bit, including a successful read followed by a failed controller release. Cable-break timer bits and TX_ER routing have separate owners. RMII/RGMII indication and timestamp accuracy await further evidence. [SNLS505H ?7.3.3](reference/source/TI-DP83822-SNLS505H.pdf) ? [SNLA437A ?2.3.5](reference/source/TI-DP83822-Troubleshooting-SNLA437A.pdf)

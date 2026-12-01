@@ -851,3 +851,266 @@ For source gates, register literals and physical evidence see the
 | `diagnostics peak` | `cli_diagnostic_transcript` |
 | `controls tuning` | `cli_pin_transcript` |
 | `controls tuning-status` | `cli_pin_transcript` |
+| `wol filter` | `cli_control_transcript` |
+| `wol filter-status` | `cli_control_transcript` |
+| `controls sfd` | `cli_control_transcript` |
+| `controls sfd-status` | `cli_control_transcript` |
+
+### DP83822 procedures
+
+SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows apply to those four BOM declarations unless a row specifies IF/HF. The grade/interface tests expand across all four copper declarations. Physical evidence is outstanding for every grade. The ledger gives the legal settings, reset values, write policy, source and fixture prerequisites for each joined field. [Exact-part ledger](registers/dp83822.json) ? [Verification by grade](reports/implementation/67-p22-optional-closure.md)
+
+| Procedure | Core owner | CLI entry | Executing test | Applicability and outstanding evidence |
+| --- | --- | --- | --- | --- |
+| `identity` | readIdentity | `connection identity` | `p22_identity_I_MII` | Check both words and BOM suffix separately on each grade. |
+| `straps` | captureDp83822Straps | `fiber straps` | `p22_straps` | Capture both strap words after relatch. Record resistor modes and address. |
+| `management` | readMmd | `registers read` | `p22_collector` | Whole C22 or indirect transaction. Destructive words require the collector. |
+| `reset` | startInitialize | `recovery reset` | `p22_startup` | Five domains below. Board supplies rail, RESET_N and reference clock. |
+| `copper-link` | readLinkStatus | `link read` | `p22_link` | Copper 10/100, both duplexes. A link indication requires a peer. |
+| `negotiation` | startConfigure | `configuration apply` | `p22_copper_I_MII` | Copper AN only. Check remote advertisement, pages and pause with a compatible peer. |
+| `mdix` | startConfigure | `configuration apply` | `p22_copper_H_RMII` | Copper pair selection and partner-dependent modes. |
+| `link-loss` | startConfigureQuality | `controls quality` | `p22_copper_HF_RGMII` | Copper drop criteria and TP10CR. Correlate with partner loss. |
+| `irq` | startConfigureInterrupts | `irq configure` | `p22_collector` | Install masks and share RXFS selection. Measure INT/PWDN_N. |
+| `counters` | serviceInterrupts | `irq service` | `p22_collector` | Retain destructive samples once. Board stimulus identifies each reported cause. |
+| `mac-interface` | configureInterface | `controls interface` | `p22_clock` | Copper MII, RMII and RGMII. IF/HF FX on MII/RMII. Check pad ownership at startup. |
+| `clock-phase` | configureInterface | `controls interface` | `p22_clock` | Clock shifts, exact recipes and per-pin selection. Scope requires reference probes. |
+| `fiber-mode` | startConfigure | `configuration apply` | `p22_fiber_operations` | IF/HF only, forced FX half/full. Q14 optical peer. FX/RGMII OPEN. |
+| `fiber-fault` | startFiberRefresh | `fiber refresh` | `p22_fiber_operations` | IF/HF only. Force-link, FEF and two BMSR samples. Interrupt and peer capture required. |
+| `fiber-drive` | startConfigure | `configuration apply` | `p22_fiber_operations` | IF/HF only. LDCTRL swing codes require differential optical-board measurement. |
+| `loopback` | startLoopback | `diagnostics loopback-start` | `p22_loop_bist_loopback` | Admit only applicable medium/direction and termination. Track saved state. |
+| `bist` | startBist | `diagnostics bist-start` | `p22_loop_bist_bist` | PRBS capture and independent checker/generator. Analog 030B restoration OPEN. |
+| `tdr` | startDp83822Tdr | `diagnostics tdr` | `p22_cable` | Copper, quiet/disconnected partner. Raw phase, locations and amplitudes need a known cable. |
+| `alcd` | startDp83822Alcd | `diagnostics alcd` | `p22_cable` | Live copper partner. Preserve raw PGA and cable estimate. Distance calibration OPEN. |
+| `quality` | readSignalQuality | `controls mse` | `p22_quality_tuning` | Copper link and channel A for scoped 0218 read. Measure against known channel. |
+| `dsp` | startConfigureDp83822Tuning | `controls tuning` | `p22_quality_tuning` | Documented independent copper controls. Unscaled timers and opaque words remain source-gated. |
+| `cable-break-profile` | startCompliance | `diagnostics compliance-start` | `p22_cable_break_failures` | SNLA383 copper profile. Two endpoints for timing. Opaque restoration OPEN. |
+| `electrical` | startConfigureDp83822Tuning | `controls tuning` | `p22_quality_tuning` | Copper swing, driver and rail settings need board electrical grants. Fiber swing has its own owner. |
+| `compliance` | startCompliance | `diagnostics compliance-start` | `cli_diagnostic_transcript` | Isolated copper fixture and calibrated waveform capture. Harmonics interpretation OPEN. |
+| `repeater` | configureInterface | `controls interface` | `cli_hil_features` | RMII, copper and crossed peer wiring. Verify local and peer paths separately. |
+| `power` | startConfigurePower | `power configure` | `p22_power_pins_sfd` | Sleep and IEEE power need a continuous management clock. 0428 exit speed is writable. Deep entry/recovery OPEN. |
+| `eee` | startConfigureEee | `eee configure` | `p22_eee` | Copper AN and explicit MAC grants. No FX AN. Check partner and actual LPI on the wire. |
+| `lpi` | startConfigureEee / startInitialize | `eee configure` | `p22_eee` | Copper PCS RX clock and external MAC TX_ER. No vendor software TX force on these grades. |
+| `wol` | startConfigureDp83822Wake | `wol filter` | `p22_wol` | Quiesced RX on copper or supported FX. One selector/event owner. Confirm match and wake pin on a real peer. |
+| `led-gpio` | configurePins | `controls pins` | `p22_power_pins_sfd` | Mux and indication ownership depend on interface, SD, clocks and board loading. |
+| `sfd` | startConfigureDp83822Sfd | `controls sfd` | `p22_power_pins_sfd` | MII, 120 ns IPG and released pins. Verify TX/RX delay and optional accuracy aid on a scope. |
+
+### DP83822 field assignments
+
+The printed address and table number join each field to its original TI cell. A number before the slash selects the indirect DEVAD. **C22** selects direct MDIO. Bit ranges within a register are grouped by the procedure above. Reserved and unlisted ranges remain outside ordinary field writes.
+
+| Printed address | Access path | TI table | Bits and procedure |
+| --- | --- | --- | --- |
+| `0x0000` | C22/0x0000 | 8-1 | reset 15 ? loopback 14 ? copper-link 13,8 ? negotiation 12,9 ? power 11 ? mac-interface 10 ? compliance 7 |
+| `0x0001` | C22/0x0001 | 8-2 | copper-link 15,14,13,12,11,4,2,1 ? management 6,0 ? negotiation 5,3 |
+| `0x0002` | C22/0x0002 | 8-3 | identity 15:0 |
+| `0x0003` | C22/0x0003 | 8-4 | identity 15:10,9:4,3:0 |
+| `0x0004` | C22/0x0004 | 8-5 | negotiation 15,13,11,10,9,8,7,6,5,4:0 |
+| `0x0005` | C22/0x0005 | 8-6 | negotiation 15,14,13,11,10,9,8,7,6,5,4:0 |
+| `0x0006` | C22/0x0006 | 8-7 | negotiation 4,3,2,1,0 |
+| `0x0007` | C22/0x0007 | 8-8 | negotiation 15,13,12,11,10:0 |
+| `0x0008` | C22/0x0008 | 8-9 | negotiation 15,14,13,12,11,10:0 |
+| `0x0009` | C22/0x0009 | 8-10 | mac-interface 9,1 ? tdr 8 ? link-loss 7 ? mdix 6,5 ? negotiation 4,3:2 |
+| `0x000A` | C22/0x000A | 8-11 | link-loss 15 ? fiber-mode 14 ? negotiation 6,5 ? led-gpio 4 ? mac-interface 3,2,1,0 |
+| `0x000B` | C22/0x000B | 8-12 | dsp 12,9 ? link-loss 10,3:0 ? mdix 6,5 |
+| `0x000D` | C22/0x000D | 8-13 | management 15:14,4:0 |
+| `0x000E` | C22/0x000E | 8-14 | management 15:0 |
+| `0x000F` | C22/0x000F | 8-15 | link-loss 8:4 |
+| `0x0010` | C22/0x0010 | 8-16 | mdix 14,12 ? counters 13,11 ? quality 10,9 ? negotiation 8,4 ? irq 7 ? copper-link 6,5,2,1,0 ? loopback 3 |
+| `0x0011` | C22/0x0011 | 8-17 | power 15,14,13:12 ? dsp 11 ? loopback 9:8 ? mac-interface 4 ? irq 3,2,1,0 |
+| `0x0012` | C22/0x0012 | 8-18 | irq 15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0 |
+| `0x0013` | C22/0x0013 | 8-19 | irq 15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,0 |
+| `0x0014` | C22/0x0014 | 8-20 | counters 7:0 |
+| `0x0015` | C22/0x0015 | 8-21 | counters 15:0 |
+| `0x0016` | C22/0x0016 | 8-22 | bist 14,13,12,11,10,9 ? power 8 ? loopback 6,4:0 |
+| `0x0017` | C22/0x0017 | 8-23 | clock-phase 12,11,10,8,7 ? mac-interface 9,6,5,4,3,2,1:0 |
+| `0x0018` | C22/0x0018 | 8-24 | led-gpio 10:9,7,4,1 |
+| `0x0019` | C22/0x0019 | 8-25 | mdix 15,14 ? negotiation 13,12 ? copper-link 11 ? led-gpio 7,5 ? straps 4:0 |
+| `0x001A` | C22/0x001A | 8-26 | electrical 13,12:9 ? copper-link 7,0 ? mdix 4 |
+| `0x001B` | C22/0x001B | 8-27 | bist 15:8,7:0 |
+| `0x001C` | C22/0x001C | 8-28 | bist 10:0 |
+| `0x001E` | C22/0x001E | 8-29 | tdr 15,1,0 |
+| `0x001F` | C22/0x001F | 8-30 | reset 15,14 |
+| `0x0025` | 31/0x0025 | 8-31 | led-gpio 9,6:3,1:0 |
+| `0x0027` | 31/0x0027 | 8-32 | compliance 4,3:0 |
+| `0x003E` | 31/0x003E | 8-33 | sfd 6:4,2:0 |
+| `0x003F` | 31/0x003F | 8-34 | sfd 15:13,12:10,9:8,7:4 |
+| `0x0040` | 31/0x0040 | 8-35 | fiber-fault 13,6,5 |
+| `0x0042` | 31/0x0042 | 8-36 | clock-phase 4,3:0 |
+| `0x0101` | 31/0x0101 | 8-37 | dsp 7 |
+| `0x0106` | 31/0x0106 | 8-38 | dsp 15:12,10,7:6,3:0 |
+| `0x0107` | 31/0x0107 | 8-39 | Reserved |
+| `0x010F` | 31/0x010F | 8-40 | dsp 8 |
+| `0x0111` | 31/0x0111 | 8-41 | dsp 3:0 |
+| `0x0114` | 31/0x0114 | 8-42 | Reserved |
+| `0x0116` | 31/0x0116 | 8-43 | Reserved |
+| `0x0121` | 31/0x0121 | 8-44 | quality 14:0 |
+| `0x0122` | 31/0x0122 | 8-45 | quality 14:0 |
+| `0x0123` | 31/0x0123 | 8-46 | quality 14:0 |
+| `0x0126` | 31/0x0126 | 8-47 | dsp 14:12,11:6,5:3,2:0 |
+| `0x0129` | 31/0x0129 | 8-48 | dsp 7:4,3:0 |
+| `0x0130` | 31/0x0130 | 8-49 | dsp 11 |
+| `0x0155` | 31/0x0155 | 8-50 | alcd 15,12,11:4 |
+| `0x0170` | 31/0x0170 | 8-51 | tdr 14,13,12,10:8 |
+| `0x0171` | 31/0x0171 | 8-52 | tdr 3:0 |
+| `0x0173` | 31/0x0173 | 8-53 | tdr 15:8 |
+| `0x0177` | 31/0x0177 | 8-54 | tdr 12:8 |
+| `0x0180` | 31/0x0180 | 8-55 | tdr 15:8,7:0 |
+| `0x0181` | 31/0x0181 | 8-56 | tdr 15:8,7:0 |
+| `0x0182` | 31/0x0182 | 8-57 | tdr 15:8,7:0 |
+| `0x0183` | 31/0x0183 | 8-58 | tdr 15:8,7:0 |
+| `0x0184` | 31/0x0184 | 8-59 | tdr 15:8,7:0 |
+| `0x0185` | 31/0x0185 | 8-60 | tdr 14:8,6:0 |
+| `0x0186` | 31/0x0186 | 8-61 | tdr 14:8,6:0 |
+| `0x0187` | 31/0x0187 | 8-62 | tdr 14:8,6:0 |
+| `0x0188` | 31/0x0188 | 8-63 | tdr 14:8,6:0 |
+| `0x0189` | 31/0x0189 | 8-64 | tdr 14:8,6:0 |
+| `0x018A` | 31/0x018A | 8-65 | tdr 15,14,13,12,11,10,9,8,7,6,5,4,3,2 |
+| `0x0215` | 31/0x0215 | 8-66 | alcd 3:0 |
+| `0x021D` | 31/0x021D | 8-67 | alcd 11:0 |
+| `0x0403` | 31/0x0403 | 8-68 | fiber-drive 11:8 ? electrical 7:4,3:0 |
+| `0x0404` | 31/0x0404 | 8-69 | electrical 15:0 |
+| `0x040D` | 31/0x040D | 8-70 | electrical 4:0 |
+| `0x0410` | 31/0x0410 | 8-71 | electrical 14 |
+| `0x0416` | 31/0x0416 | 8-72 | electrical 12:8 |
+| `0x0418` | 31/0x0418 | 8-73 | electrical 13:8 |
+| `0x041F` | 31/0x041F | 8-74 | electrical 12,11:10 |
+| `0x0421` | 31/0x0421 | 8-75 | electrical 2,1:0 |
+| `0x0428` | 31/0x0428 | 8-76 | compliance 5,4 ? power 3,2 |
+| `0x0450` | 31/0x0450 | 8-77 | dsp 13 |
+| `0x0456` | 31/0x0456 | 8-78 | mac-interface 3 |
+| `0x0460` | 31/0x0460 | 8-79 | led-gpio 11:8,7:4 |
+| `0x0461` | 31/0x0461 | 8-80 | electrical 4:1 |
+| `0x0462` | 31/0x0462 | 8-81 | clock-phase 14:12,6:4 ? led-gpio 10:8,2:0 |
+| `0x0463` | 31/0x0463 | 8-82 | clock-phase 6:4 ? led-gpio 2:0 |
+| `0x0465` | 31/0x0465 | 8-83 | fiber-mode 0 |
+| `0x0467` | 31/0x0467 | 8-84 | straps 15:14,13:12,11:10,9:8,7:6,5:4,1:0 |
+| `0x0468` | 31/0x0468 | 8-85 | straps 3:2,1:0 |
+| `0x0469` | 31/0x0469 | 8-86 | led-gpio 10,9,8,6,5,4 |
+| `0x04A0` | 31/0x04A0 | 8-87 | wol 15:14,13,12,11,10:9,8,7,6,5,1,0 |
+| `0x04A1` | 31/0x04A1 | 8-88 | wol 12,7,6,5,1,0 |
+| `0x04A2` | 31/0x04A2 | 8-89 | wol 15:8,7:0 |
+| `0x04A3` | 31/0x04A3 | 8-90 | wol 15:8,7:0 |
+| `0x04A4` | 31/0x04A4 | 8-91 | wol 15:8,7:0 |
+| `0x04A5` | 31/0x04A5 | 8-92 | wol 15:8,7:0 |
+| `0x04A6` | 31/0x04A6 | 8-93 | wol 15:8,7:0 |
+| `0x04A7` | 31/0x04A7 | 8-94 | wol 15:8,7:0 |
+| `0x04A8` | 31/0x04A8 | 8-95 | wol 15:8,7:0 |
+| `0x04A9` | 31/0x04A9 | 8-96 | wol 15:8,7:0 |
+| `0x04AA` | 31/0x04AA | 8-97 | wol 15:8,7:0 |
+| `0x04AB` | 31/0x04AB | 8-98 | wol 15:8,7:0 |
+| `0x04AC` | 31/0x04AC | 8-99 | wol 15:8,7:0 |
+| `0x04AD` | 31/0x04AD | 8-100 | wol 15:8,7:0 |
+| `0x04AE` | 31/0x04AE | 8-101 | wol 15:8,7:0 |
+| `0x04AF` | 31/0x04AF | 8-102 | wol 15:8,7:0 |
+| `0x04B0` | 31/0x04B0 | 8-103 | wol 15:8,7:0 |
+| `0x04B1` | 31/0x04B1 | 8-104 | wol 15:8,7:0 |
+| `0x04B2` | 31/0x04B2 | 8-105 | wol 15:8,7:0 |
+| `0x04B3` | 31/0x04B3 | 8-106 | wol 15:8,7:0 |
+| `0x04B4` | 31/0x04B4 | 8-107 | wol 15:8,7:0 |
+| `0x04B5` | 31/0x04B5 | 8-108 | wol 15:8,7:0 |
+| `0x04B6` | 31/0x04B6 | 8-109 | wol 15:8,7:0 |
+| `0x04B7` | 31/0x04B7 | 8-110 | wol 15:8,7:0 |
+| `0x04B8` | 31/0x04B8 | 8-111 | wol 15:8,7:0 |
+| `0x04B9` | 31/0x04B9 | 8-112 | wol 15:8,7:0 |
+| `0x04BA` | 31/0x04BA | 8-113 | wol 15:8,7:0 |
+| `0x04BB` | 31/0x04BB | 8-114 | wol 15:8,7:0 |
+| `0x04BC` | 31/0x04BC | 8-115 | wol 15:8,7:0 |
+| `0x04BD` | 31/0x04BD | 8-116 | wol 15:8,7:0 |
+| `0x04BE` | 31/0x04BE | 8-117 | wol 15:8,7:0 |
+| `0x04BF` | 31/0x04BF | 8-118 | wol 15:8,7:0 |
+| `0x04C0` | 31/0x04C0 | 8-119 | wol 15:8,7:0 |
+| `0x04C1` | 31/0x04C1 | 8-120 | wol 15:8,7:0 |
+| `0x04C2` | 31/0x04C2 | 8-121 | wol 15:8,7:0 |
+| `0x04C3` | 31/0x04C3 | 8-122 | wol 15:8,7:0 |
+| `0x04C4` | 31/0x04C4 | 8-123 | wol 15:8,7:0 |
+| `0x04C5` | 31/0x04C5 | 8-124 | wol 15:8,7:0 |
+| `0x04C6` | 31/0x04C6 | 8-125 | wol 15:8,7:0 |
+| `0x04C7` | 31/0x04C7 | 8-126 | wol 15:8,7:0 |
+| `0x04C8` | 31/0x04C8 | 8-127 | wol 15:0 |
+| `0x04C9` | 31/0x04C9 | 8-128 | wol 15:0 |
+| `0x04CA` | 31/0x04CA | 8-129 | wol 15:0 |
+| `0x04CB` | 31/0x04CB | 8-130 | wol 15:0 |
+| `0x04CC` | 31/0x04CC | 8-131 | wol 5:0 |
+| `0x04D0` | 31/0x04D0 | 8-132 | lpi 14,6:5 |
+| `0x04D1` | 31/0x04D1 | 8-133 | eee 3,2,1,0 |
+| `0x04D4` | 31/0x04D4 | 8-134 | Reserved |
+| `0x04D5` | 31/0x04D5 | 8-135 | Reserved |
+| `0x04D6` | 31/0x04D6 | 8-136 | Reserved |
+| `0x3000` | 3/0x0000 | 8-137 | reset 15 ? lpi 10 |
+| `0x3001` | 3/0x0001 | 8-138 | lpi 11,10,9,8,6 |
+| `0x3014` | 3/0x0014 | 8-139 | eee 2,1 |
+| `0x3016` | 3/0x0016 | 8-140 | eee 15:0 |
+| `0x703C` | 7/0x003C | 8-141 | eee 1 |
+| `0x703D` | 7/0x003D | 8-142 | eee 1 |
+
+### DP83822 exceptional access
+
+These literal writes are valid only within the cited procedure and sequence. The linked ledger supplies the original table and exact preconditions.
+
+| Scoped action | Printed address | Word | Procedure |
+| --- | --- | --- | --- |
+| fast-rxdv-cr1 | 0x0009 | 0x0002 | clock-phase |
+| rgmii-fast-rxdv | 0x0457 | 0x0410 | clock-phase |
+| sfd-timing | 0x0456 | 0x000A | sfd |
+| rmii-entry | 0x0462 | 0x4300 | mac-interface |
+| analog-prbs-lock | 0x030B | 0x3380 | bist |
+| bist-capture-example | 0x001B | 0x807D | bist |
+| cable-break-01 | 0x001F | 0x8000 | cable-break-profile |
+| cable-break-02 | 0x000B | 0x120F | cable-break-profile |
+| cable-break-03 | 0x0101 | 0x2082 | cable-break-profile |
+| cable-break-04 | 0x0106 | 0xD4FD | cable-break-profile |
+| cable-break-05 | 0x0107 | 0x0605 | cable-break-profile |
+| cable-break-06 | 0x0126 | 0x462B | cable-break-profile |
+| cable-break-07 | 0x04D4 | 0x3322 | cable-break-profile |
+| cable-break-08 | 0x0121 | 0x0A00 | cable-break-profile |
+| cable-break-09 | 0x0122 | 0x0400 | cable-break-profile |
+| cable-break-10 | 0x0123 | 0x0200 | cable-break-profile |
+| cable-break-11 | 0x010F | 0x0100 | cable-break-profile |
+| cable-break-12 | 0x0111 | 0x6009 | cable-break-profile |
+| cable-break-13 | 0x0129 | 0x009F | cable-break-profile |
+| cable-break-14 | 0x0130 | 0x470A | cable-break-profile |
+| cable-break-15 | 0x0410 | 0x6000 | cable-break-profile |
+| cable-break-16 | 0x0416 | 0x1070 | cable-break-profile |
+| cable-break-17 | 0x0418 | 0x3F00 | cable-break-profile |
+| cable-break-18 | 0x0450 | 0x2141 | cable-break-profile |
+| cable-break-19 | 0x003F | 0xB40F | cable-break-profile |
+| cable-break-20 | 0x040D | 0x000E | cable-break-profile |
+| cable-break-21 | 0x04D1 | 0x0182 | cable-break-profile |
+| cable-break-22 | 0x001F | 0x4000 | cable-break-profile |
+| Channel A MSE read | 0x0218 | Read under collector | quality |
+
+### DP83822 reset and source dispositions
+
+| Domain | Action | Strap behavior | Effect |
+| --- | --- | --- | --- |
+| power-pin | POR or RESET_N | relatch | All domains reset; board strap levels latched. |
+| phyrcr-hard | C22 001F=8000 | relatch | Hardware-pin equivalent, relatches straps; selected despite table 8-1. |
+| phyrcr-restart | C22 001F=4000 | retain | Restart digital logic; register settings retained, no strap reload. Inferred interpretation of soft reset in §7.4.4.2. |
+| bmcr-pcs | C22 0000[15]=1 | retain | PCS reset; vendor registers retained and straps unchanged. Unspecified direct PCS membership requires fresh owned-field observations. |
+| mmd-pcs | DEVAD 3 offset 0000[15]=1 | no documented relatch | Reset MMD 3, MMD 7 and PCS, retaining vendor fields. Invalidate standard EEE observations and any PCS-dependent state. |
+
+| Source question | Procedure | Software disposition | Outstanding evidence |
+| --- | --- | --- | --- |
+| reset-selection | reset | Use resetDomains, re-read owned direct fields and mark §7.4.4.2 digital restart as inferred. | Confirm strap changes, five retention domains and optical recovery using TI clarification or identified board traces. |
+| regcr-functions | management | Use only address function 00 and data function 01; preserve exact direct-only selector exclusions. 0C50 is data. Restrict 04D4 to the separately cited cable-break profile. | Confirm post-increment and vendor upper range on silicon or with TI. |
+| rmii-transition | mac-interface | Preflight high fields [14:12]/[10:8], retain lower [6:4]/[2:0], restore compatible owned fields after restart (inferred). On exit, masked [10:8]=0 before restart is inferred. | Measure follower clock direction and both transitions under distinct strap/software entry with existing pin owners. |
+| phase-width | clock-phase | Limit code to four bits and model bit 4 as a separate action; example 2→9 is a relative 28 ns shift. | Request trigger/order and width clarification; measure XI/TX_CLK at both endpoints. |
+| fast-rxdv-profile | clock-phase | Limit 0410 to the documented RGMII measurement condition with 0009=0002; treat latency as typical and preserve incompatible CR1 owners. | Obtain TI restoration instructions and identify fixture timing on both paths. |
+| fiber-interface | fiber-mode | Leave this combination open and test zero-I/O rejection of I/H FX; separate generic copper RGMII from P4 MAC admission. | Obtain explicit exact-part applicability or an identified optical RGMII trace with recorded clocks. |
+| fiber-observation | fiber-mode | Do not restart during periodic observation. Admit explicit digital restart then two collector BMSR reads; retain both. Treat lack of PHYSTS change tracking and no-SD soft reset mapping as inferred. | Capture link removal/return, BMSR and PHYSTS with and without active SD at Q14. |
+| fx-control | fiber-fault | Position bit 14 as 4000. Keep force-100 indication distinct from an observed healthy link; copper applicability open. | Confirm scope of 0040[13] with TI and compare FEF/force traces on each F grade. |
+| counter-threshold | counters | Retain the raw count and actual MISR event. Derive no numeric half-full alarm or rate from the contradiction. | Obtain TI clarification or measure when the event asserts. |
+| stray-led-name | led-gpio | Route access to the BMSR collector; avoid incidental reads to reset the output. | Measure which read clears the indicated LED. |
+| timers-and-raw-fields | dsp | Preserve named raw fields and published recipe. Infer neither safe arbitrary settings nor a 0124 alias. Fast AN timer table omits units. | Obtain per-field legal ranges, units, integration limits and TI clarification for missing cells. |
+| analog-bist | bist | Use 0016[11] lock, [10] read-clear loss, [9] generator active. Report raw IPG and capture bit 15 separately from count readback. Keep 030B opaque. | Confirm restoration of 030B and exact IPG units, and measure generator/checker across a bounded error interval. |
+| tdr-amplitude | tdr | Retain seven-bit samples, invalid samples, polarity and excess flags without a physical amplitude conversion. | Request the supported scaling and verify known open/short/cross/quiet fixtures with calibrated cable. |
+| alcd-scale | alcd | Collect raw per-test data and mark uncertain freshness. Do not infer a cable length or recovery duration. | Get TI procedure, error bounds, timeout/abort and representative known cable measurements. |
+| cable-break-restore | cable-break-profile | Restrict every word to its ordered copper fixture profile. Coordinate other control owners, including 003F and optional EEE. Do not reuse values as defaults or independent writes. | Confirm reset/replay, applicability by silicon revision and interruptible cleanup before admitting an executing procedure. |
+| harmonics | compliance | Keep repetitive one as a documented lab test pattern. Block the proposed harmonic compliance verdict. | Obtain a corrected DP83822 harmonic procedure with the applicable test fixture. |
+| power-exit | power | Require IEEE down before deep entry; separate the selection, elapsed wait, positive readiness and recovery capabilities. | Confirm the exit path and timing from a known power state with the wired pin/MDIO and TI. |
+| wol-bit-mask | wol | Preserve [6], leave setter gated. Track [12], MISR2[1] enable and [9] event; use 0800 only for an admitted wake-clear action. | Seek TI definition of [6] and capture wake-source and level-clear behavior for each wiring. |
+| ptp-default | sfd | Keep default routing unassigned. Scope 0456=000A to MII because bit 3 selects a 120 ns minimum IPG. Optional WoL affects RXFS[12]. | Confirm routing after reset and qualify SFD timing/restore with both WoL choices. Obtain a source-backed SFD setup for RMII/RGMII. |
+| source-gaps | management | Keep gaps explicit and omit all three from ordinary writes; retain whole-word exceptions only in their cited recipe. | Seek corrected authoritative cells before admitting any general access. |
+| eee-control | eee | Keep exact vendor and MMD observations with bypass state, constrain advertising to copper AN and use the documented MAC TX_ER route. No legacy 04D1[12] grant. | Verify both strap paths, AN advertisement and negotiated LPI on a capable partner. |
+| wol-mac-order | wol | Use the DP83822 input octets and literal words in wireExamples. Apply password and pattern mappings independently. | Request TI clarification of MAC byte labels and check recognition and rejection with asymmetric octets on each qualified medium. |
+| misr-enable-retention | irq | Keep desired enables across collector reads and track installation as uncertain. Route the event byte and partial samples through the collector. Do not infer rearm timing or a lossless interval. | Ask TI whether reading clears enable bits. On an identified fixture distinguish retained, cleared and explicitly rearmed masks using successive independent events. |

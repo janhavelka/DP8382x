@@ -376,6 +376,12 @@ public:
   /// @param[out] output Complete result on OK; unchanged on failure.
   /// @return Core delivery status; OK does not mean the delivered operation succeeded.
   Status takeResult(OperationToken token, OperationResult& output) noexcept;
+  /// @brief Deliver a terminal core result with the frozen exact-part match evidence.
+  /// @param[in] token Matching admitted operation token.
+  /// @param[out] output Terminal core result when delivery succeeds.
+  /// @param[out] filter DP83822 match image at that token's termination.
+  /// @return Delivery status. A failed delivery leaves both outputs unchanged.
+  Status takeResult(OperationToken token, OperationResult& output, Dp83822WakeSnapshot& filter) noexcept;
   /// @brief Cancel locally without MDIO; retained effects/restoration barrier survive.
   /// @param[in] token Exact operation token.
   /// @return Core cancellation status or BUSY; no hardware rollback is implied.
@@ -648,7 +654,7 @@ private:
         &DP8382x::startConfigureCableAutorun, &DP8382x::startCableAutorunAcquire,
         &DP8382x::startConfigureInterrupts, &DP8382x::startInterruptTest, &DP8382x::stopInterruptTest,
         &DP8382x::startConfigurePower, &DP8382x::startConfigureEee,
-        &DP8382x::startConfigureWake, &DP8382x::acknowledgeWake,
+        &DP8382x::startConfigureWake, &DP8382x::startConfigureDp83822Wake, &DP8382x::startConfigureDp83822Sfd, &DP8382x::acknowledgeWake,
         &DP8382x::startConfigureQuality, &DP8382x::startConfigureAnalog, &DP8382x::startConfigureDp83822Tuning,
         &DP8382x::startDp83822Tdr, &DP8382x::startDp83822Alcd,
         &DP8382x::startCompliance, &DP8382x::stopCompliance, &DP8382x::startCollisionTest,
@@ -663,9 +669,10 @@ private:
   template<auto Method>
   static constexpr bool requiresFeatureSilence() noexcept {
     return oneOfProcedures<Method, &DP8382x::startFiberRefresh, &DP8382x::stopLoopback, &DP8382x::stopBist, &DP8382x::stopCableTest,
-        &DP8382x::startConfigureEee, &DP8382x::startCompliance, &DP8382x::stopCompliance,
+        &DP8382x::startConfigureEee, &DP8382x::startConfigureDp83822Sfd, &DP8382x::startCompliance, &DP8382x::stopCompliance,
         &DP8382x::startCalibrationRecovery>();
   }
+  Status takeFeatureResult(OperationToken token, OperationResult& output, Dp83822WakeSnapshot* filter) noexcept;
   bool verifiedSettings() const noexcept;
   void refreshAgreement() noexcept;
   template<class Call> Status stoppedRaw(RawBatchReceipt* receipt, Call call) noexcept;

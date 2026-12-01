@@ -19,7 +19,7 @@ Status pinSyntax(const PinSettings& settings) noexcept {
     return Status::Error(Err::INVALID_PARAM,"Invalid pin/global encoding",static_cast<int32_t>(ParamDetail::ENUM_VALUE));
   }
   for (const auto& pin:settings.pins) {
-    if (pin.function>PinFunction::LOW7 || pin.source>LedSource::PRBS_ERROR ||
+    if (pin.function>PinFunction::DEFAULT_MUX || pin.source>LedSource::PRBS_ERROR ||
         pin.polarity>LedPolarity::ACTIVE_HIGH || pin.drive>LedDrive::HIGH) {
       return Status::Error(Err::INVALID_PARAM,"Invalid LED encoding",static_cast<int32_t>(ParamDetail::ENUM_VALUE));
     }
@@ -46,7 +46,14 @@ uint16_t muxValue(PinFunction function) noexcept {
     default: return 0;
   }
 }
-int pinWord(uint16_t address) noexcept {
+int pinWord(uint16_t address, bool p22) noexcept {
+  if (p22) {
+    // First five indices are common. The last three observed registers are DP83822 specific.
+    if (address == 0x0462) { return 5; }
+    if (address == 0x0463) { return 6; }
+    if (address == 0x000A) { return 7; }
+    if (address >= 0x0302 && address <= 0x0306) { return -1; }
+  }
   constexpr uint16_t addresses[]={0x0018,0x0019,0x0025,0x0460,0x0469,0x0302,0x0303,0x0304,0x0305,0x0306};
   for (unsigned i=0;i<10U;++i) { if (addresses[i]==address) { return static_cast<int>(i); } }
   return -1;
@@ -61,10 +68,14 @@ bool prefixComplete(const MdioBatch& batch,const BatchResult& receipt,uint8_t la
 }
 
 Status DP8382x::_validatePins(const PinSettings& settings) const noexcept {
-  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
   const auto syntax=pinSyntax(settings); if (!syntax.ok()) { return syntax; }
   if (!settings.maintenanceAdmitted || !settings.macStopped || !settings.outputsQuiesced) {
     return pinConfig("Pin changes require stopped MAC and quiesced output admission");
+  }
+  if (isDp83822(_config.variant)) { return _validateDp83822Pins(settings); }
+  if (settings.enhancedLinkOwned || settings.led0ActivityOwned) { return _unsupportedFeature(); }
+  for (const auto& pin : settings.pins) {
+    if (pin.function == PinFunction::DEFAULT_MUX) { return _unsupportedFeature(); }
   }
   const bool a=isA(_config.variant);
   const bool basic=_identity.mode==OperatingMode::BASIC;
@@ -168,10 +179,139 @@ Status DP8382x::_validatePins(const PinSettings& settings) const noexcept {
   return Status::Ok();
 }
 
+// SNLS505H tables 5-1, 7-10 and 8-24/25/31/79/81/82/86. The four
+// LED indices refer to LED_0, LED_1, COL and RX_D3. Only one pad can use MLED.
+Status DP8382x::_validateDp83822Pins(const PinSettings& s) const noexcept {
+  const auto board = _dp83822BoardStatus();
+  if (!board.ok()) { return board; }
+  const bool led0 = s.pins[0].function == PinFunction::LED;
+  const bool mledCol = s.pins[2].function == PinFunction::LED;
+  if ((led0 && mledCol) || (s.led0SwapOwned && !led0 && !mledCol) || s.led1ClockOverride) {
+    return pinConfig("Incompatible DP83822 MLED or clock ownership");
+  }
+  Dp83822Straps straps{};
+  decodeDp83822Straps(_straps,straps);
+  for (unsigned pin = 0; pin < 4; ++pin) {
+    const auto& setting = s.pins[pin];
+    const auto role = setting.function;
+    if (role != PinFunction::LED && (setting.source != LedSource::LINK ||
+        setting.drive != LedDrive::NORMAL || setting.polarity != LedPolarity::PRESERVE)) {
+      return pinConfig("Source, polarity and drive require an LED");
+    }
+    if (role == PinFunction::UNOWNED) { continue; }
+    if (!(s.availableMask & (1U << pin))) { return pinConfig("Board owns the requested pad"); }
+    if ((pin == 0 && _sfdUses(Dp83822SfdPin::LED0)) || (pin == 1 && _sfdUses(Dp83822SfdPin::GPIO1)) ||
+        (pin == 2 && _sfdUses(Dp83822SfdPin::COL))) { return pinConfig("SFD owns the requested pad"); }
+    if (pin == 0 && !led0) { return pinConfig("LED0 only admits MLED here"); }
+    if (role != PinFunction::LED && role != PinFunction::LOW6 &&
+        role != PinFunction::HIGH && role != PinFunction::DEFAULT_MUX) {
+      return pinConfig("Use the owning DP83822 feature for this mux function");
+    }
+    if (pin == 1 && (!s.led1ClockUnused || straps.signalDetect || _config.dp83822SignalDetectWired)) {
+      return pinConfig("GPIO1 is required for clock or signal detect");
+    }
+    if (pin == 2 && (_config.interface == MacInterface::MII && !s.colUnused)) {
+      return pinConfig("MII collision pad requires a release grant");
+    }
+    if (pin == 2 && ((mledCol && (setting.polarity != LedPolarity::PRESERVE || setting.drive != LedDrive::NORMAL)) ||
+        (_interface.desiredValid && _interface.desired.collisionFullDuplex) ||
+        (_eee.desiredValid && _eee.desired.txErPinOwned && _eee.desired.txErPin == Dp83822TxErPin::COL))) {
+      return pinConfig("GPIO2 MLED polarity uses MLEDCR and the pad must be free");
+    }
+    if (pin == 3 && (_config.interface != MacInterface::RMII || _p22MuxValid)) {
+      return pinConfig("RX_D3 remains with the data or RMII transition owner");
+    }
+    if ((pin && _interface.desiredValid && _interface.desired.gpioClock[pin-1] != Dp83822ClockSource::UNOWNED) ||
+        (_wake.desiredValid && ledIndex(_wake.desired.route) == pin)) {
+      return pinConfig("GPIO conflicts with a clock or wake route");
+    }
+    if (pin == 1 || pin == 3) {
+      const auto shift = pin == 1 ? 0U : 8U;
+      const unsigned mux = role == PinFunction::LED ? 1U : role == PinFunction::HIGH ? 7U : role == PinFunction::LOW6 ? 6U : 0U;
+      if (((_config.dp83822Ioctrl1OwnedValue ^ (mux << shift)) & _config.dp83822Ioctrl1OwnedMask & (7U << shift)) != 0U) {
+        return pinConfig("Board-owned IOCTRL1 conflicts with the requested mux");
+      }
+    }
+  }
+  return Status::Ok();
+}
+
+bool DP8382x::_dp83822PinRow(uint8_t row,uint16_t& address,uint16_t& mask,uint16_t& value,bool verifyOnly) const noexcept {
+  const auto& s = _pins.desired;
+  const auto led = [&](unsigned i) { return s.pins[i].function == PinFunction::LED; };
+  mask = value = 0;
+  switch (row) {
+    case 0:
+      address = 0x25;
+      if (led(0) || led(2)) {
+        const auto pin = led(0) ? 0U : 2U;
+        mask = 0x007B;
+        value = static_cast<uint16_t>((static_cast<unsigned>(s.pins[pin].source) << 3U) | (led(0) ? 3U : 0U));
+      }
+      if (s.led0SwapOwned) { mask |= 0x0200; if (s.led0Swap) { value |= 0x0200; } }
+      break;
+    case 1:
+      address = 0x0460;
+      if (led(1)) { mask = 0x0F00; value = static_cast<uint16_t>(static_cast<unsigned>(s.pins[1].source) << 8U); }
+      if (led(3)) { mask |= 0x00F0; value |= static_cast<uint16_t>(static_cast<unsigned>(s.pins[3].source) << 4U); }
+      break;
+    case 2:
+      address = 0x19;
+      if (s.stretchOwned) { mask = 0x80; value = s.stretchBypass ? 0x80 : 0; }
+      if (s.led0ActivityOwned) { mask |= 0x20; if (!s.led0Activity) { value |= 0x20; } }
+      break;
+    case 3: case 4:
+      address = row == 3 ? 0x18 : 0x0469;
+      if (row == 3 && s.blinkOwned) { mask = 0x0600; value = static_cast<uint16_t>(s.blinkCode << 9U); }
+      for (unsigned i : {0U,1U,3U}) {
+        if (!led(i) || (row == 3) != (i == 0)) { continue; }
+        const unsigned shift = i == 1 ? 8U : 4U;
+        const uint16_t enable = static_cast<uint16_t>(1U << shift);
+        const uint16_t level = i == 0 ? 2U : static_cast<uint16_t>(2U << shift);
+        const uint16_t polarity = i == 0 ? 0x80U : static_cast<uint16_t>(4U << shift);
+        mask |= enable | level;
+        if (s.pins[i].drive == LedDrive::HIGH) { value |= level; }
+        if (verifyOnly && s.pins[i].drive != LedDrive::NORMAL) { value |= enable; }
+        if (s.pins[i].polarity != LedPolarity::PRESERVE) {
+          mask |= polarity;
+          if (s.pins[i].polarity == LedPolarity::ACTIVE_HIGH) { value |= polarity; }
+        }
+      }
+      break;
+    case 5:
+      address = 0x0A;
+      if (s.enhancedLinkOwned) { mask = 0x10; value = s.enhancedLink ? 0x10 : 0; }
+      break;
+    case 6: case 7: case 8: {
+      const unsigned i = row - 5U;
+      const auto role = s.pins[i].function;
+      if (role == PinFunction::UNOWNED) { return false; }
+      const unsigned shift = i == 3 ? 8U : 0U;
+      address = i == 2 ? 0x0463 : 0x0462;
+      mask = static_cast<uint16_t>(7U << shift);
+      const unsigned mux = role == PinFunction::LED ? 1U : role == PinFunction::HIGH ? 7U : role == PinFunction::LOW6 ? 6U : 0U;
+      value = static_cast<uint16_t>(mux << shift);
+      break;
+    }
+    case 10: case 11:
+      address = row == 10 ? 0x18 : 0x0469;
+      if (!verifyOnly) {
+        if (row == 10 && led(0) && s.pins[0].drive != LedDrive::NORMAL) { mask = 0x10; }
+        if (row == 11 && led(1) && s.pins[1].drive != LedDrive::NORMAL) { mask |= 0x100; }
+        if (row == 11 && led(3) && s.pins[3].drive != LedDrive::NORMAL) { mask |= 0x10; }
+        value = mask;
+      }
+      break;
+    default: break;
+  }
+  return mask != 0;
+}
+
 bool DP8382x::_pinRowValue(uint8_t row,uint16_t& address,uint16_t& mask,uint16_t& value,bool verifyOnly) const noexcept {
   // SNLS647I tables 8-42/49/85/89 define the LED fields; tables 8-73..77
   // define clock and per-pin mux access. Prepare source/value before enabling
   // the output function; all RMW masks exclude reserved and unrelated fields.
+  if (isDp83822(_config.variant)) { return _dp83822PinRow(row,address,mask,value,verifyOnly); }
   const auto& s=_pins.desired; mask=value=0;
   const bool a=isA(_config.variant);
   const bool led0=s.pins[0].function==PinFunction::LED;
@@ -275,8 +415,8 @@ void DP8382x::_pinPassCost(bool verifyOnly,uint32_t& frames,uint32_t& callbacks)
       callbacks+=verifyOnly?1U:2U;
     }
   }
-  if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && settings.pins[0].function==PinFunction::LED) { frames+=4; ++callbacks; }
-  if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && settings.pins[3].function==PinFunction::LED) { frames+=4; ++callbacks; }
+  if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && settings.pins[0].function==PinFunction::LED) { frames+=4; ++callbacks; }
+  if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && settings.pins[3].function==PinFunction::LED) { frames+=4; ++callbacks; }
   if (settings.pins[1].function!=PinFunction::UNOWNED && _identity.mode==OperatingMode::ENHANCED) { frames+=4; ++callbacks; }
 }
 
@@ -295,8 +435,8 @@ void DP8382x::_beginPins(bool verifyOnly) noexcept {
     _pinStep=PinStep::INTERFACE;
   } else if (_pins.desired.pins[1].function!=PinFunction::UNOWNED && _identity.mode==OperatingMode::ENHANCED && !_pins.desired.led1ClockOverride) {
     _pinStep=PinStep::CLOCK_STATUS;
-  } else if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[0].function==PinFunction::LED) { _pinStep=PinStep::MUX0; }
-  else if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[3].function==PinFunction::LED) { _pinStep=PinStep::MUX3; }
+  } else if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[0].function==PinFunction::LED) { _pinStep=PinStep::MUX0; }
+  else if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[3].function==PinFunction::LED) { _pinStep=PinStep::MUX3; }
   else { _nextPinRow(); }
   if (_pinStep==PinStep::COMPLETE) { _finishPins(Status::Ok()); }
 }
@@ -320,7 +460,7 @@ MdioBatch DP8382x::_pinsBatch() const noexcept {
 }
 
 void DP8382x::_retainPinWord(uint16_t address,uint16_t value) noexcept {
-  const int index=pinWord(address);
+  const int index=pinWord(address,isDp83822(_config.variant));
   if (index>=0) { _pins.raw[index]=value; _pins.validMask|=static_cast<uint16_t>(1U<<index); }
   // Raw and owner-routed reads arrive at this same boundary. Contradictory
   // mux/strap evidence withdraws IRQ/WoL proof even without a pin profile.
@@ -360,11 +500,11 @@ void DP8382x::_retainPinWord(uint16_t address,uint16_t value) noexcept {
       prerequisiteMask=0x0020; prerequisiteValue=_config.interface==MacInterface::RMII?0x0020:0;
     }
     prerequisiteProved|=_pinStep!=PinStep::INTERFACE;
-  } else if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && address==0x0303U && _pins.desired.pins[0].function==PinFunction::LED) {
+  } else if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && address==0x0303U && _pins.desired.pins[0].function==PinFunction::LED) {
     prerequisiteMask=7;
     prerequisiteProved|=_pinStep==PinStep::MUX3 || _pinStep==PinStep::APPLY ||
         _pinStep==PinStep::VERIFY || _pinStep==PinStep::COMPLETE || (_pinStep==PinStep::CLOCK_STATUS && _pinRow==6U);
-  } else if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && address==0x0306U && _pins.desired.pins[3].function==PinFunction::LED) {
+  } else if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && address==0x0306U && _pins.desired.pins[3].function==PinFunction::LED) {
     prerequisiteMask=7;
     prerequisiteProved|=_pinStep==PinStep::APPLY || _pinStep==PinStep::VERIFY ||
         _pinStep==PinStep::COMPLETE || (_pinStep==PinStep::CLOCK_STATUS && _pinRow==6U);
@@ -417,7 +557,7 @@ Status DP8382x::_advancePins(Status status,bool called,const MdioBatch& batch) n
   const auto readIndex=static_cast<uint8_t>(batch.frameCount>=4U?3U:0U);
   const bool readValid=called && prefixComplete(batch,receipt,readIndex);
   const auto address=batch.frameCount>=4U?batch.frames[1].value:uint16_t{batch.frames[0].registerAddress};
-  const int index=pinWord(address);
+  const int index=pinWord(address,isDp83822(_config.variant));
   if (index>=0 && !readValid) { _pins.validMask&=static_cast<uint16_t>(~(1U<<index)); }
   if (called) {
     ++_pinResult.transactions; _pinResult.primary=receipt.status; _pinResult.release=receipt.releaseStatus;
@@ -448,8 +588,8 @@ Status DP8382x::_advancePins(Status status,bool called,const MdioBatch& batch) n
   if (!status.ok()) { return _finishPins(status); }
   if (_pinResult.mismatch.valid) { return _finishPins(Status::Error(Err::CONFIG_MISMATCH,"Pin readback mismatch")); }
   const auto prerequisiteNext=[&]() noexcept {
-    if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[0].function==PinFunction::LED) { _pinStep=PinStep::MUX0; }
-    else if (!isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[3].function==PinFunction::LED) { _pinStep=PinStep::MUX3; }
+    if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[0].function==PinFunction::LED) { _pinStep=PinStep::MUX0; }
+    else if (!isDp83822(_config.variant) && !isA(_config.variant) && _config.variant!=Variant::DP83825I && _pins.desired.pins[3].function==PinFunction::LED) { _pinStep=PinStep::MUX3; }
     else { _nextPinRow(); }
   };
   switch (_pinStep) {
@@ -457,7 +597,10 @@ Status DP8382x::_advancePins(Status status,bool called,const MdioBatch& batch) n
       // Tables 5-1/8-41: a board declaration or read-only mux default cannot
       // prove current LED2/3 availability. RC status enters the sole collector.
       if (_config.variant==Variant::DP83825I && _clockRoleMismatch().valid) { return _finishPins(pinConfig("RMII clock role changed")); }
-      if (_config.variant!=Variant::DP83825I && (receipt.frames[readIndex].value&0x0020U)!=(_config.interface==MacInterface::RMII?0x0020U:0U)) {
+      if (isDp83822(_config.variant) && _interface.observedInterface != _config.interface) {
+        return _finishPins(pinConfig("Observed DP83822 interface differs from pin wiring"));
+      }
+      if (!isDp83822(_config.variant) && _config.variant!=Variant::DP83825I && (receipt.frames[readIndex].value&0x0020U)!=(_config.interface==MacInterface::RMII?0x0020U:0U)) {
         return _finishPins(pinConfig("Observed interface differs from pin-profile wiring"));
       }
       if (_pins.desired.pins[1].function!=PinFunction::UNOWNED && _identity.mode==OperatingMode::ENHANCED && !_pins.desired.led1ClockOverride) {
@@ -515,9 +658,9 @@ Status DP8382x::configurePins(const PinSettings& settings,PinResult& result,cons
   IoBudget remaining=budget;
   while (_pinStep!=PinStep::COMPLETE) {
     const auto batch=_pinsBatch(); const auto before=_pinResult.attemptedFrames;
-    const auto reserve=(isA(_config.variant) || _config.variant==Variant::DP83825I) &&
+    const auto reserve=(isDp83822(_config.variant) || isA(_config.variant) || _config.variant==Variant::DP83825I) &&
         _pinResult.transactions==0U ? bound : 0U;
-    bool called=false; const auto status=_execute(batch,remaining,&called,false,Traffic::MANAGED,32,reserve);
+    bool called=false; const auto status=_execute(batch,remaining,&called,false,isDp83822(_config.variant)?Traffic::DP83822_MANAGED:Traffic::MANAGED,32,reserve);
     _advancePins(status,called,batch);
     remaining.maxFrames-=_pinResult.attemptedFrames-before;
   }
@@ -532,8 +675,9 @@ Status DP8382x::configurePins(const PinSettings& settings,PinResult& result,cons
 
 PinSnapshot DP8382x::pinsSnapshot() const noexcept {
   auto snapshot=_pins;
+  snapshot.variant=_config.variant;
   if (!snapshot.desiredValid) { return snapshot; }
-  if (snapshot.desired.pins[1].function!=PinFunction::UNOWNED && !_led1RouteVerified()) {
+  if (!isDp83822(_config.variant) && snapshot.desired.pins[1].function!=PinFunction::UNOWNED && !_led1RouteVerified()) {
     snapshot.trust=ConfigurationTrust::DIRTY; snapshot.observedStale=true;
   }
   if (snapshot.desired.pins[0].function==PinFunction::CLOCK && _interface.trust!=ConfigurationTrust::VERIFIED) {

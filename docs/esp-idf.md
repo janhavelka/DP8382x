@@ -795,3 +795,7 @@ under application control. A native startup that opts into a software interface
 transition must supply the same exclusive pin, stopped-MAC and stable clock
 grants as the portable owner. [Fixture build](../test/esp_idf/adapter_link/README.md)
 and [interface prerequisites](interface-clock.md)
+
+### DP83822 optional controls
+
+Run power, EEE and MAC TX_ER, wake filters, LED/GPIO and MII SFD through the serialized application owner during the maintenance window. Keep `esp_eth` stopped during an admitted reset or pad change. The board supplies clock continuity, pin release and traffic drain. The P4 adapter supports the qualified MII/RMII configurations and rejects RGMII. SDK power control stays under the existing owner fence. A linked board-disabled image does not measure electrical effects. [Variant and medium scope](variants.md)

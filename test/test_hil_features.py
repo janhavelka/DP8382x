@@ -43,6 +43,17 @@ class FeaturePlanTests(unittest.TestCase):
                  for name in re.findall(r"`([^\x60]+)`", line.split("|")[1])}
         self.assertEqual(cases, feature_modules().keys())
 
+    def test_old_dp83822_feature_declaration_keeps_its_gate(self):
+        old = dict(case="power-ieee", mode="none", polling="exclusive", board="compiled-older",
+                   authorization="offline", peer="", peer_profile="", cable="", power_record="",
+                   previous_boot=None, intervention_timeout_ms=1000, reinitialize=True)
+        expected = dict(variant="DP83822IF", interface="MII", medium="copper", target="host", backend="sim-mdio")
+        old_plan = runner.Campaign(old, expected)
+        self.assertEqual(old_plan.baseline, ())
+        self.assertIn("exact-part baseline", old_plan.feature_gate())
+        with self.assertRaises(runner.ProtocolError):
+            runner.Campaign(dict(old, control_profile="dp83822"), dict(expected, variant="DP83825I"))
+
     def test_feature_scheduler_matches_cli_command_tables(self):
         modes = {}
         for path in (ROOT / "examples/common").glob("Dp8382xCli*Commands.inc"):
@@ -121,6 +132,61 @@ class CompiledFeatureTests(unittest.TestCase):
                     with self.subTest(role=role, case=name):
                         result, data, raw = self.run_case(name, "-p25-" + role, args)
                         self.assertEqual((result, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
+
+    def test_p22_optional_campaigns_and_replay(self):
+        for variant in ("DP83822I", "DP83822IF", "DP83822H", "DP83822HF"):
+            media = ("copper", "fiber") if variant.endswith("F") else ("copper",)
+            for medium in media:
+                args = ["--fixture-variant", variant, "--variant", variant, "--interface", "MII",
+                        "--operating-mode", "none", "--medium", medium, "--fixture-medium", medium,
+                        "--power-record", "sim-independent-clock", "--peer", "sim-peer",
+                        "--peer-profile", "an-100-full", "--cable", "sim-link"]
+                cases = ("wol-pattern",) if medium == "fiber" else (
+                    "power-sleep", "power-passive", "power-ieee", "eee", "lpi", "wol-pattern", "pins", "sfd")
+                for name in cases:
+                    with self.subTest(variant=variant, medium=medium, name=name):
+                        code, data, raw = self.run_case(name, f"-{variant}-{medium}", args)
+                        self.assertEqual((code, data["verdict"]), (0, "PASS"), (data["issues"], data["cases"]))
+                        self.assertEqual(data["cases"][0]["restoration"]["verdict"], "PASS")
+                        self.assertEqual(replay(data, decoded(raw)), "PASS")
+                        if variant == "DP83822I":
+                            command, key = {"wol-pattern": ("wol.filter-status", "mask_verified"),
+                                "pins": ("controls.pins-status", "trust"), "sfd": ("controls.sfd-status", "valid"),
+                                "eee": ("eee.read", "control_valid"), "lpi": ("eee.read", "tx_er_valid")
+                                }.get(name, ("power.read", "biscr_valid"))
+                            line = next(r for r in row_lines(raw) if f"cmd={command}".encode() in r.split()
+                                        and f"{key}=1".encode() in r.split())
+                            self.assertNotEqual(replay(data, decoded(raw.replace(line, line.replace(
+                                f" {key}=1".encode(), f" {key}=0".encode()), 1))), "PASS")
+
+    def test_p22_wake_requires_same_boot_and_restoration(self):
+        args = ["--fixture-variant", "DP83822I", "--variant", "DP83822I", "--interface", "MII",
+                "--operating-mode", "none", "--medium", "copper", "--peer", "sim-source", "--cable", "sim-path"]
+        code, data, raw = self.run_case("wol-pattern", "-missing-restore", args)
+        self.assertEqual(code, 0)
+        lines = row_lines(raw)
+        restore = max(i for i, line in enumerate(lines) if b"cmd=wol.filter" in line.split())
+        self.assertEqual(replay(data, decoded(b"".join(lines[:restore]))), "INCONCLUSIVE")
+        row = lines[restore]
+        boot = re.search(rb" boot=(\d+) ", row)
+        self.assertIsNotNone(boot)
+        other_boot = b" boot=" + str(int(boot[1]) + 1).encode() + b" "
+        self.assertEqual(replay(data, decoded(raw.replace(row, row.replace(boot[0], other_boot)))), "INCONCLUSIVE")
+
+    def test_p22_optional_campaign_prerequisites(self):
+        args = ["--fixture-variant", "DP83822HF", "--variant", "DP83822HF", "--interface", "MII",
+                "--operating-mode", "none", "--medium", "copper"]
+        for name, suffix, extra in (("lpi", "-missing-peer", ["--cable", "sim-pad"]), ("power-ieee", "-missing-clock", []),
+                                    ("wol-pattern", "-missing-source", []), ("pins", "-missing-wiring", []),
+                                    ("power-deep", "-deep", ["--power-record", "sim-recovery"]),
+                                    ("sfd", "-wrong-interface", ["--interface", "RMII", "--rmii-role", "leader",
+                                                                "--fixture-rmii-role", "leader"]),
+                                    ("eee", "-fiber", ["--medium", "fiber", "--fixture-medium", "fiber"])):
+            with self.subTest(name=name):
+                code, data, raw = self.run_case(name, suffix, args + extra)
+                self.assertEqual((code, data["cases"][0]["verdict"]), (2, "BLOCKED"), data["issues"])
+                self.assertEqual(len(row_lines(raw)), 1)
+                self.assertEqual(replay(data, decoded(raw)), "INCONCLUSIVE")
 
     def test_p22_loopback_and_repeater_replay(self):
         for name in ("loopback-mii", "loopback-pcs-in", "loopback-pcs-out", "loopback-external",

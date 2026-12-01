@@ -14,6 +14,29 @@ class ControlTranscript(unittest.TestCase):
         self.assertEqual(result["primary"], primary, result)
         return result
 
+    def test_dp83822_filter_sfd_and_passive_power(self):
+        pattern = b"0123456789ABCDEF" * 4
+        for grade in ("I", "H", "IF", "HF"):
+            rows, result = self.run_controls(
+                b"wol configure magic status 1 level 0 00:17:83:F3:A1:38\n"
+                b"wol filter 3 12 FF00FFFFFFFFFFFF " + pattern + b" " + b"00"*32 +
+                b"\nwol read\ncached transport\nwol filter-status\ncached transport\n"
+                b"controls sfd gpio2 led0 2 6 1\ncontrols sfd-status\n"
+                b"power configure normal 2 0 50\npower read\n",
+                "--variant", "DP83822" + grade, "--mii", "--trace-writes")
+            for n in range(1, 11):
+                self.terminal(rows, n)
+            self.assertEqual(self.terminal(rows, 5)["pattern_valid"], str(0xFFFFFFFF))
+            self.assertEqual(self.terminal(rows, 5)["mask_verified"], "1")
+            self.assertEqual(self.terminal(rows, 5)["pattern_verified"], "1")
+            self.assertEqual(self.terminal(rows, 4)["attempted"], self.terminal(rows, 6)["attempted"])
+            self.assertEqual(self.terminal(rows, 7)["reset_complete"], "1")
+            self.assertEqual(self.terminal(rows, 8)["ptppsel"], str(0x73))
+            self.assertEqual(self.terminal(rows, 10)["requested_sleep"], "2")
+            self.assertIn(b"mdio-write 1f 04a8 2301", result.stderr)
+            self.assertNotIn(pattern, b"\n".join(line for line in result.stdout.splitlines()
+                                                   if line.startswith(b"@DP8382X")))
+
     def test_irq_policy_stimulus_and_single_service(self):
         rows, result = self.run_controls(
             b"irq configure 0x20 2 wake intr 2\nirq status\nirq test-start\n"

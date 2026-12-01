@@ -393,6 +393,26 @@ void factory() {
         assert(result.identity.declaredVariant == grade && result.persistentRestored && !result.mutationPossible);
         assert(f.mac.extended[0x030E] == 0x8400);
         p22StoppedInterfaceAdmission(f);
+        using Core = ::DP8382x::DP8382x;
+        const OperationBudget allowance{{Host::state().nowUs + 1000000, 2048}, 10, 16};
+        Dp83822SfdSettings sfd;
+        sfd.pinsGranted=sfd.minimumIpgAllowed=sfd.maintenanceAdmitted=true;
+        const auto frames=f.mac.frames.size();
+        assert(!f.owner->startFeature<&Core::startConfigureDp83822Sfd>(allowance,token,sfd).inProgress());
+        assert(f.mac.frames.size()==frames && f.bus.admission==BusAdmission::AVAILABLE);
+        PowerSettings normal;
+        normal.managementClockAvailable=normal.maintenanceAdmitted=true;
+        normal.deepExit=DeepExitSelection::MS_50;
+        assert(f.owner->startFeature<&Core::startConfigurePower>(allowance,token,normal).inProgress());
+        assert(f.finish(token).power.rawDeep==8);
+        Dp83822WakeSettings wake;
+        wake.wake.maintenanceAdmitted=wake.wake.receiveTrafficQuiesced=true;
+        assert(f.owner->startFeature<&Core::startConfigureDp83822Wake>(allowance,token,wake).inProgress());
+        assert(f.owner->cancel(token).ok());
+        OperationResult terminal;
+        Dp83822WakeSnapshot image;
+        assert(f.owner->takeResult(token,terminal,image).ok() && terminal.status.is(Err::CANCELLED));
+        assert(image.patternValidMask==0 && image.desired.patternOffset==12);
     }
     p25Factory();
     p25NativeIsolationGuard();

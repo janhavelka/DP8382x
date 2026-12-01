@@ -25,15 +25,15 @@
       "fxInterfaces": [],
       "fxRgmii": "No FX on this ordering part",
       "admission": "Declare DP83822I from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Pending owners 63-67",
-      "host": "No executing subtype driver evidence",
+      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "host": "DP83822I revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_I_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822I copper board.",
       "orderableExamples": [
         "DP83822IRHBR",
         "DP83822IRHBT"
       ],
-      "verification": "Pending exact-part runtime admission and copper regressions and FX rejection before I/O",
-      "sdk": "Pending applicable MII/RMII adapter checks; current P4 MAC lacks RGMII"
+      "verification": "Copper-only declaration rejects FX before I/O.",
+      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
     },
     {
       "part": "DP83822H",
@@ -57,15 +57,15 @@
       "fxInterfaces": [],
       "fxRgmii": "No FX on this ordering part",
       "admission": "Declare DP83822H from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Pending owners 63-67",
-      "host": "No executing subtype driver evidence",
+      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "host": "DP83822H revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_H_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822H copper board.",
       "orderableExamples": [
         "DP83822HRHBR",
         "DP83822HRHBT"
       ],
-      "verification": "Pending exact-part runtime admission and copper regressions and FX rejection before I/O",
-      "sdk": "Pending applicable MII/RMII adapter checks; current P4 MAC lacks RGMII"
+      "verification": "Copper-only declaration rejects FX before I/O.",
+      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
     },
     {
       "part": "DP83822IF",
@@ -92,15 +92,15 @@
       ],
       "fxRgmii": "OPEN: strap encoding exists; explicit applicability and measurement pending",
       "admission": "Declare DP83822IF from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Pending owners 63-67",
-      "host": "No executing subtype driver evidence",
+      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "host": "DP83822IF revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_IF_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822IF copper board and optical transceiver, SD wiring and Q14.",
       "orderableExamples": [
         "DP83822IFRHBR",
         "DP83822IFRHBT"
       ],
-      "verification": "Pending exact-part runtime admission and copper regressions and forced FX regressions",
-      "sdk": "Pending applicable MII/RMII adapter checks; current P4 MAC lacks RGMII"
+      "verification": "Forced FX on MII/RMII and copper-only feature denials.",
+      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
     },
     {
       "part": "DP83822HF",
@@ -127,15 +127,15 @@
       ],
       "fxRgmii": "OPEN: strap encoding exists; explicit applicability and measurement pending",
       "admission": "Declare DP83822HF from the BOM. Read both ID words; reject wrong OUI, model or revision. Test other declarations with the same observed words.",
-      "software": "Pending owners 63-67",
-      "host": "No executing subtype driver evidence",
+      "software": "Owners 63?67 implemented for the documented scopes in docs/feature-coverage.md. Unresolved source rows remain OPEN.",
+      "host": "DP83822HF revision 0 identified and exercised on copper MII/RMII/RGMII. See p22_identity_HF_MII, p22_eee, p22_wol and p22_power_pins_sfd.",
       "physical": "NOT RUN: identified DP83822HF copper board and optical transceiver, SD wiring and Q14.",
       "orderableExamples": [
         "DP83822HFRHBR",
         "DP83822HFRHBT"
       ],
-      "verification": "Pending exact-part runtime admission and copper regressions and forced FX regressions",
-      "sdk": "Pending applicable MII/RMII adapter checks; current P4 MAC lacks RGMII"
+      "verification": "Forced FX on MII/RMII and copper-only feature denials.",
+      "sdk": "P4 MII/RMII admission, RGMII rejected. Prompt 66 linked-board-disabled baseline. Prompt 67 revision acceptance pending."
     }
   ],
   "encoding": {
@@ -1535,7 +1535,7 @@
     "fx": "In FX mode AN_EN/AN_1 are ignored. AN_0 selects half/full at 100 Mbps.",
     "mac": "RGMII_EN,RMII_EN,XI_50: 000=MII 25 MHz, 001 reserved, 010=RMII leader 25 MHz, 011=RMII follower 50 MHz, 1X0=RGMII 25 MHz, 1X1 reserved."
   },
-  "operatingContract": "Research dispositions only. The application owns traffic, pins, clocks and medium. One driver/bus owner serializes complete selector and RMW sequences. Read-clear, latch and mirror data pass through one collector. After partial action retain consumed evidence, mutation uncertainty and cleanup separately. Release the controller lock before waits. Check restoration of persistent state separately from transient diagnostic settings. Each of the four declarations needs its own runtime bind, negative cases and physical receipt.",
+  "operatingContract": "Field access and source dispositions are joined to production paths in docs/feature-coverage.md. The application owns traffic, pins, clocks and medium. One driver/bus owner serializes complete selector and RMW sequences. Read-clear, latch and mirror data pass through one collector. After partial action retain consumed evidence, mutation uncertainty and cleanup separately. Release the controller lock before waits. Check restoration of persistent state separately from transient diagnostic settings. Each of the four declarations needs its own runtime bind, negative cases and physical receipt.",
   "sources": {
     "registers": "TI SNLS505H, July 2026, sections 4-8, ordering addendum. Archive URL, retrieval, SHA-256 and rights are in docs/reference/source/provenance.json and docs/reference/THIRD_PARTY_NOTICES.md.",
     "supplemental": "TI SNLA253 (Aug 2016), SNLA437A (Oct 2025), SNLA266B (Apr 2025), SNLA261A (Mar 2024), SNLU179 (Aug 2016), SNLA438 (Sep 2023). Each procedure cites the applicable sections or field table. The SNLA328 (Oct 2019) programmable legacy LPI example applies specifically to DP83825I.",

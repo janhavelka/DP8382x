@@ -487,3 +487,26 @@ The `bist-analog` and `compliance-cable-break` cases end with inconclusive
 restoration when an opaque write requires external disposition.
 IF/HF `loopback-reverse` on FX checks the forced optical profile before
 and after the session. Each campaign covers local software behavior.
+
+## DP83822 optional controls
+
+The host `sim-mdio` campaign records the declared grade, medium and interface.
+On copper, `power-ieee`, `power-sleep` and `power-passive` require
+`--power-record` identifying the independent clock and recovery arrangement.
+They check BMCR, PHYSCR, BISCR and the 50/100 ms deep-exit selection on apply
+and restore. Deep-power entry remains blocked pending a qualified exit.
+
+The MII `pins` and `sfd` cases require `--cable` to identify the simulated
+pad wiring. They restore the installed LED0 or TX/RX SFD profile. Copper
+`eee` and `lpi` require `--peer`, `--peer-profile an-100-full` and `--cable`.
+The MII LPI profile checks the external TX_ER route in both mux words and
+checks that the rejected software stimulus used zero MDIO frames.
+
+`wol-pattern` requires `--peer` and `--cable` identifying the synthetic
+indication source and wake path. It checks all 64 filter octets, four ignore
+masks, the offset, the owned event acknowledgment and baseline restoration.
+It also runs on declared IF/HF fiber with an independently checked forced
+optical profile. The simulated event exercises the collector and acknowledgment.
+On-wire matching, LED and SFD timing, sleep current and LPI signaling require
+separate physical measurements. Older saved declarations retain their original
+campaign gates when replayed.

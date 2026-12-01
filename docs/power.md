@@ -123,3 +123,9 @@ access and ENHANCED pin assertion/release with identified board/straps, external
 reference, PHY/MAC clocks and supply instrumentation. Exercise active-sleep
 partner appearance/disappearance independently from IEEE request control. Physical
 clock lock, actual power, link timing and DPD exit are not proved by fake readback.
+
+## DP83822 power and sleep
+
+For I/H/IF/HF, configure active or passive sleep with PHYSCR[14:12] codes 6 or 7. IEEE power-down uses BMCR[11]. Disable the PLL only after confirming IEEE down. The board grants continued MDIO access and any generated-clock interruption. Read BMCR, PHYSCR, DPDWN and collector-owned BISCR to distinguish software intent, a pin holding the device down and actual sleep indication. A BISCR sample also consumes the BIST loss latch.
+
+DPDWN[3] selects the documented nominal 100 or 50 ms exit interval. The masked update preserves compliance bits [5:4] and refuses an active deep state. Software deep entry remains OPEN until an identified board or exact-part clarification establishes the wake mechanism, reference-clock availability and management recovery. A duration selection alone supplies no readiness evidence. [SNLS505H tables 8-1/17/22/76](reference/source/TI-DP83822-SNLS505H.pdf)

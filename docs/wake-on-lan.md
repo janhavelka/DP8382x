@@ -47,7 +47,62 @@ the old pin mux. Shared WoL reset replay also restores a separately owned IRQ
 LED mux after disabling global IRQ delivery. A clock that remains active on LED1 is rejected; no guessed clock
 write is added. Board wiring and host wake logic remain external.
 
-## Configuration and restoration
+## DP83822I, H, IF and HF
+
+The four revision-0 grades use SNLS505H tables 8-87–131. The board declares
+the suffix. Wake filters apply on copper MII/RMII/RGMII and on the admitted
+IF/HF optical MII/RMII profiles. The core configures the PHY detector. Host
+wake, packet classification on an actual link and measured pulse width need
+an identified board and independent packet source.
+
+`startConfigureDp83822Wake` accepts a `Dp83822WakeSettings` with common
+credentials and a complete `filter`. The two match enables are independent.
+Secure-ON qualifies the Magic comparator. `bitNibbleSwap` selects code 0–3
+and `alternateSfd` selects 5D when true, D5 when false. The detector
+can also be enabled with both comparators disabled. The common
+`startConfigureWake` entry on these grades selects default filter settings
+(Magic comparator, zero pattern and masks, offset 12, normal order and D5).
+Both entries own the match bank, including dormant settings.
+
+The bank uses vendor DEVAD 31. The 64 transmitted pattern octets occupy
+04A8–04C7 in little-endian pairs. The four 16-bit masks at 04C8–04CB
+cover successive groups of 16 bytes, with bit zero corresponding to the
+first byte in each group. A set mask bit ignores that byte. Offset 04CC[5:0]
+counts bytes after SFD, so zero starts on the first byte. SNLA261A's
+eight-byte example yields 2301/6745/AB89/EFCD and masks FF00/FFFF/FFFF/FFFF.
+The offset range is 0–63. See [SNLA261A tables 2-4, 2-6 and 2-10](reference/source/TI-Wake-on-LAN-SNLA261A.pdf).
+
+Reset leaves RXFS[12] zero. Enabling WoL selects it, assigning the shared
+MISR2[9] event to WoL. Control writes preserve RXFCFG1[6], whose definition
+is open. They use neutral zero on [11]. `acknowledgeWake` verifies the
+owned control in the same RMW transaction and pulses [11] once. For example,
+level-mode Magic configuration 0181 writes 0981 to acknowledge. RXFS/MISR2
+are harvested by the existing collector before a control change, including
+an acknowledgment. Retained RXFS events include bit 1 for a pattern match.
+Owned IRQ masks are reinstalled by the interrupt owner following configuration
+or acknowledgment, since reading the MISRs can consume their enable state.
+
+Status-only and the verified IRQ route are available. Direct GPIO1, GPIO2
+and GPIO3 indications use function 2 in their respective IOCTRL1/2 fields.
+The board must grant the output, release its competing clock, data or input
+uses and quiesce reception. GPIO1 conflicts with optical signal detect,
+GPIO2 can carry COL or TX_ER, and GPIO3 carries RX_D3 in MII/RGMII.
+Software RMII entry owns the GPIO3 clock. LED0 has no documented direct
+WoL GPIO mux. The owner checks live RCSR before installing a GPIO route.
+
+A complete `readWakeStatus` pass acquires 43 match words plus control and
+the destructive status pair, using 181 frames in 45 callbacks.
+`dp83822WakeSnapshot()` returns the retained pattern words, ignore masks,
+offset and their individual validity flags without bus access. The caller
+can retrieve the operation's frozen filter evidence with
+`takeResult(token, result, filterSnapshot)`. An uncertain target write
+retains restoration debt. A separately budgeted initialization replays the
+owned filter without replaying acknowledgment. For a status-only profile
+with changed match data and a live detector, the complete configuration
+needs 555 frames. An unchanged profile needs 183.
+[DP83822 register and pin definitions](reference/source/TI-DP83822-SNLS505H.pdf)
+
+## DP83826 configuration and restoration
 
 Whole-request validation precedes I/O and desired-state change. Configuration
 requires explicit maintenance and receive-traffic-quiesced admission. That is an

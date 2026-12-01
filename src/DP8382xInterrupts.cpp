@@ -40,6 +40,12 @@ Status DP8382x::_validateInterruptSettings(const InterruptSettings& s) const noe
   const auto syntax=interruptSyntax(s); if (!syntax.ok()) { return syntax; }
   const uint8_t pin=ledIndex(s.pin);
   // SNLS505H table 8-17 routes IRQ through INT/PWDN_N. GPIO mux 4 is TX timestamp.
+  if (_sfdUses(Dp83822SfdPin::INT_PWRDN) || (_sfd.desiredValid && _sfd.desired.accuracyAid &&
+      s.sharedSource != InterruptSharedSource::WAKE)) { return invalidIrq("SFD conflicts with IRQ policy"); }
+  if (isDp83822(_config.variant) && _eee.desiredValid && _eee.desired.txErPinOwned &&
+      _eee.desired.txErPin == Dp83822TxErPin::INT_PWRDN) {
+    return invalidIrq("INT/PWDN_N supplies MAC TX_ER");
+  }
   if (isDp83822(_config.variant) && s.pin!=InterruptPin::INTR_PWRDN) {
     return Status::Error(Err::UNSUPPORTED,"DP83822 requires its dedicated interrupt pin");
   }
@@ -75,7 +81,7 @@ Status DP8382x::_validateInterruptSettings(const InterruptSettings& s) const noe
     }
     if (_wake.desired.route == WakeRoute::INTERRUPT &&
         (!s.globalEnable || (s.misr2Mask & 2U) == 0U ||
-         ((_identity.mode == OperatingMode::ENHANCED || _config.variant==Variant::DP83825I) && !s.outputEnable))) {
+         ((_identity.mode == OperatingMode::ENHANCED || _config.variant==Variant::DP83825I || isDp83822(_config.variant)) && !s.outputEnable))) {
       return invalidIrq("Owned wake interrupt route requires enabled delivery");
     }
   }

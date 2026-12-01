@@ -100,3 +100,28 @@ MAC drain/traffic timestamps, line entry/exit, packet loss and energy. Exercise
 fails. Measure actual sleep/wake/quiet/refresh and traffic restart distributions;
 do not turn the nominal table into pass deadlines. Q1 wire/EEE interpretation,
 SDK/controller timing and package qualification remain separate evidence.
+
+## DP83822 external MAC request
+
+On copper, configure the MAC request with `EeeSettings::txErPin` and
+`txErPinOwned` while the application has quiesced traffic and released the
+selected pad. INT/PWDN_N uses PTPCFG[9:8]=2 and contributes 4020 hex to
+EEECFG2. COL/GPIO2 uses code 3 and 4040 hex. A live SFD output or conflicting INT or
+COL mux blocks acquisition. MII COL also requires full-duplex-only link
+advertisement. Selecting NONE under an explicit grant disconnects the route.
+NONE_ALTERNATE selects the second documented disconnect encoding, 0060 hex.
+The application must release an active route before dropping its ownership.
+
+Read `EeeSnapshot::txErPtp` and `txErControl` with their validity flags to
+inspect the two observed words. A configured route establishes which MAC signal
+the PHY will accept. Wait for fresh negotiated 100BASE-TX EEE evidence before
+the MAC drives the LPI request. The MAC owns drain, signalling and traffic
+restart. `startLpi` and `stopLpi` cannot drive that external pin and return
+UNSUPPORTED on DP83822. Bit 12 of 04D1 remains reserved.
+
+`InitializeOptions::rxClock` selects continuously running or stoppable RX
+clock through MMD3/0000[10]. The update preserves its other fields and rejects
+an active PCS reset. Leader-clock loss requires board approval. The TX clock
+capability and the current/received PCS LPI indications come from MMD3/0001.
+Pin timing, partner behavior and stoppable clocks need an identified MAC/PHY
+fixture on each declared interface. [SNLS505H tables 8-34/132/137/138](reference/source/TI-DP83822-SNLS505H.pdf)

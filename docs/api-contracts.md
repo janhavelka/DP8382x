@@ -1028,3 +1028,7 @@ settling time. SNLA437A section 2.3.4 qualifies BMSR latch-low in table 8-2
 and the SD drop description in table 8-83. Applying the same tracking
 limitation to PHYSTS is inferred from its link mirror in table 8-16.
 [TI troubleshooting guide](reference/source/TI-DP83822-Troubleshooting-SNLA437A.pdf)
+
+### DP83822 shared controls
+
+Power, EEE, wake, GPIO and SFD procedures require current declared-part and board evidence. Quiesce the relevant traffic and serialize the complete operation, including cache copies. The large pattern image is separate from the common operation result. Collect `takeResult(token, result, filter)` to retain the terminal DP83822 match evidence before releasing the token. Filter validity masks track each successful word. An interrupted SFD, filter or pin change retains dirty intent and possible effects for reconciliation. Positive management readback and physical wake, clock or delimiter delivery are separate outcomes. [Exact-part field assignments](feature-coverage.md#dp83822-field-assignments)

@@ -922,7 +922,7 @@ void Processor::cached(const Command& command, const Args&, std::size_t, Reply& 
 void Processor::lifecycle(const Command& command, const Args& args, std::size_t count, Reply& reply) {
   Request request;
   request.action = Action::START_INITIALIZE;
-  request.budget.io.maxFrames = 512;
+  request.budget.io.maxFrames = isDp83822(_identity.variant) ? 2048U : 512U;
   std::string_view reset = "none";
   switch (command.flags) {
     case END:
@@ -1074,7 +1074,12 @@ void Processor::feature(const Command& command, const Args& args, std::size_t co
     reply.checkFeatureFields(receipt.featureFields);
     return;
   }
-  request.budget.io.maxFrames = mode == FeatureMode::READ ? 64 : 512;
+  // The DP83822 pattern and its masks add 37 indirect words to a wake pass.
+  // Recovery, verification and shared-owner tails can replay that complete policy.
+  const bool p22 = isDp83822(_identity.variant);
+  request.budget.io.maxFrames = mode == FeatureMode::READ
+      ? (request.feature == Feature::WOL_READ && p22 ? 256U : 64U)
+      : (p22 ? 2048U : 512U);
   schedule(command.name, request, Work::CALL, mode == FeatureMode::READ ? DIRECT_US : CONFIG_US, reply);
 }
 
@@ -1165,11 +1170,11 @@ void Processor::route(const Command& command, const Args& args, std::size_t coun
     reply.status = validateConfiguration(_identity.variant, _identity.medium, request.settings, request.options);
     if (!reply.status.ok() || route == VALIDATE) return;
     request.action = Action::START_CONFIGURE;
-    frames = 512;
+    frames = isDp83822(_identity.variant) ? 2048U : 512U;
     durationUs = CONFIG_US;
   } else if (route == VERIFY) {
     request.action = Action::START_VERIFY;
-    frames = 512;
+    frames = isDp83822(_identity.variant) ? 2048U : 512U;
     durationUs = CONFIG_US;
   } else if (route == INVALIDATE) {
     request.action = Action::INVALIDATE;

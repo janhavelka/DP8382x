@@ -276,7 +276,7 @@ struct Bus {
       resetAControls();
     }
     // Inject a pending indication at fixture entry only. HARD reloads the A strap profile.
-    vendor[0x04A0] = aGrade ? static_cast<uint16_t>(vendor[0x04A0] | 0x0800U) : 0x1881;
+    vendor[0x04A0] = aGrade ? static_cast<uint16_t>(vendor[0x04A0] | 0x0800U) : p22 ? 0x1081 : 0x1881;
     vendor[0x04A1] = p22 ? 0 : 0x1000;
     vendor[0x04D1] = 0x0080;
     if (p22 && options.medium == Medium::FIBER) {
@@ -462,8 +462,9 @@ struct Bus {
     }
     if (devad == 31 && target < vendor.size()) {
       if (target == 0x04A0U) {
-        // Writing one to acknowledgement bit 11 preserves the pending state.
-        value = static_cast<uint16_t>((value & 0xF7FFU) | (value & vendor[target] & 0x0800U));
+        // Exact-part acknowledge polarity; the DP83822 command reads neutral after use.
+        value = p22 ? static_cast<uint16_t>(value & 0xF7FFU) :
+            static_cast<uint16_t>((value & 0xF7FFU) | (value & vendor[target] & 0x0800U));
         if ((value & 0x0080U) != 0U) vendor[0x04A1] |= 0x1000U;
       }
       if (p22 && target == 0x0155U && (value & 0x8000U)) value = 0x12A0;
@@ -688,7 +689,7 @@ private:
     else if (line == "$raise-calibration") _bus.words[30] |= 0x4000U;
     else if (line == "$inject-bist-errors") _bus.bistErrors = 5;
     else if (line == "$inject-wake") {
-      if ((_bus.vendor[0x04A0] & 0x0100U) != 0U) _bus.vendor[0x04A0] |= 0x0800U;
+      if (!_bus.p22 && (_bus.vendor[0x04A0] & 0x0100U) != 0U) _bus.vendor[0x04A0] |= 0x0800U;
       _bus.vendor[0x04A1] |= 0x0001U;
       _bus.words[19] |= 0x0200U;
     }

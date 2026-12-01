@@ -3,7 +3,7 @@ set(DP8382X_PORTABLE_SOURCES
   src/DP8382x.cpp src/DP8382xConfiguration.cpp src/DP8382xLink.cpp
   src/DP8382xDiagnostics.cpp src/DP8382xCable.cpp src/DP8382xInterrupts.cpp
   src/DP8382xPower.cpp src/DP8382xEee.cpp src/DP8382xWake.cpp src/DP8382xPins.cpp
-  src/DP8382xInterface.cpp src/DP83822Fiber.cpp src/DP83822ClockOutput.cpp src/DP83822InterfaceMode.cpp
+  src/DP8382xInterface.cpp src/DP83822Fiber.cpp src/DP83822ClockOutput.cpp src/DP83822InterfaceMode.cpp src/DP83822Sfd.cpp
   src/DP8382xQuality.cpp src/DP8382xAnalog.cpp src/DP8382xElectrical.cpp)
 if(ESP_PLATFORM)
   idf_component_register(SRCS ${DP8382X_PORTABLE_SOURCES} src/esp_idf/Phy.cpp src/esp_idf/PhyControl.cpp
@@ -111,6 +111,10 @@ if(DP8382X_BUILD_TESTS)
   add_executable(dp8382x_verify_tests test/verify.cpp)
   target_link_libraries(dp8382x_verify_tests PRIVATE DP8382x)
 
+  add_test(NAME p22_eee COMMAND dp8382x_eee_tests p22_eee)
+  add_test(NAME p22_wol COMMAND dp8382x_wol_tests p22_wol)
+  add_test(NAME p22_power_pins_sfd COMMAND dp8382x_p22_loop_bist_tests optional)
+  set_tests_properties(p22_eee p22_wol p22_power_pins_sfd PROPERTIES TIMEOUT 60)
   add_executable(dp8382x_p22_loop_bist_tests test/p22_loop_bist.cpp)
   target_link_libraries(dp8382x_p22_loop_bist_tests PRIVATE DP8382x)
   if(MSVC)

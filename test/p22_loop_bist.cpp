@@ -41,6 +41,11 @@ struct Bus {
   }
   static uint64_t clock(void* ctx) noexcept { auto& b = *static_cast<Bus*>(ctx); ++b.clocks; return b.now; }
   uint16_t read(unsigned target) {
+    if (target == 0x4A1) {
+      const auto retained = vendor[target];
+      vendor[target] &= 0xFF00;
+      return retained;
+    }
     if (target == 16) return link ? 5 : 0;
     if (target == 22) {
       const auto value = static_cast<uint16_t>(words[22] | indication);
@@ -58,6 +63,7 @@ struct Bus {
       if (word & 0x8000U) { ++pulses; captured = errors; errors = 0; }
       return;
     }
+    if (target == 0x4A0 && (word & 0x80U)) vendor[0x4A1] |= 0x1000U;
     if (target == 0) word &= 0x7D80;
     if (target == 25) word = static_cast<uint16_t>((word & 0xC0E0U) | 1U);
     (target < 32 ? words[target] : vendor[target]) = word;
@@ -426,8 +432,9 @@ void boundaries() {
     }
   }
 }
+#include "p22_optional.inc"
 }
 int main(int argc,char** argv) {
-  const test::Suite suites[]{{"loopback",loopback},{"bist",bist},{"failures",[] { failures(); boundaries(); }}};
+  const test::Suite suites[]{{"optional",optional},{"loopback",loopback},{"bist",bist},{"failures",[] { failures(); boundaries(); }}};
   return test::runSuites(argc,argv,suites);
 }

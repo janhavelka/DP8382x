@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add DP83822 active/passive sleep, copper EEE and MAC TX_ER steering,
+  64-byte wake filtering, LED/GPIO controls and MII SFD routing. Deep-power
+  recovery and physical signal qualification remain open.
+
 - Add DP83822 loopback, PRBS acquisition, copper TDR and ALCD, MSE, electrical
   tuning and compliance procedures. Cable-break and analog-guide writes retain
   restoration debt when their reset behavior is unresolved.

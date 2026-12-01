@@ -318,3 +318,5 @@ Source-gated branches reject before I/O; electrical qualification remains NOT RU
 DP83822 copper diagnostic procedures include TDR, active-link cable sampling,
 MSE and bounded electrical stimulus. IF/HF support reverse loopback on the
 admitted optical profiles. [Diagnostic procedures and qualification status](docs/reports/implementation/66-p22-diagnostics.md)
+
+The DP83822 [procedure matrix](docs/feature-coverage.md#dp83822-procedures) lists power, copper EEE and MAC TX_ER, wake filters, LEDs and MII SFD outputs for each declared grade. It records source and fixture limits alongside the executing software paths.

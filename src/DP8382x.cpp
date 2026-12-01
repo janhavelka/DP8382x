@@ -655,7 +655,8 @@ Status DP8382x::bind(const Config& config) noexcept {
   _power = {};
   _powerWorking = _powerTailPending = _powerVerifyOnly = _powerPreparingReset = _powerPreparationDone = false;
   _eee = {};
-  _wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
+  _sfd = {}; _sfdWorking = _sfdPending = _sfdOwnsWake = false; _sfdMuxOwned = 0;
+  _wake = {}; _p22Wake = {}; _terminalP22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
   _quality = {}; _signalQuality = {}; _qualityWorking = _qualityTailPending = false;
   _vodTrimAccepted = false;
@@ -715,7 +716,8 @@ Status DP8382x::end() noexcept {
   _power = {};
   _powerWorking = _powerTailPending = _powerVerifyOnly = _powerPreparingReset = _powerPreparationDone = false;
   _eee = {};
-  _wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
+  _sfd = {}; _sfdWorking = _sfdPending = _sfdOwnsWake = false; _sfdMuxOwned = 0;
+  _wake = {}; _p22Wake = {}; _terminalP22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
   _quality = {}; _signalQuality = {}; _qualityWorking = _qualityTailPending = false;
   _vodTrimAccepted = false;
@@ -1395,9 +1397,10 @@ Status DP8382x::modifyWakeControl(uint32_t mask, uint32_t value, bool acknowledg
 MdioBatch DP8382x::_wakeControlBatch(uint16_t mask, uint16_t value, bool acknowledge) const noexcept {
   auto batch = _mmdBatch(0x04A0, FrameKind::READ, 0);
   batch.frameCount = 5;
-  // Table 8-90: W0C one is neutral; preserve reserved bits and the unexplained bit 6.
+  // SNLS505H 8-87 clears with one. The DP83826/25 command uses the opposite polarity.
+  const bool commandBit = isDp83822(_config.variant) ? acknowledge : !acknowledge;
   batch.frames[4] = {FrameKind::WRITE, cmd::REG_ADDAR,
-                    static_cast<uint16_t>(value | (acknowledge ? 0U : 0x0800U)),
+                    static_cast<uint16_t>(value | (commandBit ? 0x0800U : 0U)),
                     static_cast<uint16_t>(~(mask | uint16_t{0x0800})), 3};
   return batch;
 }
@@ -1573,6 +1576,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
            (address == cmd::REG_BMCR && _link.linkUp && (receipt.value & 0xCC00U)))) {
         _invalidateLink();
       }
+      _retainSfdWord(address, receipt.value);
       _retainPinWord(address, receipt.value);
       _retainInterfaceWord(address, receipt.value);
       const bool modeChanged = address == cmd::REG_RCSR &&
@@ -1594,7 +1598,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       _retainQualityWord(address, receipt.value);
       _retainAnalogWord(address, receipt.value);
     }
-    if (target && frame.kind == FrameKind::READ && ((address >= 0x04A0U && address <= 0x04A7U) || (address >= 0x0303U && address <= 0x0306U)) && completed) {
+    const bool wakeWord = devad == 31U && (isDp83822(_config.variant)
+        ? ((address >= 0x04A0U && address <= 0x04CCU) || address == 0x0462U || address == 0x0463U)
+        : ((address >= 0x04A0U && address <= 0x04A7U) || (address >= 0x0303U && address <= 0x0306U)));
+    if (target && frame.kind == FrameKind::READ && wakeWord && completed) {
       _retainWakeWord(address, receipt.value);
     }
     if (target && frame.kind == FrameKind::READ && (address == 0x04A1U || address == 0x0013U) &&
@@ -1738,7 +1745,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         // A selector/WoL write may change attribution even if its receipt fails.
         _interrupts.selector = InterruptSharedSource::UNKNOWN;
       }
-      if (_analogWorking) {
+      if (_sfdWorking) {
+        _sfd.trust = ConfigurationTrust::DIRTY;
+        if (address == cmd::REG_PHYRCR) { _markEvidenceDiscontinuous(); }
+      } else if (_analogWorking) {
         _analog.trust = ConfigurationTrust::DIRTY; _analog.observedStale = true;
         if (address == 0x030EU) { _settings.vodValid = false; }
       } else if (_electricalWorking && address != cmd::REG_PHYRCR) {
@@ -1756,7 +1766,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         _invalidateLink();
       } else if (_pinsWorking) {
         _pins.trust = ConfigurationTrust::DIRTY; _pins.observedStale = true;
-      } else if (_wakeWorking && ((address >= 0x04A0U && address <= 0x04A7U) || (address >= 0x0303U && address <= 0x0306U))) {
+      } else if (_wakeWorking && wakeWord) {
         if (_interrupts.desiredValid &&
             (ledIndex(_interrupts.desired.pin) < 4U && address == 0x0303U + ledIndex(_interrupts.desired.pin))) {
           _interrupts.trust = ConfigurationTrust::DIRTY; _interrupts.observedStale = true;
@@ -1877,7 +1887,7 @@ void DP8382x::resetStatistics() noexcept {
 bool DP8382x::_featureProcedureActive() const noexcept {
   // Feature phases can also run as tails of initialization or restoration.
   // Keep this separate from the link-configuration and initialization phases.
-  return _operation.kind == OperationKind::FIBER_REFRESH || _loopWorking || _bistWorking || _cableWorking || _interruptWorking ||
+  return _sfdWorking || _operation.kind == OperationKind::FIBER_REFRESH || _loopWorking || _bistWorking || _cableWorking || _interruptWorking ||
          _powerWorking || _eeeWorking || _wakeWorking || _pinsWorking ||
          _interfaceWorking || _qualityWorking || _analogWorking || _electricalWorking;
 }
@@ -1892,7 +1902,9 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
   if (_stopped) { return busy(BusyDetail::CONTROLLER_QUARANTINED); }
   // Only admitted typed procedures can use this map.
   // Raw transactions retain their independent access policy.
-  const bool p22Operation = operation && (_operation.kind == OperationKind::INITIALIZE ||
+  const bool p22Operation = operation && (_operation.kind == OperationKind::SFD_CONFIGURE || _operation.kind == OperationKind::POWER_CONFIGURE ||
+      _operation.kind == OperationKind::WOL_CONFIGURE || _operation.kind == OperationKind::WOL_ACKNOWLEDGE ||
+      _operation.kind == OperationKind::EEE_CONFIGURE || _operation.kind == OperationKind::INITIALIZE ||
       _operation.kind == OperationKind::FIBER_REFRESH || _operation.kind == OperationKind::VERIFY || _operation.kind == OperationKind::CONFIGURE ||
       _operation.kind == OperationKind::LOOPBACK_START || _operation.kind == OperationKind::LOOPBACK_STOP ||
       _operation.kind == OperationKind::BIST_START || _operation.kind == OperationKind::BIST_ACQUIRE ||
@@ -1903,7 +1915,7 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
       _operation.kind == OperationKind::QUALITY_CONFIGURE || _operation.kind == OperationKind::INTERRUPT_CONFIGURE ||
       _operation.kind == OperationKind::INTERRUPT_TEST_START || _operation.kind == OperationKind::INTERRUPT_TEST_STOP);
   if (isDp83822(_config.variant) && operation &&
-      (_configuring || _qualityWorking || _analogWorking || _electricalWorking || _loopWorking || _bistWorking ||
+      (_sfdWorking || _powerWorking || _eeeWorking || _wakeWorking || _pinsWorking || _configuring || _qualityWorking || _analogWorking || _electricalWorking || _loopWorking || _bistWorking ||
        _cableWorking || _interruptWorking || _interfaceWorking || _initStep == InitStep::COMMAND ||
        _initStep == InitStep::SELECT_MEDIUM || _initStep == InitStep::P22_INTERFACE_MODE)) {
     const bool beforeReset = !_configuring && !_featureProcedureActive() && (_operation.kind == OperationKind::INITIALIZE || _result.reset == ResetKind::HARD) &&
@@ -2122,9 +2134,9 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
   if (_functionalMode.desired != FunctionalMode::RETAIN && options.reset == ResetKind::HARD) {
     _functionalMode = {_functionalMode.desired};
   }
-  _result.reset = _eee.desiredValid && _config.variant != Variant::DP83825I ? ResetKind::HARD : options.reset;
+  _result.reset = _eee.desiredValid && _config.variant != Variant::DP83825I && !isDp83822(_config.variant) ? ResetKind::HARD : options.reset;
   _result.commandRequired = _result.reset != ResetKind::NONE;
-  _eeeRecipePending = _config.variant != Variant::DP83825I && _eee.desiredValid && _eee.desired.enabled;
+  _eeeRecipePending = !isDp83822(_config.variant) && _config.variant != Variant::DP83825I && _eee.desiredValid && _eee.desired.enabled;
   if (_loopSession) {
     const auto& saved = _loopback.options;
     _result.loopback = {saved.mode, saved.speed, false, false, saved.mode == LoopbackMode::DIGITAL && _config.variant != Variant::DP83825I && !isDp83822(_config.variant), 0, false};
@@ -2144,7 +2156,9 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
 
 // A narrow cross-owner proof check: repairing one policy cannot bless another.
 bool DP8382x::_otherControlsVerified(OperationKind owner) const noexcept {
-  return (owner == OperationKind::ANALOG_CONFIGURE || !_analog.desiredValid || _analog.trust == ConfigurationTrust::VERIFIED) &&
+  return (owner == OperationKind::SFD_CONFIGURE || !_sfd.desiredValid || _sfd.trust == ConfigurationTrust::VERIFIED ||
+          (_polling && _sfdPending)) &&
+      (owner == OperationKind::ANALOG_CONFIGURE || !_analog.desiredValid || _analog.trust == ConfigurationTrust::VERIFIED) &&
       (owner == OperationKind::QUALITY_CONFIGURE || !_quality.desiredValid || _quality.trust == ConfigurationTrust::VERIFIED) &&
       (owner == OperationKind::INTERFACE_CONFIGURE || !_interface.desiredValid || _interface.trust == ConfigurationTrust::VERIFIED) &&
       (owner == OperationKind::PIN_CONFIGURE || !_pins.desiredValid || _pins.trust == ConfigurationTrust::VERIFIED) &&
@@ -2185,6 +2199,7 @@ void DP8382x::_beginOperation(OperationKind kind, const OperationBudget& budget)
   _configuring = false;
   _eeeWorking = _eeeRecipePending = _eeeCapabilityChecked = _eeeResumeInit = false;
   _eeeTailPending = _eee.desiredValid;
+  _sfdWorking = false; _sfdPending = _sfd.desiredValid;
   _wakeWorking = false; _wakeTailPending = _wake.desiredValid; _wakeVerifyOnly = false;
   _pinsWorking = _pinsDirect = false; _pinsTailPending = _pins.desiredValid;
   _interfaceWorking = _interfaceDirect = false; _interfaceTailPending = _interface.desiredValid;
@@ -2348,8 +2363,18 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     _setWakeStep(WakeStep::IDENTIFY);
     return _operation.status;
   }
+  if (status.ok() && _result.persistentRestored && _sfdPending &&
+      (_operation.kind == OperationKind::INITIALIZE || _operation.kind == OperationKind::VERIFY ||
+       _operation.kind == OperationKind::CONFIGURE || _operation.kind == OperationKind::EEE_CONFIGURE ||
+       _operation.kind == OperationKind::LOOPBACK_STOP || _operation.kind == OperationKind::BIST_STOP ||
+       _operation.kind == OperationKind::CABLE_STOP)) {
+    _sfdPending = false;
+    _result.persistentRestored = false;
+    _beginSfd(_operation.kind == OperationKind::VERIFY || _operation.kind == OperationKind::CONFIGURE);
+    return _operation.status;
+  }
   if (status.ok() && _result.persistentRestored && _interruptTailPending &&
-      (_operation.kind == OperationKind::WOL_CONFIGURE || _operation.kind == OperationKind::EEE_CONFIGURE || _operation.kind == OperationKind::INITIALIZE || _operation.kind == OperationKind::VERIFY ||
+      (_operation.kind == OperationKind::WOL_CONFIGURE || (_operation.kind == OperationKind::WOL_ACKNOWLEDGE && isDp83822(_config.variant)) || _operation.kind == OperationKind::EEE_CONFIGURE || _operation.kind == OperationKind::INITIALIZE || _operation.kind == OperationKind::VERIFY ||
        _operation.kind == OperationKind::CONFIGURE || _operation.kind == OperationKind::LOOPBACK_STOP ||
        _operation.kind == OperationKind::BIST_STOP || _operation.kind == OperationKind::CABLE_STOP)) {
     _interruptTailPending = false;
@@ -2359,7 +2384,7 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     // operation restores its owned masks through the budgeted installation pass.
     _interruptVerifyOnly = _operation.kind == OperationKind::VERIFY ||
         (_operation.kind == OperationKind::CONFIGURE && !isDp83822(_config.variant)) ||
-        _operation.kind == OperationKind::WOL_CONFIGURE;
+        (_operation.kind == OperationKind::WOL_CONFIGURE && !isDp83822(_config.variant));
     if (!_interruptVerifyOnly) { _initialized = false; }
     _setInterruptStep(InterruptStep::IDENTIFY);
     return _operation.status;
@@ -2375,7 +2400,7 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     _setPowerStep(PowerStep::READ_BMCR);
     return _operation.status;
   }
-  if (status.ok() && _result.persistentRestored && (_eee.desiredValid || _wake.desiredValid || _pins.desiredValid || _interface.desiredValid || _quality.desiredValid || _analog.desiredValid) &&
+  if (status.ok() && _result.persistentRestored && (_sfd.desiredValid || _eee.desiredValid || _wake.desiredValid || _pins.desiredValid || _interface.desiredValid || _quality.desiredValid || _analog.desiredValid) &&
       !_otherControlsVerified(OperationKind::NONE)) {
     status = configError(ConfigDetail::DEVICE_INVALIDATED);
     _result.persistentRestored = false;
@@ -2423,7 +2448,10 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     }
   }
   // Fold shared route dependencies only after every failed owner is invalidated.
+  if (_sfdWorking && !status.ok()) { _sfd.trust = ConfigurationTrust::DIRTY; }
+  _sfdWorking = false;
   _result.wake = wakeSnapshot();
+  _terminalP22Wake = _p22Wake;
   _result.pins = pinsSnapshot();
   _result.interrupts = interruptSnapshot();
   if (_cableWorking && (_cableStep == CableStep::POLICY_WRITE || _cableStep == CableStep::POLICY_VERIFY ||
@@ -2531,7 +2559,7 @@ void DP8382x::_setInitStep(InitStep step) noexcept {
   }
   if (step == InitStep::APPLY && _result.reset == ResetKind::HARD && _result.commandAccepted &&
       _functionalMode.desired != FunctionalMode::RETAIN && _beginFunctionalModePass()) { return; }
-  if (_config.variant == Variant::DP83825I && _beginPcsPass(step)) { return; }
+  if ((_config.variant == Variant::DP83825I || isDp83822(_config.variant)) && _beginPcsPass(step)) { return; }
   if (step == InitStep::COMMAND && _eeeRecipePending && !_eeeCapabilityChecked) {
     _setEeeStep(EeeStep::CAPABILITY); return;
   }
@@ -2626,6 +2654,7 @@ uint32_t DP8382x::_commandWaitUs() const noexcept {
 // Re-evaluate at the terminal callback boundary after any scheduling delay.
 Status DP8382x::_admitProfilePass(const IoBudget& budget, uint64_t upper) const noexcept {
   if (!isA(_config.variant) && _config.variant != Variant::DP83825I && !isDp83822(_config.variant)) { return Status::Ok(); }
+  if (_sfdWorking) { return _admitSfd(budget,upper); }
   if (_operation.kind == OperationKind::FIBER_REFRESH) { return _admitFiberRefresh(budget, upper); }
   uint32_t frames = 0, callbacks = 0;
   if (_initStep == InitStep::P22_INTERFACE_MODE && !_configuring && !_featureProcedureActive()) {
@@ -2714,7 +2743,12 @@ void DP8382x::_addOwnedReplayCost(uint32_t& frames, uint32_t& callbacks) const n
   }
   if (_autorun.desiredValid) { frames += 3U; callbacks += 2U; }
   if (_power.desiredValid) {
-    if (_config.variant == Variant::DP83825I) {
+    if (isDp83822(_config.variant)) {
+      frames += 13U; callbacks += 8U;
+      if (_power.desired.deepExit != DeepExitSelection::PRESERVE) { frames += 9U; callbacks += 2U; }
+      // An existing disabled PLL may need clearing or a new one may need setting.
+      frames += 3U; callbacks += 2U;
+    } else if (_config.variant == Variant::DP83825I) {
       frames += 13U; callbacks += 8U;
       if (_power.desired.disablePll) { frames += 3U; callbacks += 2U; }
       if (_power.desired.request == PowerRequest::DEEP_POWER_DOWN) { frames += 9U; callbacks += 2U; }
@@ -2725,7 +2759,7 @@ void DP8382x::_addOwnedReplayCost(uint32_t& frames, uint32_t& callbacks) const n
 }
 
 Status DP8382x::_admitEeeStep(const IoBudget& budget, uint64_t raw) const noexcept {
-  if (_config.variant == Variant::DP83825I) { return _admitFunctionalMode(budget, raw); }
+  if (_config.variant == Variant::DP83825I || isDp83822(_config.variant)) { return _admitFunctionalMode(budget, raw); }
   if (!_eeeRecipePending) { return Status::Ok(); }
   const bool capability = _eeeWorking && _eeeStep == EeeStep::CAPABILITY;
   const bool command = !_eeeWorking && !_wakeWorking && !_pinsWorking && !_interfaceWorking &&
@@ -2792,6 +2826,7 @@ Status DP8382x::_anchorQuiet() noexcept {
 
 void DP8382x::_invalidateDp83822Board() noexcept {
   _p22Cable.fresh = false;
+  if (_sfd.desiredValid) { _sfd.trust = ConfigurationTrust::DIRTY; }
   _initialized = false;
   _invalidateLink();
   _interface.modeValid = false;
@@ -2808,6 +2843,7 @@ void DP8382x::_invalidateDp83822Board() noexcept {
 
 void DP8382x::_invalidateDp83822Pcs() noexcept {
   _p22Cable.fresh = false;
+  if (_sfd.desiredValid) { _sfd.trust = ConfigurationTrust::DIRTY; }
   _initialized = false;
   _invalidateLink();
   _markEvidenceDiscontinuous();
@@ -2820,6 +2856,7 @@ void DP8382x::_invalidateDp83822Pcs() noexcept {
 }
 
 void DP8382x::_invalidateResetEvidence(bool configurationLost) noexcept {
+  if (_sfd.desiredValid) { _sfd.trust = ConfigurationTrust::DIRTY; }
   _p22Cable.fresh = false;
   _invalidateLink();
   if (configurationLost || _config.variant == Variant::DP83825I) {
@@ -2865,7 +2902,8 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
   }
 
   MdioBatch batch;
-  if (_operation.kind == OperationKind::FIBER_REFRESH) { batch = _fiberRefreshBatch(); }
+  if (_sfdWorking) { batch = _sfdBatch(); }
+  else if (_operation.kind == OperationKind::FIBER_REFRESH) { batch = _fiberRefreshBatch(); }
   else if (_analogWorking) { batch = _analogBatch(); }
   else if (_electricalWorking) { batch = _electricalBatch(); }
   else if (_qualityWorking) { batch = _qualityBatch(); }
@@ -3046,6 +3084,7 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       }
     }
   }
+  if (_sfdWorking) { return _advanceSfd(status,called,batch); }
   if (_operation.kind == OperationKind::FIBER_REFRESH) { return _advanceFiberRefresh(status, called); }
   _retainElectricalEffects(batch, called);
   if (_electricalWorking && _electricalStep == ElectricalStep::CAL_PAIR && called) {
@@ -3245,6 +3284,12 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       return _finishInitSettings();
   }
   return _operation.status;
+}
+
+Status DP8382x::takeResult(OperationToken token, OperationResult& result, Dp83822WakeSnapshot& filter) noexcept {
+  const auto status = takeResult(token, result);
+  if (status.ok()) { filter = _terminalP22Wake; }
+  return status;
 }
 
 Status DP8382x::takeResult(OperationToken token, OperationResult& result) noexcept {

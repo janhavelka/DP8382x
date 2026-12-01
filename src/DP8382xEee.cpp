@@ -56,6 +56,21 @@ RecipeWord modeRow(FunctionalMode mode, size_t index) noexcept {
   }
   return MODE_END[index];
 }
+// SNLS505H tables 8-34/132 assign different selector codes to the same pad.
+uint16_t p22TxErControl(Dp83822TxErPin pin) noexcept {
+  if (pin == Dp83822TxErPin::INT_PWRDN) return 0x4020;
+  if (pin == Dp83822TxErPin::COL) return 0x4040;
+  if (pin == Dp83822TxErPin::NONE_ALTERNATE) return 0x0060;
+  return 0;
+}
+bool p22TxErConnected(Dp83822TxErPin pin) noexcept {
+  return pin == Dp83822TxErPin::COL || pin == Dp83822TxErPin::INT_PWRDN;
+}
+uint16_t p22TxErPtp(Dp83822TxErPin pin) noexcept {
+  if (pin == Dp83822TxErPin::INT_PWRDN) return 0x0200;
+  if (pin == Dp83822TxErPin::COL) return 0x0300;
+  return 0;
+}
 Status eeeConfig(const char* message) noexcept {
   return Status::Error(Err::INVALID_CONFIG,message,static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
 }
@@ -85,8 +100,11 @@ Status DP8382x::_validateFunctionalMode(const InitializeOptions& options) const 
   if (options.rxClock>PcsRxClock::STOPPABLE) {
     return Status::Error(Err::INVALID_PARAM,"Invalid PCS RX clock",static_cast<int32_t>(ParamDetail::ENUM_VALUE));
   }
+  if (isDp83822(_config.variant) && options.rxClock!=PcsRxClock::RETAIN && _config.medium!=Medium::COPPER) {
+    return _dp83822FeatureGate();
+  }
   if (options.rxClock!=PcsRxClock::RETAIN || (options.reset==ResetKind::EEE_PCS && !isDp83822(_config.variant))) {
-    if (_config.variant!=Variant::DP83825I) { return _unsupportedFeature(); }
+    if (_config.variant!=Variant::DP83825I && !isDp83822(_config.variant)) { return _unsupportedFeature(); }
     if (_config.rmiiClock==RmiiClock::LEADER_25MHZ && !_config.clockLossApproved &&
         (options.rxClock==PcsRxClock::STOPPABLE || options.reset==ResetKind::EEE_PCS)) {
       return eeeConfig("PCS reset or stoppable leader clock needs board clock-loss approval");
@@ -120,6 +138,17 @@ Status DP8382x::_validateFunctionalMode(const InitializeOptions& options) const 
 }
 
 Status DP8382x::_admitFunctionalMode(const IoBudget& budget,uint64_t raw) const noexcept {
+  if (isDp83822(_config.variant)) {
+    if (!_eeeWorking || _eeeStep!=EeeStep::SET_ADVERTISEMENT) return Status::Ok();
+    // Before changing any policy word reserve both masked writes and both
+    // readbacks. An explicitly owned MAC route needs two more of each.
+    const uint32_t groups=_eee.desired.txErPinOwned ? 4U : 2U;
+    const auto& bounds=_config.transport.bounds;
+    const uint64_t cost=groups*(uint64_t{9}*bounds.frameUs+uint64_t{2}*bounds.fixedUs)+bounds.clockLagUs;
+    if (budget.maxFrames<groups*9U) return eeeTimeout(TimeoutDetail::FRAME_BUDGET);
+    if (raw>=budget.deadlineUs || cost>=budget.deadlineUs-raw) return eeeTimeout(TimeoutDetail::BOUND_ADMISSION);
+    return Status::Ok();
+  }
   if (_featureProcedureActive() || _configuring || _initStep!=InitStep::COMMAND ||
       _result.reset!=ResetKind::HARD || _functionalMode.desired==FunctionalMode::RETAIN) { return Status::Ok(); }
   // Reserve HARD, first clear poll, exact script and both post-command
@@ -161,8 +190,16 @@ Status DP8382x::_admitFunctionalMode(const IoBudget& budget,uint64_t raw) const 
 }
 
 bool DP8382x::_beginPcsPass(InitStep step) noexcept {
-  if (step==InitStep::COMMAND && _result.reset==ResetKind::EEE_PCS && !_pcsResetChecked) {
+  if (_config.variant==Variant::DP83825I && step==InitStep::COMMAND && _result.reset==ResetKind::EEE_PCS && !_pcsResetChecked) {
     _setEeeStep(EeeStep::PCS_CHECK);
+    return true;
+  }
+  if (isDp83822(_config.variant) && step==InitStep::APPLY && _eee.desiredValid && !_modeAppliedThisPass) {
+    // Program local advertisement and verify all controls before replaying AN.
+    _modeAppliedThisPass = true;
+    _eeeResumeInit = true;
+    _setEeeStep(_eee.desired.enabled ? EeeStep::CAPABILITY :
+                _eee.desired.txErPinOwned ? EeeStep::P22_READ_PTP_ROUTING : EeeStep::SET_ADVERTISEMENT);
     return true;
   }
   if (step==InitStep::APPLY && _result.reset==ResetKind::EEE_PCS && _result.commandAccepted &&
@@ -260,24 +297,51 @@ Status DP8382x::takeResult(OperationToken token, OperationResult& result, Functi
 }
 
 Status DP8382x::_validateEee(const EeeSettings& settings) const noexcept {
-  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
+  const bool p22 = isDp83822(_config.variant);
+  if (!p22 && (settings.txErPinOwned || settings.txErPin != Dp83822TxErPin::NONE)) return _unsupportedFeature();
+  if (p22) {
+    if (_config.medium != Medium::COPPER) return _dp83822FeatureGate();
+    if (settings.txErPin > Dp83822TxErPin::NONE_ALTERNATE) {
+      return Status::Error(Err::INVALID_PARAM, "Invalid DP83822 TX_ER pin", static_cast<int32_t>(ParamDetail::ENUM_VALUE));
+    }
+    if (settings.enabled && settings.bypassBit0) return eeeConfig("Enabled EEE requires EEECFG3[0] set");
+    if ((settings.txErPin != Dp83822TxErPin::NONE && !settings.txErPinOwned) || (p22TxErConnected(settings.txErPin) && !settings.enabled)) {
+      return eeeConfig("TX_ER requires an enabled EEE policy and released MAC pin");
+    }
+    if (_eee.desiredValid && _eee.desired.txErPinOwned && p22TxErConnected(_eee.desired.txErPin) &&
+        !settings.txErPinOwned) return eeeConfig("Explicitly release the active TX_ER route");
+    if (settings.txErPin == Dp83822TxErPin::INT_PWRDN &&
+        (_sfdUses(Dp83822SfdPin::INT_PWRDN) || _interrupts.desiredValid ||
+         (_wake.desiredValid && _wake.desired.route==WakeRoute::INTERRUPT))) {
+      return eeeConfig("TX_ER conflicts with the owned INT/PWDN_N route");
+    }
+    if (settings.txErPin == Dp83822TxErPin::COL &&
+        (_sfdUses(Dp83822SfdPin::COL) || (_pins.desiredValid && _pins.desired.pins[2].function!=PinFunction::UNOWNED) ||
+         (_interface.desiredValid && (_interface.desired.gpioClock[1]!=Dp83822ClockSource::UNOWNED ||
+                                      _interface.desired.collisionFullDuplex)) ||
+         (_wake.desiredValid && _wake.desired.route==WakeRoute::LED2) ||
+         (_config.interface==MacInterface::MII &&
+          (_settings.desired.advertisement.technologyMask & (LINK_10_HALF | LINK_100_HALF))))) {
+      return eeeConfig("TX_ER conflicts with an owned COL pad or half-duplex collision indication");
+    }
+  }
   if (settings.disableNextPageReception || !settings.shutdownRxDuringQuiet) {
-    if (_config.variant != Variant::DP83825I) { return _unsupportedFeature(); }
-    if (!settings.enabled) { return eeeConfig("EEE RX policy needs the enabled exact-part recipe"); }
+    if (_config.variant != Variant::DP83825I && !p22) { return _unsupportedFeature(); }
+    if (!p22 && !settings.enabled) { return eeeConfig("EEE RX policy needs the enabled exact-part recipe"); }
   }
   if (settings.enabled && _interface.desiredValid &&
-      ((_config.variant!=Variant::DP83825I && _interface.desired.clockOutput!=ClockOutput::UNOWNED) ||
+      ((!p22 && _config.variant!=Variant::DP83825I && _interface.desired.clockOutput!=ClockOutput::UNOWNED) ||
        (_interface.desired.isolationOwned && _interface.desired.isolate))) {
     return eeeConfig("EEE conflicts with explicit interface clock or isolation ownership");
   }
   if (settings.advertisement!=0U && settings.advertisement!=2U) {
     return Status::Error(Err::INVALID_PARAM,"EEE advertisement is zero or 100BASE-TX",static_cast<int32_t>(ParamDetail::VALUE_WIDTH));
   }
-  if (_config.variant!=Variant::DP83825I && settings.enabled && _pins.desiredValid &&
+  if (!p22 && _config.variant!=Variant::DP83825I && settings.enabled && _pins.desiredValid &&
       (_pins.desired.pins[1].function!=PinFunction::UNOWNED || _pins.desired.led1ClockOverride)) {
     return eeeConfig("EEE clock recipe conflicts with owned LED1 pin controls");
   }
-  if (_config.variant!=Variant::DP83825I && settings.enabled && _wake.desiredValid && _wake.desired.route == WakeRoute::LED1) {
+  if (!p22 && _config.variant!=Variant::DP83825I && settings.enabled && _wake.desiredValid && _wake.desired.route == WakeRoute::LED1) {
     return eeeConfig("EEE clock recipe conflicts with owned LED1 wake route");
   }
   if (!settings.maintenanceAdmitted) { return eeeConfig("EEE reset maintenance not admitted"); }
@@ -286,14 +350,14 @@ Status DP8382x::_validateEee(const EeeSettings& settings) const noexcept {
     return eeeConfig("EEE requires an owned autonegotiated profile");
   }
   const auto link=validateLinkSettings(_config.variant, _settings.desired); if (!link.ok()) { return link; }
-  if (_config.interface!=MacInterface::MII && _config.interface!=MacInterface::RMII) {
+  if (!p22 && _config.interface!=MacInterface::MII && _config.interface!=MacInterface::RMII) {
     return eeeConfig("EEE interface has not been admitted");
   }
   if (_power.desiredValid && (_power.desired.request!=PowerRequest::NORMAL ||
-      _power.desired.disablePll || _power.desired.activeSleep)) {
+      _power.desired.disablePll || _power.desired.activeSleep || _power.desired.passiveSleep)) {
     return eeeConfig("EEE and explicit low-power policy cannot share this recipe");
   }
-  if (_config.variant!=Variant::DP83825I && _interrupts.desiredValid && _interrupts.desired.pin!=InterruptPin::INTR_PWRDN) {
+  if (!p22 && _config.variant!=Variant::DP83825I && _interrupts.desiredValid && _interrupts.desired.pin!=InterruptPin::INTR_PWRDN) {
     return eeeConfig("EEE clock recipe conflicts with owned LED interrupt route");
   }
   return Status::Ok();
@@ -318,6 +382,18 @@ Status DP8382x::startConfigureEee(const EeeSettings& settings,const OperationBud
   if (!_otherControlsVerified(OperationKind::EEE_CONFIGURE)) { return eeeConfig("Verify other owned controls first"); }
   if (budget.io.maxFrames==0U) { return eeeTimeout(TimeoutDetail::FRAME_BUDGET); }
   if (budget.io.deadlineUs==0U) { return eeeTimeout(TimeoutDetail::DEADLINE); }
+  if (isDp83822(_config.variant)) {
+    const auto board = _dp83822CopperReady(); if (!board.ok()) return board;
+    _beginOperation(OperationKind::EEE_CONFIGURE,budget);
+    _eee.desired=settings;
+    _eee.desiredValid=_eeeTailPending=true;
+    _eee.trust=ConfigurationTrust::DIRTY;
+    _eee.stale=true;
+    _eee.negotiatedValid=false;
+    _setInitStep(InitStep::IDENTIFY);
+    token=_operation.token;
+    return _operation.status;
+  }
   if (_config.variant == Variant::DP83825I) {
     if (settings.enabled && (settings.advertisement != 2 || settings.bypassBit0 || settings.bypassBit3)) {
       return eeeConfig("DP83825I table 6-7 requires advertisement and bypass bits clear");
@@ -342,6 +418,11 @@ Status DP8382x::startConfigureEee(const EeeSettings& settings,const OperationBud
 }
 
 uint16_t DP8382x::_eeeControl() const noexcept {
+  if (isDp83822(_config.variant)) {
+    return static_cast<uint16_t>((_eee.desired.bypassBit3 ? 0U : 8U) |
+        (_eee.desired.disableNextPageReception ? 4U : 0U) |
+        (_eee.desired.shutdownRxDuringQuiet ? 2U : 0U) | (_eee.desired.enabled ? 1U : 0U));
+  }
   if (_config.variant == Variant::DP83825I) {
     // Sections 6.3.3.2/6.3.4 govern bits 0/3. Table 7-92 gives
     // independent RX quiet shutdown (1) and next-page reception disable (2).
@@ -355,18 +436,35 @@ void DP8382x::_setEeeStep(EeeStep step) noexcept {
   _pinsWorking=false; _interfaceWorking=false; _qualityWorking=false;
   _wakeWorking=false;
   _eeeWorking=true; _powerWorking=_interruptWorking=_cableWorking=_bistWorking=_loopWorking=_configuring=false;
+  if (step==EeeStep::P22_SET_PTP_PIN || step==EeeStep::P22_VERIFY_PTP_PIN) _eee.txErPtpValid=false;
+  if (step==EeeStep::P22_SET_TX_ER || step==EeeStep::P22_VERIFY_TX_ER) _eee.txErControlValid=false;
   _eeeStep=step; _operation.nextPollValid=false;
-  _operation.phase=step==EeeStep::PCS_CLOCK || step==EeeStep::MODE_WRITE || step==EeeStep::RECIPE || step==EeeStep::SET_ADVERTISEMENT || step==EeeStep::SET_CONTROL ?
+  _operation.phase=step==EeeStep::P22_SET_PTP_PIN || step==EeeStep::P22_SET_TX_ER || step==EeeStep::PCS_CLOCK || step==EeeStep::MODE_WRITE || step==EeeStep::RECIPE || step==EeeStep::SET_ADVERTISEMENT || step==EeeStep::SET_CONTROL ?
       OperationPhase::RESTORE : OperationPhase::VERIFY;
 }
 MdioBatch DP8382x::_eeeBatch() const noexcept {
   switch (_eeeStep) {
+    case EeeStep::P22_READ_PTP_ROUTING: return _mmdBatch(0x003E,FrameKind::READ,0);
+    case EeeStep::P22_READ_MUX:
+      return _eee.desired.txErPin==Dp83822TxErPin::INT_PWRDN ?
+          directRead(0x11) : _mmdBatch(0x0463,FrameKind::READ,0);
+    case EeeStep::P22_VERIFY_PTP_PIN: return _mmdBatch(0x003F,FrameKind::READ,0);
+    case EeeStep::P22_VERIFY_TX_ER: return _mmdBatch(0x04D0,FrameKind::READ,0);
+    case EeeStep::P22_SET_PTP_PIN: case EeeStep::P22_SET_TX_ER: {
+      const bool ptp=_eeeStep==EeeStep::P22_SET_PTP_PIN;
+      auto batch=_mmdBatch(ptp ? 0x003F : 0x04D0,FrameKind::READ,0);
+      batch.frameCount=5;
+      const auto pin=_eee.desired.txErPin;
+      const auto value=ptp ? p22TxErPtp(pin) : p22TxErControl(pin);
+      batch.frames[4]={FrameKind::WRITE,0x0E,value,static_cast<uint16_t>(ptp ? 0xFCFF : 0xBF9F),3};
+      return batch;
+    }
     case EeeStep::PCS_CHECK: case EeeStep::PCS_VERIFY: return _mmdBatch(0,FrameKind::READ,0,3);
     case EeeStep::PCS_CLOCK: {
       auto batch=_mmdBatch(0,FrameKind::READ,0,3);
       batch.frameCount=5;
       const uint16_t expected=_eee.rxClock==PcsRxClock::STOPPABLE ? 0x0400 : 0;
-      batch.frames[4]={FrameKind::WRITE,0x0E,expected,0,3};
+      batch.frames[4]={FrameKind::WRITE,0x0E,expected,static_cast<uint16_t>(isDp83822(_config.variant) ? 0x7BFF : 0),3};
       batch.frames[4].requiredMask=0x8000; // Never write a clock control during PCS reset.
       return batch;
     }
@@ -382,10 +480,20 @@ MdioBatch DP8382x::_eeeBatch() const noexcept {
     case EeeStep::ADVERTISEMENT_CHECK: case EeeStep::VERIFY_ADVERTISEMENT:
       return _mmdBatch(0x003C,FrameKind::READ,0,7);
     case EeeStep::SET_ADVERTISEMENT:
+      if (isDp83822(_config.variant)) {
+        auto batch=_mmdBatch(0x003C,FrameKind::READ,0,7);
+        batch.frameCount=5;
+        batch.frames[4]={FrameKind::WRITE,0x0E,static_cast<uint16_t>(_eee.desired.enabled ? _eee.desired.advertisement : 0),0xFFFD,3};
+        return batch;
+      }
       return _mmdBatch(0x003C,FrameKind::WRITE,_eee.desired.advertisement,7);
     case EeeStep::SET_CONTROL: {
       auto batch=_mmdBatch(0x04D1,FrameKind::READ,0);
       batch.frameCount=5;
+      if (isDp83822(_config.variant)) {
+        batch.frames[4]={FrameKind::WRITE,0x0E,_eeeControl(),0xFFF0,3};
+        return batch;
+      }
       if (_config.variant == Variant::DP83825I) {
         // Modify only the two named RX policies after the complete table 6-7
         // script and its restart. Under this lock require no foreign TX/force
@@ -426,10 +534,27 @@ Status DP8382x::_advanceEee(Status status,bool called,const MdioBatch& batch) no
       _eee.control=_transport.lastBatch.frames[3].value; _eee.controlValid=true;
     }
   }
+  const bool p22=isDp83822(_config.variant);
   if (complete && batch.frames[last].kind==FrameKind::READ) {
     const auto word=_transport.lastBatch.frames[last].value;
     uint16_t mask=0,expected=0,address=0; uint8_t devad=0;
-    if (_eeeStep==EeeStep::PCS_CHECK || _eeeStep==EeeStep::PCS_VERIFY) {
+    if (_eeeStep==EeeStep::P22_READ_MUX) {
+      // Changing the input while an output owns the pad creates contention.
+      const bool intr=_eee.desired.txErPin==Dp83822TxErPin::INT_PWRDN;
+      mask=intr ? 1 : 7; address=intr ? 0x11 : 0x0463; devad=intr ? 0 : 31;
+    } else if (_eeeStep==EeeStep::P22_READ_PTP_ROUTING && p22TxErConnected(_eee.desired.txErPin)) {
+      const uint16_t code=_eee.desired.txErPin==Dp83822TxErPin::COL ? 5 : 6;
+      if ((word&7U)==code || ((word>>4U)&7U)==code) {
+        _result.mismatch={true,true,31,0x003E,0x0077,0,word};
+        _eee.trust=ConfigurationTrust::DIRTY;
+      }
+    } else if (_eeeStep==EeeStep::P22_VERIFY_PTP_PIN) {
+      _eee.txErPtp=word; _eee.txErPtpValid=true;
+      mask=0x0300; expected=p22TxErPtp(_eee.desired.txErPin); address=0x003F; devad=31;
+    } else if (_eeeStep==EeeStep::P22_VERIFY_TX_ER) {
+      _eee.txErControl=word; _eee.txErControlValid=true;
+      mask=0x4060; expected=p22TxErControl(_eee.desired.txErPin); address=0x04D0; devad=31;
+    } else if (_eeeStep==EeeStep::PCS_CHECK || _eeeStep==EeeStep::PCS_VERIFY) {
       _eee.pcsControl=word; _eee.pcsControlValid=true;
       mask=_eeeStep==EeeStep::PCS_CHECK ? 0x8000 : 0x8400;
       expected=_eeeStep==EeeStep::PCS_VERIFY && _eee.rxClock==PcsRxClock::STOPPABLE ? 0x0400 : 0;
@@ -444,10 +569,10 @@ Status DP8382x::_advanceEee(Status status,bool called,const MdioBatch& batch) no
       address=0x003C; devad=7;
     } else if (_eeeStep==EeeStep::VERIFY_CONTROL) {
       _eee.control=word; _eee.controlValid=true;
-      mask=_config.variant == Variant::DP83825I ? 0x700F : 0x1009; expected=_eeeControl(); address=0x04D1; devad=31;
+      mask=p22 ? 0x000F : _config.variant == Variant::DP83825I ? 0x700F : 0x1009; expected=_eeeControl(); address=0x04D1; devad=31;
     }
     if (mask!=0U && (word&mask)!=expected && !_result.mismatch.valid) {
-      _result.mismatch={true,true,devad,address,mask,expected,word};
+      _result.mismatch={true,devad!=0,devad,address,mask,expected,word};
       _eee.trust=ConfigurationTrust::DIRTY;
     }
   }
@@ -462,7 +587,18 @@ Status DP8382x::_advanceEee(Status status,bool called,const MdioBatch& batch) no
       _setInitStep(_operation.kind==OperationKind::VERIFY ? InitStep::VERIFY : InitStep::APPLY);
       break;
     case EeeStep::MODE_WRITE: case EeeStep::MODE_WAIT: break; // Dispatched before generic EEE evidence.
+    case EeeStep::P22_READ_PTP_ROUTING:
+      _setEeeStep(p22TxErConnected(_eee.desired.txErPin) ? EeeStep::P22_READ_MUX : EeeStep::SET_ADVERTISEMENT);
+      break;
+    case EeeStep::P22_READ_MUX: _setEeeStep(EeeStep::SET_ADVERTISEMENT); break;
+    case EeeStep::P22_SET_PTP_PIN: _setEeeStep(EeeStep::P22_SET_TX_ER); break;
+    case EeeStep::P22_SET_TX_ER: _setEeeStep(EeeStep::VERIFY_ADVERTISEMENT); break;
+    case EeeStep::P22_VERIFY_PTP_PIN: _setEeeStep(EeeStep::P22_VERIFY_TX_ER); break;
     case EeeStep::CAPABILITY:
+      if (p22) {
+        _setEeeStep(_eee.desired.txErPinOwned ? EeeStep::P22_READ_PTP_ROUTING : EeeStep::SET_ADVERTISEMENT);
+        break;
+      }
       _eeeCapabilityChecked=true; _eeeWorking=false; _setInitStep(InitStep::COMMAND); break;
     case EeeStep::RECIPE:
       if (_eeeRow==1U) { _setEeeStep(EeeStep::ADVERTISEMENT_CHECK); }
@@ -477,15 +613,20 @@ Status DP8382x::_advanceEee(Status status,bool called,const MdioBatch& batch) no
     case EeeStep::SET_ADVERTISEMENT:
       _setEeeStep(_config.variant == Variant::DP83825I && _eeeControl()==2 ? EeeStep::VERIFY_ADVERTISEMENT : EeeStep::SET_CONTROL);
       break;
-    case EeeStep::SET_CONTROL: _setEeeStep(EeeStep::VERIFY_ADVERTISEMENT); break;
+    case EeeStep::SET_CONTROL:
+      _setEeeStep(p22 && _eee.desired.txErPinOwned ? EeeStep::P22_SET_PTP_PIN : EeeStep::VERIFY_ADVERTISEMENT);
+      break;
     case EeeStep::VERIFY_ADVERTISEMENT:
-      if (_eee.desired.enabled) { _setEeeStep(EeeStep::VERIFY_CONTROL); break; }
+      if (p22 || _eee.desired.enabled) { _setEeeStep(EeeStep::VERIFY_CONTROL); break; }
       _eee.trust=ConfigurationTrust::VERIFIED; _result.persistentRestored=true;
       if (_operation.kind!=OperationKind::VERIFY) { _initialized=true; }
       _eeeWorking=false; _eee.lastStatus=Status::Ok();
       return _finishOperation(Status::Ok());
     case EeeStep::VERIFY_CONTROL:
-      if (!_eeeOpaqueValid) { return _finishOperation(eeeConfig("Opaque EEE state requires reset/reapply")); }
+      if (p22 && _eee.desired.txErPinOwned) { _setEeeStep(EeeStep::P22_VERIFY_PTP_PIN); break; }
+      [[fallthrough]];
+    case EeeStep::P22_VERIFY_TX_ER:
+      if (!p22 && !_eeeOpaqueValid) { return _finishOperation(eeeConfig("Opaque EEE state requires reset/reapply")); }
       if (_eeeResumeInit) {
         _eeeResumeInit=false; _eeeWorking=false;
         _setInitStep(InitStep::APPLY); break;
@@ -499,7 +640,8 @@ Status DP8382x::_advanceEee(Status status,bool called,const MdioBatch& batch) no
 }
 
 Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noexcept {
-  if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
+  const bool p22=isDp83822(_config.variant);
+  if (p22) { const auto board=_dp83822CopperReady(); if (!board.ok()) return board; }
   if (!_bound) { return Status::Error(Err::NOT_BOUND,"No transport binding"); }
   if (_active || _polling || (_operation.state==OperationState::RUNNING &&
       (_operation.phase==OperationPhase::WAIT || _result.nextPage.requested))) {
@@ -516,7 +658,7 @@ Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noex
   if (_stopped) { return fail(eeeBusy(BusyDetail::CONTROLLER_QUARANTINED)); }
   // Four leading and three trailing C22 reads surround six indivisible MMD
   // transactions. Reserve all eight callback bounds before consuming history.
-  constexpr uint32_t frames=31,callbacks=8;
+  const uint32_t frames=p22 ? 39U : 31U, callbacks=p22 ? 10U : 8U;
   if (budget.maxFrames<frames) { return fail(eeeTimeout(TimeoutDetail::FRAME_BUDGET)); }
   uint64_t raw=0,upper=0;
   _active=true; const auto clock=_sampleTime(raw,upper); _active=false;
@@ -529,28 +671,28 @@ Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noex
   // SNLS783A table 8-35: capture the PHYSTS fault mirror before BMSR clears it.
   constexpr uint8_t originalOrder[]={0,1,1,0x10,1,0x10,0};
   constexpr uint8_t aOrder[]={0,0x10,1,1,0x10,1,0};
-  const bool aPart=isA(_config.variant) || _config.variant == Variant::DP83825I;
+  const bool aPart=p22 || isA(_config.variant) || _config.variant == Variant::DP83825I;
   const auto* direct=aPart?aOrder:originalOrder;
-  constexpr uint8_t devads[]={3,3,7,7,3,31};
-  constexpr uint16_t addresses[]={0x0001,0x0014,0x003C,0x003D,0x0016,0x04D1};
-  uint16_t* words[]={&_eee.status,&_eee.capability,&_eee.advertisement,&_eee.partner,&_eee.wakeErrors,&_eee.control};
-  bool* validity[]={&_eee.statusValid,&_eee.capabilityValid,&_eee.advertisementValid,&_eee.partnerValid,&_eee.wakeErrorsValid,&_eee.controlValid};
+  constexpr uint8_t devads[]={3,3,7,7,3,31,31,31};
+  constexpr uint16_t addresses[]={0x0001,0x0014,0x003C,0x003D,0x0016,0x04D1,0x003F,0x04D0};
+  uint16_t* words[]={&_eee.status,&_eee.capability,&_eee.advertisement,&_eee.partner,&_eee.wakeErrors,&_eee.control,&_eee.txErPtp,&_eee.txErControl};
+  bool* validity[]={&_eee.statusValid,&_eee.capabilityValid,&_eee.advertisementValid,&_eee.partnerValid,&_eee.wakeErrorsValid,&_eee.controlValid,&_eee.txErPtpValid,&_eee.txErControlValid};
   IoBudget remaining=budget;
   _eee.stale=true; _eee.negotiatedValid=false;
   _evidence.lastRequested=evidenceBit(EvidenceSource::EEE_STATUS)|evidenceBit(EvidenceSource::EEE_ERRORS)|
       evidenceBit(EvidenceSource::BMSR)|evidenceBit(EvidenceSource::PHYSTS);
-  for (uint8_t phase=0;phase<8U;++phase) {
+  for (uint8_t phase=0;phase<callbacks;++phase) {
     MdioBatch batch;
-    if (phase==0U || phase==7U) {
+    if (phase==0U || phase+1U==callbacks) {
       const uint8_t offset=phase==0U?0:4; batch.frameCount=phase==0U?4:3;
       for (uint8_t i=0;i<batch.frameCount;++i) { batch.frames[i]={FrameKind::READ,direct[offset+i],0,0,NO_READ_INDEX}; }
     } else {
       batch=_mmdBatch(addresses[phase-1U],FrameKind::READ,0,devads[phase-1U]);
       *validity[phase-1U]=false;
     }
-    bool called=false; const auto status=_execute(batch,remaining,&called,false,Traffic::RAW,32,phase==0U?bound:0U);
+    bool called=false; const auto status=_execute(batch,remaining,&called,false,p22 ? Traffic::DP83822_OBSERVATION : Traffic::RAW,32,phase==0U?bound:0U);
     bool resetObserved=false;
-    if (called && (phase==0U || phase==7U)) {
+    if (called && (phase==0U || phase+1U==callbacks)) {
       for (uint8_t i=0;i<batch.frameCount;++i) {
         const auto& frame=_transport.lastBatch.frames[i];
         if (!frame.attempted || !frame.completed || !frame.valueValid) { break; }
@@ -564,7 +706,7 @@ Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noex
       }
     }
     if (called && readComplete(batch,_transport.lastBatch)) {
-      if (phase==0U || phase==7U) {
+      if (phase==0U || phase+1U==callbacks) {
         const uint8_t offset=phase==0U?0:4;
         for (uint8_t i=0;i<batch.frameCount;++i) { bookends[offset+i]=_transport.lastBatch.frames[i].value; }
       } else {
@@ -572,7 +714,10 @@ Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noex
         // A valid contradiction survives a later phase or release failure.
         if (_eee.desiredValid && ((phase==3U && (_eee.advertisement&2U)!=
             (_eee.desired.enabled?_eee.desired.advertisement:0U)) ||
-            (phase==6U && _eee.desired.enabled && (_eee.control&((_config.variant==Variant::DP83825I ? 0x000FU:0x0009U) | (_lpiSession ? 0U:0x1000U)))!=_eeeControl()))) {
+            (phase==6U && (_eee.desired.enabled || p22) && (_eee.control&(p22 ? 0x000FU :
+             ((_config.variant==Variant::DP83825I ? 0x000FU:0x0009U) | (_lpiSession ? 0U:0x1000U))))!=_eeeControl()) ||
+            (phase==7U && _eee.desired.txErPinOwned && (_eee.txErPtp&0x0300U)!=p22TxErPtp(_eee.desired.txErPin)) ||
+            (phase==8U && _eee.desired.txErPinOwned && (_eee.txErControl&0x4060U)!=p22TxErControl(_eee.desired.txErPin)))) {
           _eee.trust=ConfigurationTrust::DIRTY;
         }
       }
@@ -594,14 +739,19 @@ Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noex
   }
   const bool active=_operation.temporaryMayBeActive || (_operation.state==OperationState::RUNNING &&
       (_result.mutationAttempted || _result.mutationPossible));
-  _eee.negotiatedValid=!active && _eee.desiredValid && _eee.desired.enabled && _eeeOpaqueValid &&
-      _eee.trust==ConfigurationTrust::VERIFIED && (_eee.capability&0xFFFDU)==0U &&
+  const bool owned = _eee.desiredValid && _eee.trust==ConfigurationTrust::VERIFIED;
+  // With no DP83822 software policy the strap-loaded registers are the only
+  // local advertisement evidence. Derive an outcome only on a stable AN link.
+  const bool controlsKnown = p22
+      ? (!_eee.desiredValid || (owned && (_eee.control&0xFU)==_eeeControl())) && (_eee.control&5U)==1U
+      : owned && _eee.desired.enabled && _eeeOpaqueValid && !_eee.desired.disableNextPageReception &&
+        (_eee.control&(_config.variant==Variant::DP83825I ? 0x700FU : 0x1009U))==
+        (_config.variant==Variant::DP83825I ? _eeeControl() : 9U);
+  _eee.negotiatedValid=!active && controlsKnown && (_eee.capability&0xFFFDU)==0U &&
       (bookends[6]&0xDE00U)==0x1000U &&
-      (finalBmsr&0x0024U)==0x0024U && (finalPhysts&0x0017U)==0x0015U &&
-      !_eee.desired.disableNextPageReception &&
-      (_eee.control&(_config.variant == Variant::DP83825I ? 0x700FU : 0x1009U))==
-      (_config.variant == Variant::DP83825I ? _eeeControl() : 9U);
-  _eee.negotiated=_eee.negotiatedValid && (_eee.capability&_eee.advertisement&_eee.partner&2U)!=0U;
+      (finalBmsr&0x0024U)==0x0024U && (finalPhysts&0x0017U)==0x0015U;
+  const bool local=p22 && (_eee.control&8U) ? (_eee.control&1U)!=0U : (_eee.advertisement&2U)!=0U;
+  _eee.negotiated=_eee.negotiatedValid && local && (_eee.capability&_eee.partner&2U)!=0U;
   _eee.valid=true; _eee.stale=false; _eee.timeValid=true;
   _eee.observedAtUs=_lastTimeUs+bounds.clockLagUs; _eee.lastStatus=Status::Ok();
   snapshot=_eee; return Status::Ok();

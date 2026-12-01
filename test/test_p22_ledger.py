@@ -30,6 +30,41 @@ class P22LedgerTests(unittest.TestCase):
     def test_complete_records(self):
         self.assertEqual(verify(self.ledger), [])
 
+    def test_field_and_procedure_implementation_matrix(self):
+        matrix = (ROOT / "docs/feature-coverage.md").read_text(encoding="utf-8")
+        procedures, rest = matrix.split("### DP83822 procedures\n", 1)[1].split("### DP83822 field assignments\n")
+        rows = [line.strip("|").split("|") for line in procedures.splitlines() if line.startswith("| `")]
+        self.assertEqual([row[0].strip(" `") for row in rows], list(self.owners))
+        header = (ROOT / "include/DP8382x/DP8382x.h").read_text(encoding="utf-8")
+        for _, api, command, test, scope in rows:
+            for symbol in api.strip().split(" / "):
+                self.assertIn(symbol + "(", header)
+            self.assertTrue(command.strip(" `") and test.strip(" `") and scope.strip())
+        fields, exceptions = rest.split("### DP83822 exceptional access")
+        actual = {}
+        for row in fields.splitlines():
+            if row.startswith("| `"):
+                address, access, table, groups = [v.strip(" `") for v in row.strip("|").split("|")]
+                self.assertNotIn(address, actual)
+                actual[address] = access, table, groups
+        self.assertEqual(len(actual), 142)
+        for reg in self.ledger["registers"]:
+            access, table, groups = actual[reg["printedAddress"]]
+            self.assertEqual(table, f"8-{reg['table']}")
+            self.assertEqual(access, f"{reg['devad'] if reg['devad'] is not None else 'C22'}/{reg['offset']}")
+            expected = {(f["procedure"], f["msb"], f["lsb"]) for f in reg["fields"] if f["procedure"]}
+            observed = set()
+            for group in groups.split(" ? ") if expected else ():
+                owner, bits = group.split()
+                for bit in bits.split(","):
+                    ends = bit.split(":")
+                    observed.add((owner, int(ends[0]), int(ends[-1])))
+            self.assertEqual(observed, expected)
+        for r in self.ledger["recipes"]:
+            self.assertIn(f"| {r['id']} | {r['address']} | {r['value']} | {r['procedure']} |", exceptions)
+        for r in self.ledger["gates"] + self.ledger["resetDomains"]:
+            self.assertIn(f"| {r['id']} |", exceptions)
+
     def test_original_pdf_field_cells(self):
         # Compare physical cell boundaries and all four source columns, including
         # continuations. The PDF dependency is optional for offline installations.

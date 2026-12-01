@@ -27,6 +27,9 @@ CASES = {
     "repeater-leader": ("leader owner in crossed two-PHY RMII fixture with one driven reference", True),
     "repeater-follower": ("follower owner in crossed two-PHY RMII fixture with a qualified shared reference", True),
     "power-ieee": ("authorized IEEE power transition and independent console/reference, current and clock probes", True),
+    "power-passive": ("DP83822 passive sleep, controlled copper peer and independent clock/current probes", True),
+    "sfd": ("DP83822 MII TX/RX SFD pads, released LED0/CRS and phase reference", True),
+    "wol-pattern": ("DP83822 controlled pattern source, wake indication route and released filter owner", True),
     "power-sleep": ("controlled quiet/active copper peer, current and clock probes", True),
     "power-pll": ("independent retained management clock and console, instrumented PLL clock/current", True),
     "power-deep": ("source-qualified deep-power entry and exit procedure", False),
@@ -45,7 +48,7 @@ RMII_CASES = {"pins", "interface-rmii25", "interface-rmii50", "repeater-leader",
 MODES = {"pins": "enhanced", "pins-basic": "basic", "interface-mii": "enhanced"}
 PEERS = dict.fromkeys(("eee", "lpi", "mse", "irq"), "an-100-full")
 # These cases are unavailable on the original DP83826I campaign fixture.
-P22_ONLY = {"tuning-swing", "tuning-mse"}
+P22_ONLY = {"tuning-swing", "tuning-mse", "power-passive", "sfd", "wol-pattern"}
 BLOCKED_CASES = {"power-deep", "interface-rgmii"} | P22_ONLY
 
 IRQ_BASE = "irq configure 0 0 polarity intr 0"
@@ -206,9 +209,64 @@ P25_POWER = {**POWER, "power_state": (0, 5), "deep_word": WORD,
              **bits("deep_valid deep_attempt deep_complete deep_possible")}
 
 
+P22_POWER = {**P25_POWER, "requested_sleep": (0, 2)}
+P22_EEE = {**EEE, **bits("tx_er_valid ptp_valid"), **word_fields("tx_er_control ptp")}
+P22_PINS = {**STABLE, **word_fields("ledcr phycr mledcr ledcfg ledcfg2 ioctrl1 ioctrl2 cr2")}
+P22_SFD = {**word_fields("observed_mask ptpcfg ptppsel gencfg"), **bits("valid sfd_aid"), "trust": (0, 3), "sfd_tx": (3, 9), "sfd_rx": (3, 9),
+           "sfd_tx_phase": (0, 7), "sfd_rx_phase": (0, 7)}
+P22_FILTER = {**bits("offset_valid pattern_verified mask_verified"), "pattern_valid": (0, 0xFFFFFFFF),
+              "mask_valid": (0, 15), "offset": WORD}
+
+
+def p22_optional_control(name):
+    """Fixed synthetic profiles with literal readbacks for the declared DP83822 wiring."""
+    if name in ("power-ieee", "power-sleep", "power-passive"):
+        def policy(request, sleep, duration):
+            return Setting(f"power configure {request} {sleep} 0 {duration}",
+                           dict(power(request).fields, physcr=(0, 0x6000, 0x7000)[sleep], requested_sleep=sleep,
+                                deep_valid=1, deep_word=8 if duration == 50 else 0, deep_attempt=int(duration == 50),
+                                deep_complete=int(duration == 50), deep_possible=int(duration == 50)))
+        target = policy("down" if name == "power-ieee" else "normal",
+                        {"power-ieee": 0, "power-sleep": 1, "power-passive": 2}[name], 50)
+        return Control(P22_POWER, "power status", policy("normal", 0, 100), target, live="power read")
+    if name == "pins":
+        def led(source):
+            return pins(f"led,{source},keep,normal keep keep keep keep keep keep keep", 0x87,
+                        mledcr=3 | (source << 3), ledcr=0, phycr=0x4001, cr2=0x40)
+        return Control(P22_PINS, "controls pins-status", led(0), led(8), "terminal")
+    if name == "sfd":
+        def route(tx, rx, tx_phase, rx_phase):
+            return Setting(f"controls sfd {tx} {rx} {tx_phase} {rx_phase} 0", dict(valid=1, trust=1,
+                           sfd_tx=7 if tx == "off" else 3, sfd_rx=7 if rx == "off" else 4,
+                           sfd_tx_phase=tx_phase, sfd_rx_phase=rx_phase, sfd_aid=0, observed_mask=0x13,
+                           ptpcfg=(tx_phase << 13) | (rx_phase << 10), ptppsel=0x77 if tx == "off" else 0x34, gencfg=0x000A))
+        return Control(P22_SFD, "controls sfd-status", route("off", "off", 0, 0), route("led0", "crs", 2, 3))
+    if name == "wol-pattern":
+        # Synthetic wire-order bytes only. The CLI reports validity and equality for every word.
+        def pattern(flags, offset, ignore, octets):
+            return Setting(f"wol filter {flags} {offset} {ignore} {octets[:64]} {octets[64:]}",
+                           dict(pattern_valid=0xFFFFFFFF, mask_valid=15, offset_valid=1, offset=offset,
+                                pattern_verified=1, mask_verified=1))
+        return Control(P22_FILTER, "wol filter-status", pattern(1, 12, "0"*16, "0"*128),
+                       pattern(2, 17, "0001800040000002", bytes(range(64)).hex()))
+    if name in ("eee", "lpi"):
+        def policy(enabled):
+            tx_er = enabled and name == "lpi"
+            route = "int" if tx_er else "none"
+            cmd = f"eee configure on 2 0 1 {route}" if enabled else "eee configure off 0 0 0 none"
+            return Setting(cmd, dict(valid=1, stale=0, trust=1, desired_valid=1, enabled=int(enabled),
+                           capability_valid=1, capability=2, advertised_valid=1, advertised=2 if enabled else 0,
+                           partner_valid=1, partner=2, eee_status_valid=1, eee_status=0, wake_errors_valid=1,
+                           wake_errors=0, control_valid=1, control=0x8B if enabled else 0x88,
+                           negotiated_valid=int(enabled), negotiated=int(enabled),
+                           tx_er_valid=1, tx_er_control=0x4020 if tx_er else 0, ptp_valid=1, ptp=0x200 if tx_er else 0))
+        return Control(P22_EEE, "eee status", policy(False), policy(True), live="eee read")
+    return None
+
+
 def p22_control(name):
     """Independent SNLS505H RCSR, TXCPSR and IOCTRL1/2 words for the host profiles."""
-    if name in P22_ONLY:
+    if name in ("tuning-swing", "tuning-mse"):
         analog = name == "tuning-swing"
         field = "tx-swing" if analog else "bad-mse"
         raws = word_fields("ldctrl driver impedance rails cr3 physcr bad_mse good_mse1 good_mse2 fixed_dc eq_cal")
@@ -393,13 +451,14 @@ def issue_mutation(c, text, form):
     return row
 
 
-def operation(row, schema, expected, *, reset=False, temporary=False):
+def operation(row, schema, expected, *, reset=False, temporary=False, reset_kind=None, accepted=None, completed=None):
     require(clean(row), row, f"{row.cmd} did not complete cleanly")
-    feature_fields(row, {**OP, **schema})
+    feature_fields(row, {**OP, "effective_reset": ("none", "hard", "restart"), **schema})
     evidence(row, dict(core_status="OK", core_detail=0, mutation_completed=1, mutation_possible=1,
                        cleanup_owed=int(temporary), temporary=int(temporary), persistent_restored=int(not temporary),
-                       effective_reset="hard" if reset else "none", reset_accepted=int(reset),
-                       reset_complete=int(reset), **expected),
+                       effective_reset=reset_kind or ("hard" if reset else "none"),
+                       reset_accepted=int(reset) if accepted is None else accepted,
+                       reset_complete=int(reset) if completed is None else completed, **expected),
              f"{row.cmd} lacks a verified effect, reset or control receipt")
 
 
@@ -452,13 +511,35 @@ def apply(c, spec, setting, *, cleanup=False):
         row = yield from c.command(setting.command, spec.form, True)
     else:
         row = yield from issue_mutation(c, setting.command, spec.form)
-    if spec.form == "operation":
+    check_setting(row, spec, setting)
+
+
+def check_setting(row, spec, setting):
+    """Verify setup, application and restoration under the identical declared profile."""
+    if spec.schema is P22_SFD:
+        operation(row, {}, {}, reset_kind="restart", accepted=1, completed=1)
+    elif spec.schema is P22_EEE:
+        expected = {key: setting.fields[key] for key in ("trust", "desired_valid", "enabled", "advertised_valid",
+                    "advertised", "control_valid", "control", "tx_er_valid", "tx_er_control", "ptp_valid", "ptp")}
+        operation(row, spec.schema, dict(expected, stale=1, negotiated_valid=0, negotiated=0))
+    elif spec.schema is P22_FILTER:
+        operation(row, WOL, p22_wake_state(setting))
+    elif spec.form == "operation":
         operation(row, spec.schema, setting.fields)
     else:
         direct(row, spec.schema, setting.fields)
 
 
+def p22_wake_state(setting):
+    magic = setting.command.split()[2] == "1"
+    return dict(desired_valid=1, trust=1, stale=0, route=0, control_valid=1,
+                control=0x1181 if magic else 0x1182, enabled=1, secure=0, level=1, pulse=0, crc=1,
+                magic=int(magic), match_word_mask=63, rxfs_valid=1, rxfs=0x1000, misr2_valid=1, misr2=0)
+
+
 def observe(c, spec, setting, *, cleanup=False, verdict="FAIL"):
+    if spec.schema is P22_FILTER:
+        yield from inspect(c, "wol read", WOL, p22_wake_state(setting), cleanup=cleanup, verdict=verdict)
     if spec.live:
         yield from inspect(c, spec.live, spec.schema, setting.fields, cleanup=cleanup, verdict=verdict)
     return (yield from inspect(c, spec.status, spec.schema, setting.fields, cleanup=cleanup, verdict=verdict))
@@ -467,10 +548,33 @@ def observe(c, spec, setting, *, cleanup=False, verdict="FAIL"):
 def persistent_case(c, saved):
     """Verify an explicit entry baseline, apply one profile and prove its independent restoration."""
     spec = c.part_control or CONTROLS[c.spec.id]
+    wake_pending = False
     try:
+        if spec.schema is P22_EEE:
+            yield from link100(c, saved)
         yield from observe(c, spec, spec.baseline, verdict="BLOCKED")
         yield from apply(c, spec, spec.target)
+        if spec.schema is P22_EEE:
+            yield from link100(c, saved)
         yield from observe(c, spec, spec.target)
+        if spec.schema is P22_FILTER:
+            state = p22_wake_state(spec.target)
+            wake_pending = True
+            yield from inject(c, "inject-wake")
+            yield from inspect(c, "wol read", WOL, dict(state, rxfs=0x1001, misr2=0x0200))
+            row = yield from c.command("wol acknowledge", "operation")
+            operation(row, WOL, state)
+            yield from observe(c, spec, spec.target)
+            wake_pending = False
+        if c.p22 and c.spec.id == "lpi":
+            before = yield from c.transport()
+            denial = yield from c.command("lpi start")
+            require(denial.primary == "UNSUPPORTED" and not denial.op, denial, "software LPI gate differs")
+            feature_fields(denial, LPI)
+            evidence(denial, dict(attempted=0, completed=0, transactions=0, effect_completed=0, effect_possible=0),
+                     "rejected software LPI request attempted traffic")
+            after = yield from c.transport()
+            require(payload(before) == payload(after), after, "software LPI rejection touched MDIO")
     except AssertionFailed as error:
         c.failed = error
     if not c.may_change:
@@ -481,6 +585,11 @@ def persistent_case(c, saved):
         evidence(slot, {"temporary": 0}, "temporary stimulus bars persistent restore")
         if slot.fields["cleanup_owed"] == "1":
             yield from clear_persistent_debt(c, slot, spec, saved)
+        if wake_pending:
+            # A write-only W1S bit cannot report an outstanding indication.
+            yield from inspect(c, "wol read", WOL, dict(control_valid=1, level=1, rxfs_valid=1), cleanup=True)
+            row = yield from c.command("wol acknowledge", "operation", True)
+            operation(row, WOL, p22_wake_state(spec.target))
         if c.spec.id == "power-pll":
             # The ordinary NORMAL command lacks the clock-loss grant. Clear PLL
             # while retaining independently proved IEEE down, then exit IEEE down.
@@ -494,11 +603,13 @@ def persistent_case(c, saved):
                 yield from apply(c, spec, interim, cleanup=True)
                 yield from observe(c, spec, interim, cleanup=True)
         baseline = spec.baseline
-        if c.p25 and c.spec.id == "power-deep":
-            # Clearing DPDWN has its own effect receipt even after the final
-            # NORMAL observation matches the explicitly installed entry state.
+        if (c.p25 and c.spec.id == "power-deep") or spec.schema is P22_POWER:
+            # Restoring deep entry (DP83825I) or exit speed (DP83822) writes
+            # DPDWN even when the final policy matches the entry profile.
             baseline = replace(baseline, fields={**baseline.fields, "deep_attempt": 1, "deep_complete": 1, "deep_possible": 1})
         yield from apply(c, spec, baseline, cleanup=True)
+        if spec.schema is P22_EEE:
+            yield from link100(c, saved, True)
         yield from observe(c, spec, baseline, cleanup=True)
     except AssertionFailed as error:
         cleanup_error(c, error)

@@ -160,6 +160,12 @@ P22_DIAGNOSTIC_CASES = {
     "compliance-prbs10", "compliance-pattern10", "compliance-cable-break",
 }
 P22_CLOCK_CASES = {"interface-mii", "interface-rgmii", "interface-rmii25", "interface-rmii50"}
+P22_CONTROL_CASES = {"pins", "power-ieee", "power-sleep", "power-passive", "power-deep", "sfd", "wol-pattern", "eee", "lpi"}
+P22_OPTICAL_CASES = {"wol-pattern"}
+P22_PROFILES = {"clock_profile": P22_CLOCK_CASES, "diagnostic_profile": P22_DIAGNOSTIC_CASES,
+                "control_profile": P22_CONTROL_CASES}
+
+
 
 
 @cache
@@ -185,10 +191,12 @@ def all_cases():
 
 def validate_declaration(values):
     """Check admission inputs before I/O and again during evidence replay."""
-    if (type(values) is not dict or values.keys() not in (DECLARATION_FIELDS, DECLARATION_FIELDS | {"clock_profile"}, DECLARATION_FIELDS | {"diagnostic_profile"}) or
-            type(values["case"]) is not str or values["case"] not in all_cases() or
-            ("diagnostic_profile" in values and (values["diagnostic_profile"] != "dp83822" or values["case"] not in P22_DIAGNOSTIC_CASES)) or
-            ("clock_profile" in values and (values["clock_profile"] != "dp83822" or values["case"] not in P22_CLOCK_CASES)) or
+    if type(values) is not dict or not DECLARATION_FIELDS <= values.keys():
+        raise ProtocolError("incomplete campaign fixture declaration")
+    profiles = values.keys() - DECLARATION_FIELDS
+    if (len(profiles) > 1 or type(values["case"]) is not str or values["case"] not in all_cases() or
+            any(name not in P22_PROFILES or values[name] != "dp83822" or values["case"] not in P22_PROFILES[name]
+                for name in profiles) or
             values["mode"] not in ("basic", "enhanced", "none") or values["polling"] not in ("exclusive", "concurrent") or
             not all(fixture_identifier(values[key]) for key in ("board", "authorization")) or
             any(values[key] != "" and not fixture_identifier(values[key])
@@ -308,7 +316,8 @@ class Campaign:
         self.backend = expected["backend"]
         self.p22 = expected["variant"] in DP83822
         self.fx = expected.get("medium") == "fiber"
-        if ("clock_profile" in declaration or "diagnostic_profile" in declaration) and not self.p22:
+        self.p22_profile = next((name for name in P22_PROFILES if name in declaration), None)
+        if self.p22_profile and not self.p22:
             raise ProtocolError("DP83822 profile requires an exact-part declaration")
         self.p25 = expected["variant"] == "DP83825I"
         if self.p25 and self.spec.id not in getattr(self.feature, "P25_CASES", ()):
@@ -323,6 +332,8 @@ class Campaign:
             self.part_control = self.feature.a_control(self.spec.id, declaration["mode"])
         elif self.p25 and self.spec.group == "controls" and self.spec.id in self.feature.P25_CASES:
             self.part_control = self.feature.p25_control(self.spec.id, expected["rmii_role"])
+        elif self.p22 and "control_profile" in declaration:
+            self.part_control = self.feature.p22_optional_control(self.spec.id)
         elif self.p22 and ("clock_profile" in declaration or
                            ("diagnostic_profile" in declaration and
                             self.spec.id in ("tuning-swing", "tuning-mse", "repeater-leader", "repeater-follower"))):
@@ -349,12 +360,26 @@ class Campaign:
         """Return the prerequisite that prevents the selected feature from running."""
         # Historical DP83822 feature sessions reported a source gate directly
         # after the handshake. Replay those receipts under their original plan.
-        if self.p22 and self.declaration.get("clock_profile") != "dp83822" and self.declaration.get("diagnostic_profile") != "dp83822":
+        if self.p22 and not self.p22_profile:
             return "DP83822 feature campaign needs its exact-part baseline and verifier"
         if self.spec.id in getattr(self.feature, "P22_ONLY", ()) and not self.p22:
             return "case requires a declared DP83822"
-        if self.fx and self.spec.id != "loopback-reverse":
+        if self.fx and self.spec.id != "loopback-reverse" and self.spec.id not in P22_OPTICAL_CASES:
             return "case requires a copper fixture"
+        if self.p22_profile == "control_profile":
+            if self.spec.id == "power-deep":
+                return "DP83822 deep-power exit and independent management recovery are source-gated"
+            if self.spec.id in ("sfd", "pins", "lpi") and self.expected["interface"] != "MII":
+                return "this DP83822 wiring profile requires declared MII pads"
+            if self.spec.id in ("sfd", "pins", "lpi") and not self.declaration["cable"]:
+                return "declare the simulated pad wiring with --cable before assigning outputs"
+            if self.spec.id == "wol-pattern" and not (self.declaration["peer"] and self.declaration["cable"]):
+                return "DP83822 wake filter requires an identified simulated indication source and path"
+            if self.spec.id.startswith("power-") and not self.declaration["power_record"]:
+                return "DP83822 power transition requires the declared independent clock and recovery record"
+            if self.spec.id in ("eee", "lpi") and not (self.declaration["peer"] and self.declaration["cable"]
+                                                       and self.declaration["peer_profile"] == "an-100-full"):
+                return "DP83822 EEE requires a declared 100/full AN peer and cable"
         if self.spec.id == "interface-rgmii" and (not self.p22 or self.expected["interface"] != "RGMII"):
             return "case requires the DP83822 RGMII fixture"
         if self.p22 and self.spec.id in ("interface-rmii25", "interface-rmii50", "repeater-leader", "repeater-follower"):
@@ -368,7 +393,7 @@ class Campaign:
         rmii_supported = (self.p25 and self.spec.id in ("collision-10", "collision-100", "quality")) or (self.p22 and self.spec.id == "mse")
         if self.spec.id in getattr(self.feature, "MII_CASES", ()) and self.expected["interface"] != "MII" and not rmii_supported:
             return "case requires the MII fixture"
-        if self.spec.id in getattr(self.feature, "RMII_CASES", ()) and self.expected["interface"] != "RMII":
+        if not (self.p22 and self.spec.id == "pins") and self.spec.id in getattr(self.feature, "RMII_CASES", ()) and self.expected["interface"] != "RMII":
             return "case requires the RMII fixture"
         mode = getattr(self.feature, "MODES", {}).get(self.spec.id, self.declaration["mode"])
         if not (self.p25 or self.p22) and self.declaration["mode"] != mode:
@@ -888,7 +913,7 @@ class Campaign:
             require(d["polling"] == "exclusive" or spec.id == "cold-boot", None,
                     "concurrent polling requires command-attributed accounting", "BLOCKED")
             if self.fx:
-                require(spec.id in ("observe", "fiber-refresh", "loopback-reverse"), None, "case requires a copper fixture", "BLOCKED")
+                require(spec.id in {"observe", "fiber-refresh", "loopback-reverse"} | P22_OPTICAL_CASES, None, "case requires a copper fixture", "BLOCKED")
             if spec.id == "fiber-refresh":
                 require(self.fx and self.backend == "sim-mdio", None, "simulated IF/HF optical board required", "BLOCKED")
             if self.feature:
@@ -905,7 +930,7 @@ class Campaign:
             before = yield from self.entry()
             if spec.id == "fiber-refresh":
                 yield from self.fiber_refresh()
-            elif self.fx and spec.id == "loopback-reverse":
+            elif self.fx and spec.id in {"loopback-reverse"} | P22_OPTICAL_CASES:
                 desired, observed = yield from self.optical_entry()
                 yield from self.feature.run(self, None)
                 if self.restoration == "PASS":

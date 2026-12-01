@@ -1187,8 +1187,14 @@ Status Phy::pollOperation(OperationToken token, uint32_t maxFrames) noexcept {
   leave(); return status;
 }
 Status Phy::takeResult(OperationToken token, OperationResult& output) noexcept {
+  return takeFeatureResult(token, output, nullptr);
+}
+Status Phy::takeResult(OperationToken token, OperationResult& output, Dp83822WakeSnapshot& filter) noexcept {
+  return takeFeatureResult(token, output, &filter);
+}
+Status Phy::takeFeatureResult(OperationToken token, OperationResult& output, Dp83822WakeSnapshot* filter) noexcept {
   if (!enter()) return busy();
-  const auto status = _core.takeResult(token, output);
+  const auto status = filter ? _core.takeResult(token, output, *filter) : _core.takeResult(token, output);
   if (status.ok()) recordCore(output.status);
   if (status.ok()) {
     if (_phase == Phase::CONTROL) _phase = _frameworkStopOwed ? Phase::STOPPING : Phase::STOPPED;

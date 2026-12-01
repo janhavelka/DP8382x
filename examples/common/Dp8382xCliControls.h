@@ -23,6 +23,7 @@ enum class ControlProof : uint32_t {
   LED3_PIN = 1U << 11U, ///< Application releases pin 29 and owns the pin 21 role.
   CRS_UNUSED = 1U << 12U, ///< MII carrier sense has no active board consumer.
   POWER_RECOVERY = 1U << 13U, ///< An independent authorized route can recover the reference and management access.
+  SFD_MAINTENANCE = 1U << 15U, ///< Owner releases SFD pads and grants MII 120 ns IPG and restart.
   PARTNER_FORCE_LPI = 1U << 14U ///< Independent evidence that the partner selected bilateral force code 3.
 };
 
@@ -90,7 +91,7 @@ inline void format(const PowerSnapshot& view, FeatureFields& out) noexcept {
           " bmcr_valid=%u bmcr=%u physcr_valid=%u physcr=%u biscr_valid=%u biscr=%u%s",
           unsigned(view.desiredValid), unsigned(view.trust), unsigned(view.observedStale), unsigned(view.state),
           unsigned(view.requestedPowerDown), unsigned(view.observedBmcrPowerDown),
-          unsigned(view.desired.activeSleep), unsigned(view.desired.disablePll), unsigned(view.bmcrValid),
+          unsigned(view.desired.passiveSleep ? 2U : unsigned(view.desired.activeSleep)), unsigned(view.desired.disablePll), unsigned(view.bmcrValid),
           unsigned(view.rawBmcr), unsigned(view.physcrValid), unsigned(view.rawPhyscr), unsigned(view.biscrValid),
           unsigned(view.rawBiscr), deep);
 }
@@ -100,15 +101,20 @@ inline void format(const PowerSnapshot& view, FeatureFields& out) noexcept {
 /// @param[out] out Bounded record fields.
 /// @param[in] restart Optional A recipe restart receipt for the operation terminal.
 inline void format(const EeeSnapshot& view, FeatureFields& out, const char* restart = "") noexcept {
+  char routing[76]{};
+  if (view.txErControlValid || view.txErPtpValid) {
+    std::snprintf(routing, sizeof(routing), " tx_er_valid=%u tx_er_control=%u ptp_valid=%u ptp=%u",
+        unsigned(view.txErControlValid), unsigned(view.txErControl), unsigned(view.txErPtpValid), unsigned(view.txErPtp));
+  }
   out.set(" valid=%u stale=%u trust=%u desired_valid=%u enabled=%u capability_valid=%u capability=%u"
           " advertised_valid=%u advertised=%u partner_valid=%u partner=%u eee_status_valid=%u eee_status=%u"
-          " wake_errors_valid=%u wake_errors=%u control_valid=%u control=%u negotiated_valid=%u negotiated=%u%s",
+          " wake_errors_valid=%u wake_errors=%u control_valid=%u control=%u negotiated_valid=%u negotiated=%u%s%s",
           unsigned(view.valid), unsigned(view.stale), unsigned(view.trust), unsigned(view.desiredValid),
           unsigned(view.desired.enabled), unsigned(view.capabilityValid), unsigned(view.capability),
           unsigned(view.advertisementValid), unsigned(view.advertisement), unsigned(view.partnerValid),
           unsigned(view.partner), unsigned(view.statusValid), unsigned(view.status), unsigned(view.wakeErrorsValid),
           unsigned(view.wakeErrors), unsigned(view.controlValid), unsigned(view.control),
-          unsigned(view.negotiatedValid), unsigned(view.negotiatedValid && view.negotiated), restart);
+          unsigned(view.negotiatedValid), unsigned(view.negotiatedValid && view.negotiated), routing, restart);
 }
 
 /// @brief Encode wake controls and event evidence. Match MAC and password bytes are never emitted.
@@ -255,16 +261,18 @@ Status controlFeature(Access& io, Feature feature, const FeatureArgs& args, Feat
       return io.template start<&Core::startInterruptTest>();
     case Feature::IRQ_TEST_STOP: return io.template start<&Core::stopInterruptTest>();
     case Feature::POWER_CONFIGURE: {
-      uint32_t sleep{}, pll{};
+      uint32_t sleep{}, pll{}, duration{};
       const int request = featureChoice(args[0], "normal|down|deep");
-      if (request < 0 || !featureNumber(args[1], 1, sleep) || !featureNumber(args[2], 1, pll))
+      if (request < 0 || !featureNumber(args[1], 2, sleep) || !featureNumber(args[2], 1, pll) ||
+          (args.size() == 4 && (!featureNumber(args[3], 100, duration) || (duration != 50 && duration != 100))))
         return featureInvalid();
       const bool clockLoss = approve(io, ControlProof::CLOCK_LOSS);
       const bool clockAvailable = approve(io, ControlProof::MANAGEMENT_CLOCK);
       const bool recovery = approve(io, ControlProof::POWER_RECOVERY);
       if ((request == 1 && !clockLoss) || (request != 2 && !clockAvailable)) return featureDenied();
       return io.template start<&Core::startConfigurePower>(PowerSettings{static_cast<PowerRequest>(request),
-          sleep != 0, pll != 0, true, clockLoss, clockAvailable, recovery});
+          sleep == 1, pll != 0, true, clockLoss, clockAvailable, recovery,
+          duration == 50 ? DeepExitSelection::MS_50 : duration == 100 ? DeepExitSelection::MS_100 : DeepExitSelection::PRESERVE, sleep == 2});
     }
     case Feature::POWER_STATUS: return observe<PowerSnapshot, &Core::powerSnapshot, true>(io, out);
     case Feature::POWER_READ: return observe<PowerSnapshot, &Core::readPowerStatus, false>(io, out);
@@ -272,11 +280,16 @@ Status controlFeature(Access& io, Feature feature, const FeatureArgs& args, Feat
       uint32_t advertisement{}, bypass{}, rxPolicy{1};
       const int enabled = featureChoice(args[0], "off|on");
       if (enabled < 0 || !featureNumber(args[1], 2, advertisement) || advertisement == 1 ||
-          !featureNumber(args[2], 3, bypass) || (args.size()==4 && !featureNumber(args[3], 3, rxPolicy)))
+          !featureNumber(args[2], 3, bypass) || (args.size()>=4 && !featureNumber(args[3], 3, rxPolicy)))
         return featureInvalid();
       if (!io.attest(0)) return featureDenied();
+      const int route = args.size() == 5 ? featureChoice(args[4], "keep|none|int|col|none-alt") : 0;
+      if (route < 0) return featureInvalid();
+      if ((route == 2 && !approve(io, ControlProof::INTR_PIN)) ||
+          (route == 3 && !approve(io, ControlProof::COL_UNUSED))) return featureDenied();
       return io.template start<&Core::startConfigureEee>(EeeSettings{enabled != 0, static_cast<uint16_t>(advertisement),
-          (bypass & 1U) != 0, (bypass & 2U) != 0, true, (rxPolicy & 2U)!=0, (rxPolicy & 1U)!=0});
+          (bypass & 1U) != 0, (bypass & 2U) != 0, true, (rxPolicy & 2U)!=0, (rxPolicy & 1U)!=0,
+          route==2 ? Dp83822TxErPin::INT_PWRDN : route==3 ? Dp83822TxErPin::COL : route==4 ? Dp83822TxErPin::NONE_ALTERNATE : Dp83822TxErPin::NONE, route!=0});
     }
     case Feature::EEE_STATUS: return observe<EeeSnapshot, &Core::eeeSnapshot, true>(io, out);
     case Feature::EEE_READ: return observe<EeeSnapshot, &Core::readEeeStatus, false>(io, out);
@@ -335,6 +348,80 @@ Status controlFeature(Access& io, Feature feature, const FeatureArgs& args, Feat
       settings.colUnused = route == 3 && approve(io, ControlProof::COL_UNUSED);
       return io.template start<&Core::startConfigureWake>(settings);
     }
+    case Feature::P22_SFD_STATUS: {
+      if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED, "DP83822 SFD required");
+      Dp83822SfdSnapshot view{};
+      const auto status = io.template cached<&Core::dp83822SfdSnapshot>(view);
+      if (status.ok()) out.set(" valid=%u trust=%u sfd_tx=%u sfd_rx=%u sfd_tx_phase=%u sfd_rx_phase=%u sfd_aid=%u observed_mask=%u ptpcfg=%u ptppsel=%u gencfg=%u",
+          unsigned(view.desiredValid), unsigned(view.trust), unsigned(view.desired.tx), unsigned(view.desired.rx),
+          unsigned(view.desired.txPhase), unsigned(view.desired.rxPhase), unsigned(view.desired.accuracyAid), unsigned(view.observedMask),
+          unsigned(view.observed[0]), unsigned(view.observed[1]), unsigned(view.observed[4]));
+      return status;
+    }
+    case Feature::P22_FILTER_STATUS: {
+      if (!isDp83822(io.variant())) return Status::Error(Err::UNSUPPORTED, "DP83822 filter required");
+      Dp83822WakeSnapshot view{};
+      const auto status = io.template cached<&Core::dp83822WakeSnapshot>(view);
+      if (!status.ok()) return status;
+      bool pattern = view.patternValidMask == UINT32_MAX;
+      bool masks = view.ignoreValidMask == 15U;
+      for (unsigned i = 0; i < 32; ++i) {
+        const auto* pair = &view.desired.pattern[2*i];
+        pattern &= view.rawPattern[i] == (pair[0] | (uint16_t(pair[1]) << 8U));
+      }
+      for (unsigned i = 0; i < 4; ++i) masks &= view.rawIgnoreMask[i] == view.desired.ignoreMask[i];
+      out.set(" pattern_valid=%" PRIu32 " mask_valid=%u offset_valid=%u offset=%u pattern_verified=%u mask_verified=%u",
+          view.patternValidMask, unsigned(view.ignoreValidMask), unsigned(view.offsetValid), unsigned(view.rawOffset),
+          unsigned(pattern), unsigned(masks));
+      return status;
+    }
+    case Feature::P22_SFD: {
+      constexpr Dp83822SfdPin pads[]{Dp83822SfdPin::DISABLED,Dp83822SfdPin::LED0,Dp83822SfdPin::CRS,
+          Dp83822SfdPin::COL,Dp83822SfdPin::INT_PWRDN,Dp83822SfdPin::GPIO1,Dp83822SfdPin::GPIO2};
+      const int tx=featureChoice(args[0],"off|led0|crs|col|int|gpio1|gpio2");
+      const int rx=featureChoice(args[1],"off|led0|crs|col|int|gpio1|gpio2");
+      uint32_t txPhase{},rxPhase{},aid{};
+      if (tx<0 || rx<0 || !featureNumber(args[2],7,txPhase) || !featureNumber(args[3],7,rxPhase) ||
+          !featureNumber(args[4],1,aid)) return featureInvalid();
+      if (!approve(io,ControlProof::SFD_MAINTENANCE)) return featureDenied();
+      return io.template start<&Core::startConfigureDp83822Sfd>(Dp83822SfdSettings{pads[tx],pads[rx],
+          static_cast<uint8_t>(txPhase),static_cast<uint8_t>(rxPhase),aid!=0,true,true,true});
+    }
+    case Feature::WOL_FILTER: {
+      Dp83822WakeSettings settings{};
+      uint32_t flags{}, offset{};
+      if (!featureNumber(args[0],31,flags) || !featureNumber(args[1],63,offset) ||
+          args[2].size()!=16 || args[3].size()!=64 || args[4].size()!=64) return featureInvalid();
+      // Four big-endian hex words in ascending register order. Pattern octets use wire order.
+      for (unsigned field=0; field<3; ++field) {
+        const auto token=args[field+2];
+        const unsigned width=field==0 ? 4U : 2U;
+        for (unsigned pos=0; pos<token.size(); pos+=width) {
+          unsigned value=0;
+          for (char c : token.substr(pos,width)) {
+            if (c>='0' && c<='9') value=value*16U+unsigned(c-'0');
+            else if (c>='A' && c<='F') value=value*16U+unsigned(c-'A')+10U;
+            else if (c>='a' && c<='f') value=value*16U+unsigned(c-'a')+10U;
+            else return featureInvalid();
+          }
+          if (field==0) settings.filter.ignoreMask[pos/4]=static_cast<uint16_t>(value);
+          else settings.filter.pattern[(field-1U)*32U+pos/2]=static_cast<uint8_t>(value);
+        }
+      }
+      WakeSnapshot prior{};
+      const auto cached=io.template cached<&Core::wakeSnapshot>(prior);
+      if (!cached.ok()) return cached;
+      if (prior.desiredValid) settings.wake=prior.desired;
+      if (!approve(io,ControlProof::RX_DRAIN)) return featureDenied();
+      settings.wake.receiveTrafficQuiesced=settings.wake.maintenanceAdmitted=true;
+      settings.filter.magicMatch=(flags&1U)!=0;
+      settings.filter.patternMatch=(flags&2U)!=0;
+      settings.filter.bitNibbleSwap=static_cast<uint8_t>((flags>>2U)&3U);
+      settings.filter.alternateSfd=(flags&16U)!=0;
+      settings.filter.patternOffset=static_cast<uint8_t>(offset);
+      settings.wake.enabled=(flags&3U)!=0;
+      return io.template start<&Core::startConfigureDp83822Wake>(settings);
+    }
     case Feature::WOL_STATUS: return observe<WakeSnapshot, &Core::wakeSnapshot, true>(io, out);
     case Feature::WOL_READ: return observe<WakeSnapshot, &Core::readWakeStatus, false>(io, out);
     case Feature::WOL_ACKNOWLEDGE: return io.template start<&Core::acknowledgeWake>();
@@ -363,7 +450,7 @@ inline void controlResult(Feature feature, const OperationResult& result, Featur
       control_detail::format(eee, out, restart);
       break;
     }
-    case Feature::WOL_CONFIGURE: case Feature::WOL_ACKNOWLEDGE: control_detail::format(result.wake, out); break;
+    case Feature::WOL_FILTER: case Feature::WOL_CONFIGURE: case Feature::WOL_ACKNOWLEDGE: control_detail::format(result.wake, out); break;
     default: break;
   }
 }

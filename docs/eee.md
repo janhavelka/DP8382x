@@ -137,3 +137,35 @@ take PHYSTS before the consuming BMSR samples at both ends.
 The last two writes are BMCR=3300 and vendor 0466=FD00. The result retains
 the restart outcome separately if the last transaction fails. The 36 microsecond wake
 value is nominal. [A procedure ledger](registers/dp83826a-procedures.json)
+
+## DP83822I, H, IF and HF on copper
+
+`startConfigureEee` applies the explicit policy on a declared copper PHY.
+An enabled policy requires an owned autonegotiated link profile. The driver
+reads the 100BASE-TX capability at MMD3/0014, installs the local advertisement
+in MMD7/003C, updates 04D1[3:0] and verifies the owned fields before the link
+owner replays its profile. This path requires no opaque analog script or hard
+reset. A later initialization reapplies these settings before link restart.
+Verification reads them without commanding a restart. Forced 100BASE-FX
+does not exchange EEE advertisements.
+
+The shared settings retain their existing encoding. With `enabled=true`,
+leave `bypassBit0=false` to set the capability-enable field. Set
+`bypassBit3=true` to clear the vendor bypass and use the standard local
+advertisement. With vendor bypass set, bit 0 selects what the PHY advertises.
+Set `disableNextPageReception` to suppress received EEE next pages and
+`shutdownRxDuringQuiet` to shut down the analog RX path during quiet periods.
+Disabling EEE explicitly clears bit 0 and the local advertisement. Bits
+15:4 retain their observed values on every write.
+
+On this family, `readEeeStatus` reserves 39 frames across ten callbacks.
+It brackets the standard registers and vendor controls with direct link
+observations. The snapshot reports both the local advertisement and bypass
+word, including the strap-loaded policy before software configuration.
+Check `negotiatedValid` before using `negotiated`. Pending autonegotiation,
+a 10BASE-Te link, absent link or disabled next-page reception cannot establish
+a negotiated 100BASE-TX LPI path. MMD3/0001 has ordinary read access on
+DP83822. The wake-error counter at MMD3/0016 saturates at FFFF and clears on
+read or PCS reset. The collector retains consumed samples across later errors.
+Physical interoperability and power measurements remain pending per grade.
+[SNLS505H §7.3.1 and tables 8-132/133, 8-137–142](reference/source/TI-DP83822-SNLS505H.pdf)

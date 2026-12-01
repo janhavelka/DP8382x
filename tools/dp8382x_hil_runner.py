@@ -21,7 +21,7 @@ from dp8382x_hil_artifacts import (
     MAX_TRANSCRIPT_BYTES, SERIAL_SCOPE, EvidenceError, EvidenceFiles, soak_plan, validate_destination, verify_artifacts,
 )
 from dp8382x_hil_campaign import (
-    FIXTURE_ACTIONS, MAX_COMMANDS, MAX_INTERVENTIONS, P22_CLOCK_CASES, P22_DIAGNOSTIC_CASES, AssertionFailed, Campaign, Command, Intervention,
+    FIXTURE_ACTIONS, MAX_COMMANDS, MAX_INTERVENTIONS, P22_CLOCK_CASES, P22_CONTROL_CASES, P22_DIAGNOSTIC_CASES, AssertionFailed, Campaign, Command, Intervention,
     all_cases, bits, clean, exact_fields, link_changed, payload, validate_declaration, validate_intervention,
 )
 from dp8382x_hil_fixture import FixtureError, FixtureProcess
@@ -214,7 +214,7 @@ FEATURE_OPERATIONS = frozenset(("""
     diagnostics.tdr diagnostics.alcd controls.tuning diagnostics.cable-stop diagnostics.cable-autorun diagnostics.cable-autorun-read
     diagnostics.compliance-start diagnostics.compliance-stop diagnostics.collision-start
     diagnostics.collision-stop diagnostics.calibration-recover irq.configure irq.test-start irq.test-stop
-    power.configure eee.configure wol.configure wol.acknowledge controls.quality controls.analog fiber.refresh
+    power.configure eee.configure wol.configure wol.acknowledge wol.filter controls.sfd controls.quality controls.analog fiber.refresh
 """).split())
 TIMED_COMMANDS = {**dict.fromkeys(("configuration.apply", "configuration.verify", "recovery.reset",
                                  "recovery.restart", "recovery.reinitialize", "connection.initialize",
@@ -636,8 +636,7 @@ def baseline_reply(record, command, prior, admission, session):
         if spec is not None:
             if command.text != spec.baseline.command:
                 raise ProtocolError("unsupported declared-part baseline")
-            check = campaign.feature.operation if spec.form == "operation" else campaign.feature.direct
-            check(record, spec.schema, spec.baseline.fields)
+            campaign.feature.check_setting(record, spec, spec.baseline)
         else:
             campaign.feature.check_baseline(record, command.text, campaign.declaration["mode"], campaign.a_feature)
     except AssertionFailed as error:
@@ -1615,6 +1614,8 @@ def campaign_arguments(args):
         declared["clock_profile"] = "dp83822"
     if args.variant in DP83822 and args.case in P22_DIAGNOSTIC_CASES:
         declared["diagnostic_profile"] = "dp83822"
+    if args.variant in DP83822 and args.case in P22_CONTROL_CASES:
+        declared["control_profile"] = "dp83822"
     validate_declaration(declared)
     if repeat:
         args.soak = soak_plan(args.soak_count, args.soak_duration_ms,

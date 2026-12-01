@@ -865,3 +865,10 @@ restore transient settings after TDR. On copper, `controls tuning tx-swing 12`
 sets the 100M nominal swing to 2000 mVpp. Read `controls tuning-status` for
 the observed words. `controls mse` requires a current link read. The interface
 mode flag 16 selects an admitted crossed RMII repeater side.
+
+### DP83822 maintenance commands
+
+- `power configure normal 2 0 50` requests passive sleep and selects the 50 ms deep-exit setting. Sleep codes 0/1/2 mean off/active/passive. Use `power read` for current indications.
+- `eee configure on 2 0 2 int` selects copper EEE and the MAC TX_ER input on INT/PWDN_N. The last argument accepts keep, none, int, col or none-alt. The MAC drives the signal after negotiation.
+- `wol filter FLAGS OFFSET MASK FIRST SECOND` accepts four concatenated hexadecimal ignore-mask words and two 64-character hexadecimal strings. The first pair of hex digits is wire byte zero. Flag bits 0 and 1 enable Magic and pattern matching, respectively, [3:2] select byte/nibble order and [4] selects 5D SFD. Credentials, indication mode and CRC come from the owned wake policy. `wol filter-status` reports valid-word masks and comparisons without printing match bytes.
+- `controls sfd gpio2 led0 2 6 0` routes TX/RX pulses with 16/48 ns phase selections and no accuracy aid. Routes are off, led0, crs, col, int, gpio1 and gpio2. `controls sfd-status` reports desired routes, observed register mask and trust. Use an admitted MII fixture for physical timing.

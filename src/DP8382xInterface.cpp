@@ -97,6 +97,10 @@ Status DP8382x::_validateInterface(const InterfaceSettings& settings) const noex
   }
   if (settings.isolate && !settings.isolationOwned) { return interfaceConfig("Isolation requires explicit ownership"); }
   if (p22) {
+    if (_sfd.desiredValid && (settings.isolate || (settings.dp83822CompatibilityOwned &&
+        (!settings.shortIpg || settings.isolateMiiWhenLinked)))) {
+      return interfaceConfig("Retained SFD routing needs MII with 120 ns IPG");
+    }
     if (_config.medium == Medium::FIBER && settings.isolateMiiWhenLinked) {
       return interfaceConfig("Conditional MII isolation requires copper");
     }

@@ -25,15 +25,31 @@ struct Controller {
   int injectFrame{-1}; uint16_t injectMisr2{0};
   bool acceptedFailure{true},locked{false},pendingWake{true},matchWhileEnabled{false},enhancedMii{false},clockOffStrap{false},w1cInterpretation{false};
   Driver* competitor{nullptr}; unsigned excluded{0};
-  Controller() { defaults(); }
+  Medium medium{Medium::COPPER};
+  MacInterface boardInterface{MacInterface::MII};
+  Controller() {
+    if (isDp83822(test::declaredVariant)) { id2=0xA240; }
+    defaults();
+  }
   void defaults() {
     words.fill(0);ext.fill(0);words[0]=0x3100;words[4]=0x01E1;
     words[25]=0x8001;words[22]=0x0100;words[30]=0x0102;
     words[23]=(id2==test::basicId2() || enhancedMii)?0U:0x0020U;
     ext[0x030E]=test::aGrade()?0x4A40:0x8400;ext[0x04A1]=0x1000;ext[0x04A0]=0x1081;ext[0x0308]=clockOffStrap?1U:0U;pendingWake=true;
+    if (id2==0xA240) {
+      ext[0x0467]=boardInterface==MacInterface::MII ? 0x0FC3 : boardInterface==MacInterface::RMII ? 0x0FE3 : 0x0DC3;
+      words[23]=boardInterface==MacInterface::RGMII ? 0x0241 : boardInterface==MacInterface::MII ? 0x0041 : 0x0061;
+      if (medium==Medium::FIBER) { words[10]=0x4082; ext[0x0467]&=0xFBFF; }
+      ext[0x04A0]=0x1000; ext[0x04A1]=0; ext[0x04CC]=12;
+    }
   }
   Config config(uint32_t phy=1) {
     Config c;c.variant=test::declaredVariant;c.interface=(id2==test::basicId2() || enhancedMii)?MacInterface::MII:MacInterface::RMII;c.phyAddress=phy;
+    if (id2==0xA240) {
+      c.interface=boardInterface; c.medium=medium; c.dp83822Led1Mode=1;
+      if (c.interface==MacInterface::RMII) c.rmiiClock=RmiiClock::LEADER_25MHZ;
+      if (c.medium==Medium::FIBER) c.dp83822SignalDetectWired=true;
+    }
     c.transport={this,execute,clock,{8,4,1}};return c;
   }
   static uint64_t clock(void* context) noexcept { auto& b=*static_cast<Controller*>(context);++b.clocks;return b.now; }
@@ -51,18 +67,18 @@ struct Controller {
     return value;
   }
   void write(uint8_t reg,uint16_t value) {
-    if(reg==13) { CHECK(value==0x001F || value==0x401F);selector=value;return; }
-    if(reg==14 && selector==0x001F) { address=value;return; }
+    if(reg==13) { CHECK(value==0x001F || value==0x401F || (id2==0xA240 && (value==3 || value==0x4003)));selector=value;return; }
+    if(reg==14 && (selector&0x4000U)==0) { address=value;return; }
     const uint16_t target=reg==14?address:uint16_t{reg};++mutations;
     if(target==31 && value==0x8000) { ++hard;defaults();return; }
     if(target==0 && value==0x8000) { words[0]=0x3100;return; }
     if(target==0x04A0) {
-      if(w1cInterpretation?((value&0x0800U)!=0U):((value&0x0800U)==0U))pendingWake=false; // Default original table 8-90 W0C; alternate interpretation is Q3 stress only.
+      if((id2==0xA240 || w1cInterpretation)?((value&0x0800U)!=0U):((value&0x0800U)==0U))pendingWake=false; // Default original table 8-90 W0C; alternate interpretation is Q3 stress only.
       ext[target]=static_cast<uint16_t>(value&0xF7FFU);
       if((value&0x0080U)!=0U)ext[0x04A1]|=0x1000; // Enabling selects WoL.
       return;
     }
-    if(((target>=0x04A2U && target<=0x04A7U) || (wakePin!=0U && target==wakePin)) && (ext[0x04A0]&0x0081U)!=0U)matchWhileEnabled=true;
+    if(((target>=0x04A2U && target<=(id2==0xA240?0x04CCU:0x04A7U)) || (wakePin!=0U && target==wakePin)) && (ext[0x04A0]&(id2==0xA240?0x00A3U:0x0081U))!=0U)matchWhileEnabled=true;
     if(target==18 || target==19) { CHECK((value&0xFF00U)==0U);words[target]=static_cast<uint16_t>((words[target]&0xFF00U)|value);return; }
     if(target==0x04A1) {
       CHECK(value==0x1000 || value==0);
@@ -77,13 +93,15 @@ struct Controller {
     CHECK(batch.frameCount<=budget.maxFrames);b.locked=true;const auto call=b.calls++;
     for(uint8_t i=0;i<batch.frameCount;++i) {
       const auto& q=batch.frames[i];auto& f=r.frames[i];uint16_t value=q.value;
-      if(q.readIndex!=NO_READ_INDEX) { CHECK(q.readIndex<i && r.frames[q.readIndex].valueValid);value=static_cast<uint16_t>((r.frames[q.readIndex].value&q.preserveMask)|q.value); }
+      if(q.readIndex!=NO_READ_INDEX) { CHECK(q.readIndex<i && r.frames[q.readIndex].valueValid);
+        if (!q.acceptsRead(r.frames[q.readIndex].value)) { r.status=Status::Error(Err::CONFIG_MISMATCH,"Dependent write guard"); break; }
+        value=static_cast<uint16_t>((r.frames[q.readIndex].value&q.preserveMask)|q.value); }
       const uint16_t target=q.registerAddress==14 && b.selector==0x401F?b.address:uint16_t{q.registerAddress};
       CHECK(b.frames<b.trace.size());const auto frame=b.frames++;b.trace[frame]={q.kind,q.registerAddress,value,target};
       f.attempted=true;const bool failed=static_cast<int>(frame)==b.failFrame;
       if(!failed || b.acceptedFailure) {
         if(q.kind==FrameKind::WRITE)b.write(q.registerAddress,value);
-        else { f.value=b.read(target);if(static_cast<int>(frame)==b.corruptFrame)f.value^=b.corruptMask; }
+        else { f.value=(q.registerAddress==14 && b.selector==0x4003)?0:b.read(target);if(static_cast<int>(frame)==b.corruptFrame)f.value^=b.corruptMask; }
       }
       if(static_cast<int>(frame)==b.injectFrame) { b.words[19]|=b.injectMisr2; }
       b.now+=b.frameTime;
@@ -113,7 +131,7 @@ Status drain(Driver& d,Controller& b,OperationToken t) {
 }
 OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
 void ready(Driver& d,Controller& b) {
-  b.words[23]=b.config().interface==MacInterface::RMII?0x0020U:0U;
+  if (b.id2!=0xA240) b.words[23]=b.config().interface==MacInterface::RMII?0x0020U:0U;
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
 }
 
@@ -782,9 +800,10 @@ void aWake() {
     CHECK(!d.startConfigureInterrupts(irq,budget(),t).inProgress() && b.frames==old);
   }
 }
+#include "p22_wol.inc"
 } // namespace
 int main(int argc,char** argv) {
-  const test::Suite suites[]={{"a_wake",aWake},{"vectors",vectors},{"admission",admission},{"routing",routing},{"acquisition",acquisition},
+  const test::Suite suites[]={{"p22_wol",p22Wake},{"a_wake",aWake},{"vectors",vectors},{"admission",admission},{"routing",routing},{"acquisition",acquisition},
     {"failures",failures},{"replay",replay},{"ownership",ownership},{"timing",timing}};
   return test::runVariantSuites(argc,argv,suites);
 }

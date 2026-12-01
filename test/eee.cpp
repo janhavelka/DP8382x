@@ -31,15 +31,20 @@ struct Controller {
   int poisonBmcrFrame{-1},changeBmcrFrame{-1}; uint16_t bmcrChange{0};
   uint64_t frameTime{2};
   Driver* competitor{nullptr}; unsigned excluded{0};
-  Controller() { defaults(); }
+  Controller() { if (isDp83822(test::declaredVariant)) id2=0xA240; defaults(); }
   void defaults() {
     words.fill(0);ext.fill(0);mmd3.fill(0);mmd7.fill(0);words[0]=0x3100;words[4]=0x01E1;
     words[1]=0x0024;words[5]=0x0101;words[6]=1;words[16]=0x15;
     words[25]=0x8001;words[22]=0x0100;words[30]=0x0102;words[23]=0x0061;
     ext[0x030E]=0x8400;ext[0x04A1]=0x1000;ext[0x04D1]=0x0080;
+    if (id2==0xA240) {
+      words[0x17]=0x0041; ext[0x0467]=0x0FC3; ext[0x04A1]=0;
+      ext[0x04D1]=0x9E0B; ext[0x003F]=0xB4F0; ext[0x04D0]=0x0F8F;
+    }
   }
   Config config(uint32_t phy=1) {
     Config c;c.variant=test::declaredVariant;c.interface=id2==test::basicId2()?MacInterface::MII:MacInterface::RMII;c.phyAddress=phy;
+    if (id2==0xA240) { c.interface=MacInterface::MII; c.dp83822Led1Mode=1; }
     c.transport={this,execute,clock,{8,4,1}};return c;
   }
   static uint64_t clock(void* context) noexcept {
@@ -51,7 +56,7 @@ struct Controller {
     if(devad==3) {
       CHECK(target<64U);if(target>=64U)return 0xFFFF;
       if(target==0x14)return capability;
-      const auto value=mmd3[target];if(target==1)mmd3[target]&=0xF3FF;if(target==0x16)mmd3[target]=0;
+      const auto value=mmd3[target];if(target==1 && id2!=0xA240)mmd3[target]&=0xF3FF;if(target==0x16)mmd3[target]=0;
       return value;
     }
     if(devad==7) { CHECK(target<64U);return target<64U?mmd7[target]:uint16_t{0xFFFF}; }
@@ -76,6 +81,7 @@ struct Controller {
       if(devad==3)mmd3[target]=value;else mmd7[target]=static_cast<uint16_t>(value^(corruptAdvertisement?1U:0U));
       return;
     }
+    if(id2==0xA240 && target==0 && (value&0x0200)) value&=0xFDFF;
     if(target==31 && value==0x8000) { ++hard;defaults();return; }
     if(target==0 && value==0x8000) { words[0]=0x3100;return; }
     if(target==18 || target==19) { CHECK((value&0xFF00U)==0U);words[target]=static_cast<uint16_t>((words[target]&0xFF00U)|value);return; }
@@ -663,9 +669,10 @@ void ownershipTiming() {
     if(bus.hard!=0U)CHECK(r.cleanupOwed);
   }
 }
+#include "p22_eee.inc"
 } // namespace
 int main(int argc,char** argv) {
-  const test::Suite suites[]={{"raw",raw},{"recipe",recipe},{"settings",settingsMatrix},{"admission",admission},
+  const test::Suite suites[]={{"p22_eee",p22Eee},{"raw",raw},{"recipe",recipe},{"settings",settingsMatrix},{"admission",admission},
     {"status",status},{"failures",failures},{"acquisition_failures",acquisitionFailures},{"replay",replay},{"ownership_timing",ownershipTiming}};
   return test::runVariantSuites(argc,argv,suites);
 }

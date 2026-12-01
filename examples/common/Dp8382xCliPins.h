@@ -57,11 +57,11 @@ inline bool decodePin(std::string_view text, PinSetting& pin) {
            static_cast<LedDrive>(drive)};
     return true;
   }
-  const int role = featureChoice(text, "keep|wake|irq|col3|col5|col6|high|tx-error|clock|low3|low5|low6|crs3|crs5|crs6|low7");
+  const int role = featureChoice(text, "keep|wake|irq|col3|col5|col6|high|tx-error|clock|low3|low5|low6|crs3|crs5|crs6|low7|default");
   constexpr PinFunction roles[]{PinFunction::UNOWNED, PinFunction::WAKE, PinFunction::INTERRUPT,
       PinFunction::COLLISION3, PinFunction::COLLISION5, PinFunction::COLLISION6, PinFunction::HIGH,
       PinFunction::TX_ERROR, PinFunction::CLOCK, PinFunction::LOW3, PinFunction::LOW5, PinFunction::LOW6,
-      PinFunction::CARRIER_SENSE3, PinFunction::CARRIER_SENSE5, PinFunction::CARRIER_SENSE6, PinFunction::LOW7};
+      PinFunction::CARRIER_SENSE3, PinFunction::CARRIER_SENSE5, PinFunction::CARRIER_SENSE6, PinFunction::LOW7, PinFunction::DEFAULT_MUX};
   if (role < 0) return false;
   pin.function = roles[role];
   return true;
@@ -85,7 +85,18 @@ inline bool decodePins(const FeatureArgs& args, PinSettings& settings) {
   }
   const int stretch = featureChoice(args[5], "keep|enabled|bypass");
   const int swap = featureChoice(args[6], "keep|off|on");
-  const int clock = featureChoice(args[7], "keep|override");
+  std::string_view clockToken=args[7];
+  if (clockToken.find(',') != std::string_view::npos) {
+    std::array<std::string_view,3> globals{};
+    if (!split(clockToken,globals)) return false;
+    clockToken=globals[0];
+    const int enhanced=featureChoice(globals[1],"keep|off|on");
+    const int activity=featureChoice(globals[2],"keep|off|on");
+    if (enhanced<0 || activity<0) return false;
+    settings.enhancedLinkOwned=enhanced!=0; settings.enhancedLink=enhanced==2;
+    settings.led0ActivityOwned=activity!=0; settings.led0Activity=activity==2;
+  }
+  const int clock = featureChoice(clockToken, "keep|override");
   if (stretch < 0 || swap < 0 || clock < 0) return false;
   settings.stretchOwned = stretch != 0;
   settings.stretchBypass = stretch == 2;
@@ -304,6 +315,13 @@ inline Status boardDenied(FeatureFields& out) {
 /// @param[in] s Cached or direct-operation proof.
 /// @param[out] out Machine fields with explicit ownership, validity and staleness.
 inline void fields(const PinSnapshot& s, FeatureFields& out) {
+  if (isDp83822(s.variant)) {
+    out.set(" desired=%u trust=%u stale=%u valid_mask=%u ledcr=%u phycr=%u mledcr=%u ledcfg=%u ledcfg2=%u ioctrl1=%u ioctrl2=%u cr2=%u",
+        unsigned(s.desiredValid),unsigned(s.trust),unsigned(s.observedStale),unsigned(s.validMask),
+        unsigned(s.raw[0]),unsigned(s.raw[1]),unsigned(s.raw[2]),unsigned(s.raw[3]),unsigned(s.raw[4]),
+        unsigned(s.raw[5]),unsigned(s.raw[6]),unsigned(s.raw[7]));
+    return;
+  }
   out.set(" desired=%u trust=%u stale=%u valid_mask=%u ledcr=%u phycr=%u mledcr=%u ledcfg=%u ledcfg2=%u io_cfg1=%u gpio0=%u gpio1=%u gpio2=%u gpio3=%u",
           unsigned(s.desiredValid), unsigned(s.trust), unsigned(s.observedStale), unsigned(s.validMask),
           unsigned(s.raw[0]), unsigned(s.raw[1]), unsigned(s.raw[2]), unsigned(s.raw[3]), unsigned(s.raw[4]),

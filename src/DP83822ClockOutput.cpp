@@ -34,6 +34,10 @@ Status DP8382x::_validateDp83822Clocks(const InterfaceSettings& settings) const 
   if (settings.clockPinGrants != 0U && !isDp83822(_config.variant)) {
     return invalidClockRoute("GPIO clock pin grants require DP83822");
   }
+  if (settings.collisionFullDuplex && (_sfdUses(Dp83822SfdPin::COL) ||
+      (_eee.desiredValid && _eee.desired.txErPinOwned && _eee.desired.txErPin==Dp83822TxErPin::COL) ||
+      (isDp83822(_config.variant) && ((_pins.desiredValid && _pins.desired.pins[2].function!=PinFunction::UNOWNED) ||
+       (_wake.desiredValid && ledIndex(_wake.desired.route)==2U))))) { return invalidClockRoute("COL pad already owned"); }
   if (isDp83822(_config.variant) && _interface.desiredValid && _interface.trust == ConfigurationTrust::VERIFIED &&
       settings.interface == MacInterface::MII &&
       ((settings.collisionFullDuplex && _interface.desired.gpioClock[1] != Source::UNOWNED) ||
@@ -71,6 +75,11 @@ Status DP8382x::_validateDp83822Clocks(const InterfaceSettings& settings) const 
         return invalidClockRoute("GPIO1 clock conflicts with fiber signal detect");
       }
     }
+    if ((pin == 0 && _sfdUses(Dp83822SfdPin::GPIO1)) || (pin == 1 && _sfdUses(Dp83822SfdPin::COL))) {
+      return invalidClockRoute("SFD owns the requested clock pad");
+    }
+    if (pin == 1U && _eee.desiredValid && _eee.desired.txErPinOwned &&
+        _eee.desired.txErPin == Dp83822TxErPin::COL) { return invalidClockRoute("GPIO2 supplies MAC TX_ER"); }
     if (pin == 1U && settings.collisionFullDuplex) {
       return invalidClockRoute("GPIO2 clock conflicts with full-duplex COL");
     }

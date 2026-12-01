@@ -193,3 +193,9 @@ Resolve the named mux/polarity/clock contradictions with exact-part TI evidence
 or identified qualification before widening programmable permissions. Host tests
 prove composition, rejection, exclusion and retained failure semantics; they do
 not prove visible LEDs, signal integrity, clock quality or an awakened host.
+
+## DP83822 LEDs and GPIO
+
+One MLED source drives either LED0 or COL/GPIO2. Source codes 0 through 14 are defined. LED1 and LED3 use LEDCFG and their IOCTRL mux. GPIO1's default selector is high impedance. The pin owner also controls LEDCR blink and drive, PHYCR stretch and LED0 link/activity, MLED polarity, and CR2 enhanced indication under explicit grants. Use the retained valid mask when reading the register words.
+
+The board releases each requested pad. Optical SD, MII/RGMII RX_D3, COL, clocks, TX_ER, SFD and the wake route can already own it. The CLI accepts `keep,enhanced,activity` in the final argument, where each extra setting is `keep`, `on` or `off`. Confirm actual pin levels and strap polarity on the identified board. [SNLS505H tables 7-10/12 and 8-24/25/31/79/81/82/86](reference/source/TI-DP83822-SNLS505H.pdf)

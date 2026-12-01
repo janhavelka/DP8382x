@@ -183,7 +183,7 @@ Status DP8382x::restartAutoNegotiation(const IoBudget& budget) noexcept {
     return invalidSettings("Restart requires a verified normal autonegotiated profile");
   }
   if (_softwarePowerWord() != 0U || (_power.desiredValid &&
-      (_power.desired.request != PowerRequest::NORMAL || _power.desired.disablePll || _power.desired.activeSleep))) {
+      (_power.desired.request != PowerRequest::NORMAL || _power.desired.disablePll || _power.desired.activeSleep || _power.desired.passiveSleep))) {
     return Status::Error(Err::INVALID_CONFIG, "Restart requires awake software intent", static_cast<int32_t>(ConfigDetail::POWER_STATE));
   }
   // Reuse profile activation without a token or wait. The last frame verifies
@@ -333,6 +333,12 @@ Status DP8382x::startConfigure(const LinkSettings& settings, const ConfigureOpti
   const auto status = _bound ? validateConfiguration(_config.variant, _config.medium, settings, options) :
                                validateConfiguration(settings, options);
   if (!status.ok()) return status;
+  if (_eee.desiredValid && _eee.desired.enabled && isDp83822(_config.variant) &&
+      (settings.mode != LinkMode::AUTONEGOTIATED || (_config.interface==MacInterface::MII &&
+       _eee.desired.txErPinOwned && _eee.desired.txErPin==Dp83822TxErPin::COL &&
+       (settings.advertisement.technologyMask & (LINK_10_HALF | LINK_100_HALF)) != 0U))) {
+    return invalidSettings("Link profile conflicts with the owned EEE policy");
+  }
   if (budget.pollIntervalUs == 0U || budget.maxStalledPolls == 0U) {
     return Status::Error(Err::INVALID_PARAM, "Invalid polling budget",
                          static_cast<int32_t>(ParamDetail::BUDGET_RANGE));

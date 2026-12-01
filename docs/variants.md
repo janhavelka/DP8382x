@@ -157,3 +157,5 @@ The four DP83822 grades share the copper TDR, ALCD, MSE, tuning and test
 procedures. IF and HF additionally admit reverse loopback in a verified 100FX
 profile. Optical RGMII, cable calibration and analog measurements remain open.
 [DP83822 diagnostics](reports/implementation/66-p22-diagnostics.md)
+
+All four revision-0 DP83822 declarations share the typed sleep, IEEE power, wake-pattern and pin controls. Copper admits negotiated EEE and MAC-driven TX_ER. MII admits SFD routing with a board-approved 120 ns IPG. IF/HF also admit wake on supported FX interfaces. The board declares the suffix and wiring independently of the identical device IDs. Deep-power recovery, FX/RGMII applicability and physical timing remain open. [Procedure matrix](feature-coverage.md#dp83822-procedures)
