@@ -1,0 +1,88 @@
+# Prompt 68 — Independent two-instance application
+
+## Phase (a) assessment
+
+**IN PROGRESS. Phase (b) is next.** The deliverable is a standalone host application with two declared DP83826I PHYs on one simulated MDIO controller. It uses the library's build-tree CMake target. No register procedure has `owner.implementationStage == 68`. The shipped interfaces already provide the required operations, result lifetime and passive views. [Prompt 68](../../prompts/68-portable-owner-consumer.md) · [Operation contracts OP-1 through OP-17](../../api-contracts.md) · [Audit dispositions M-1, G10-9 and G10-10](../promptset-audit-dispositions.md)
+
+The wrapper verified clean `main` equal to `origin/main` at `eb6de6723f06a70a8024f2499b934973d10f3d2b` on 2026-12-01 at 08:34 Prague time. Its parent `28b90c7cee13e0cb95165fb2550d14d47765797f`, title “Record final DP83822 power, wake and pin acceptance” and four paths match `commit_20261201-082220.json`. The diff updates the coverage matrix, progress, DP83822 grade records and prompt 67 report. The predecessor's acceptance receipt records 648/648 native tests on the parent. [67 final verification](67-p22-optional-closure.md#phase-d-final-verification)
+
+Prompt 55 supplies primary software coverage. The example uses supported DP83826I initialization and copper link configuration. Full I/E feature closure at 56 and the DP83825I IRQ alias, TDR calibration and DSP encodings at 61 remain open. The revision-4 AI/AE dispositions at 59 and the four DP83822 grade dispositions at 67 apply only within their recorded scopes. Prompt 47 supplies the real basic and owner P4 applications, shared CLI and default-closed board gates. No additional device, board or MCU is qualified by this example. [Variants](../../variants.md) · [55](55-regression-coverage-portability.md) · [56](56-e-support.md) · [59](59-a-feature-closure.md) · [61](61-p25-feature-closure.md) · [47](47-cli-native-integration.md)
+
+### Source audit
+
+The four read-only sibling worktrees reported clean. TCA9548A, TMP1x2 and 24Cxx tracked `origin/main`. FieldCore-node tracked `origin/rodtester`. Each repository's `AGENTS.md` and the parent project rules were checked. This checkout has no tracked workflow. The first remote run belongs to 71.
+
+| Checkout and revision | Files examined and decision |
+| --- | --- |
+| TCA9548A `63b356afd6cb90642628e407548cacea3851aa96` | `test/core_no_arduino/{CMakeLists.txt,compile_main.cpp}` starts at C++11 and links the library target for its include path and C++17. Adopt this build check. `include/TCA9548A/Config.h` and `src/TCA9548A.cpp` show borrowed bounded callbacks. Use MDIO frame and release evidence for the PHY. |
+| TMP1x2 `0791429f8fce1170e2082f1b011456fc461318b8` | `test/core_no_arduino/compile_main.cpp` consumes public declarations. `CMakeLists.txt` selects production sources explicitly and defaults tests OFF. `src/TMP1x2Operations.cpp` checks binding, pending results, token exhaustion and finite admission. Preserve caller ownership using DP8382x's absolute microsecond deadlines and per-instance tokens. |
+| 24Cxx `139e76cd38ecdeec40be5fdb1ce5e633158ea59a` | `CMakeLists.txt`, `src/EEPROM24Cxx.cpp` and `test/core_no_arduino/compile_main.cpp` separate actual linked sources from optional regression tools. Keep Python, CLI targets and sibling paths out of this build. EEPROM write-cycle timing does not transfer to MDIO. |
+| FieldCore-node `453db51f399ae8b33e483e2c2fd78d3460a7d65b` | `src/devices/i2c/Ina228Module.h` owns the driver, copied transport descriptor, token and result. `include/TunnelMonitor/i2c/I2cOwnerTransport.h` borrows context and transfers synchronously. `include/TunnelMonitor/contracts/DeviceMeasurement.h` separates admission, progress, result identity, validity and module counters. Apply these ownership boundaries without linking firmware types or assuming a FieldCore Ethernet integration. |
+
+In `Ina228Module.cpp:695–703`, `snapshot` and `copyStatus` copy cached values. Serialize the PHY copies with all other instance access, then format them outside controller ownership. At lines 761–840, `mapLibraryStatus` interprets a typed code in operation context and `mapJobEffect` may replace the backend detail with an effect code. For MDIO keep signed detail, possible mutation, failing batch and release evidence in separate fields. An admitted `IN_PROGRESS` has a live token. It must remain distinguishable from a rejected start.
+
+The I2C siblings' `examples/01_basic_bringup_cli/main.cpp` entries select Arduino/Wire. The corresponding `examples/common/{Tca9548aCli,Tmp1x2Cli,Eeprom24CxxCli}.cpp` files own presentation. Their `tools/{tca9548a_hil,hil_tmp1x2_runner,hil_runner}.py` runners check finite deadlines or clock evidence. Keep this application C++17 with finite owner turns and a process exit status. It needs no serial runner, firmware task topology or sensor policy.
+
+### Implementation and review brief
+
+1. Add `examples/portable/basic/{CMakeLists.txt,main.cpp,README.md}`. Link `DP8382x` from the repository root with `add_subdirectory`. Use the example's relative helper headers and the target's public include directory. Keep `test/consumer` as its own tests-OFF link check. Select only portable sources on host. Keep SDK and CLI source selection application-specific.
+2. Use two bound drivers, distinct PHY addresses and borrowed endpoint contexts, one controller and one caller-owned monotonic clock. The single-thread application owner serializes every instance call. In the terminal callback, acquire the same controller for the entire batch, including dependent MMD/RMW frames. Report the attempted/completed prefix, possible side effect and release status. Unlock before waiting or writing output. Keep endpoint, clock and controller storage alive through terminal callbacks, result take, any separately admitted restoration and successful detach.
+3. `examples/portable/DirectRead.h` currently constructs a temporary driver. Add an overload for an already-bound driver, reuse it inside the existing config overload and preserve the original output-on-success and detach contract. Reuse `MmdAccess.h::readStrapWord` under the bound owner. Document helper inputs, units, ownership, output validity and errors with Doxygen. Treat raw ID and strap words as observations. Use existing initialize/configure entry points for the primary device.
+4. Drive initialization and an ordinary successful configuration through explicit scheduler turns, with one bounded poll per turn, a total frame budget, absolute deadline and outer turn limit. Honor `nextPollAtUs` and shared quiet intervals. Service the peer between eligible turns. Read link explicitly, then render copied health, link and configuration views. Show the peer's independent binding and state.
+5. Demonstrate two distinct outcomes. Cancel running work at a known turn and take its frozen result. In a separate configure attempt, model a target write applied before a terminal MDIO error. Report the actual public uncertainty flags, signed error and retained barrier. After taking the primary result, explicitly admit restoration with a new token and finite budget under OP-9. Preserve the two results separately. Verification alone cannot clear the barrier. No implicit retry, reset or replay. Unexpected execution or recovery failure must give nonzero exit.
+6. Write `docs/firmware-integration.md` with a mapping table for typed status code, signed detail, display message, progress and terminal result, transport health, desired/observed configuration and trust, link validity/staleness/resolution, and application readiness. Cover independent clock validity and observation age. A healthy transport can report link down, and a resolved PHY link can coexist with an unready application. Update the main README, CHANGELOG and test guide for the new entry point.
+
+Registered assertions already exist in `test/transport.cpp` (sentinels/direct failures), `test/mmd.cpp` (atomicity/admission), `test/operations.cpp:690–876` (pending/take, two addresses, isolation, snapshots), and the reset, negotiation, verify, health and link suites. Check cross-instance token ownership using the instance plus token, including equal numeric values issued by different instances. Add a focused registered regression for any uncovered behavior. The application demonstrates the sequence and reports its outcome.
+
+The lead owns helper contracts, application mapping and integration. Phase (a) used the current model for a single source/API assessment. In phase (c), give two fresh read-only reviewers the actual phase (b) diff in parallel. One checks terminal batches, cancellation, retained effects, bounds and restoration against OP-1–17. The other checks public-only consumption, evidence mapping, registered assertions, docs and P4 source selection. The lead verifies findings on the code and fixes the confirmed issues.
+
+### Evidence and acceptance commands
+
+**Entry portable consumer PASS, 2/2 on `eb6de672`.** On Windows with MinGW-w64 GCC 15.1.0, configured the existing `test/consumer` in fresh `build/p68-a/consumer`, Release/Ninja, both test options OFF, compile commands exported, with the exact two UBSan flags below. Built with four jobs and ran both registered consumers. The database shows two consumer translation units and 18 portable library units. The application compile line inherits C++17 and the single project include directory. The process PATH contained only the compiler bundle and Windows directories, with IDF variables unset. Git, Python and idf.py were absent from PATH. The compiler bundle includes Doxygen. This run proves the existing link baseline only. Configure, build, CTest and compiler records are in that directory.
+
+For phase (d), obtain the wrapper's acceptance receipt on the synchronized reviewed source revision. The wrapper owns the ordinary host configure/build/CTest. Run these additional checks from the repository root, using fresh directories for the clean consumer builds. Use a toolchain-only environment for the application, omit SDK and sibling search paths, and verify that configure/build invoke none of Git, Python, Doxygen or the SDK. Inspect compile commands, Ninja commands and header dependencies for the actual executable.
+
+```powershell
+$release = @('-G','Ninja','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_EXPORT_COMPILE_COMMANDS=ON')
+$off = @('-DDP8382X_BUILD_TESTS=OFF','-DDP8382X_BUILD_PINNED_IDF_TESTS=OFF')
+$trap = '-DCMAKE_CXX_FLAGS=-fsanitize=undefined -fsanitize-trap=undefined'
+cmake -S examples/portable/basic -B build/p68-app @release @off
+cmake --build build/p68-app
+ctest --test-dir build/p68-app --output-on-failure --no-tests=error -V
+cmake -S examples/portable/basic -B build/p68-app-trap @release @off $trap
+cmake --build build/p68-app-trap
+ctest --test-dir build/p68-app-trap --output-on-failure --no-tests=error -V
+cmake -S test/consumer -B build/p68-link @release @off
+cmake --build build/p68-link
+ctest --test-dir build/p68-link --output-on-failure --no-tests=error
+cmake -S . -B build/p68-ubsan @release -DDP8382X_BUILD_TESTS=ON $trap
+cmake --build build/p68-ubsan --parallel 4
+ctest --test-dir build/p68-ubsan -R '^(transport|mmd|operation|negotiation|verify|link|health|reset)_' --output-on-failure --no-tests=error
+cmake --build build/p60-tests --target dp8382x_pinned_driver_tests dp8382x_example_host_tests dp8382x_owner_cli_host_tests
+ctest --test-dir build/p60-tests -R '^(pinned_driver_|example_gate_closed$|owner_cli_integration$)' --output-on-failure --no-tests=error
+```
+
+Expect one application smoke run in each standalone app build, two existing link checks, and passing nonempty registered behavior selections. Record actual counts and the application's observed primary and restoration outcomes. Include new registered regressions in the selection. Inspect Release test flags for active assertions. Local second compiler, ASan/LSan/TSan and non-trap UBSan are NOT RUN and belong to Linux at 71.
+
+For both ESP32-P4 links use the process-local SDK environment recorded at 53 and 67, including the scoped clangd path and ccache directory. The repository wrapper checks ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. Use a separate PowerShell from the toolchain-only consumer.
+
+```powershell
+foreach ($name in 'basic','owner') {
+  $out = "C:/esp/build/dp8382x-loop/local-verification/p4-$name"
+  scripts/idf.cmd -C "examples/esp_idf/$name" -B $out -D IDF_TARGET=esp32p4 -D "SDKCONFIG=$out/sdkconfig" build
+  if ($LASTEXITCODE) { throw "P4 $name link failed" }
+}
+python tools/check_doxygen.py
+$helperDocs = @('INPUT = examples/portable/DirectRead.h examples/portable/MmdAccess.h',
+                'OUTPUT_DIRECTORY = build/p68-helper-docs','WARN_AS_ERROR = YES')
+((Get-Content Doxyfile -Raw) + [Environment]::NewLine + ($helperDocs -join [Environment]::NewLine)) | doxygen -
+python tools/verify_references.py
+python tools/verify_ledger.py
+python -m unittest discover -s test -p "test_*.py" -v
+python scripts/generate_version.py check
+git diff --check
+```
+
+Expect both firmware identities to match the reviewed clean revision. Check the ELF and binary, closed board gates, both native PHY sources, shared CLI/UART and the application's own main in the actual build records. The owner additionally selects `PhyOwner.cpp` and `FramePort.cpp`. Record hashes and counts separately for the two links. [SDK environment](53-regression-transaction-ownership.md) · [Prior P4 links](67-p22-optional-closure.md#phase-d-final-verification)
+
+**Prompt 68 acceptance outstanding.** Host behavior on new code, independent portable application and real SDK links are NOT RUN. Installed/exported and extracted package checks belong to 69–70. Remote CI and physical qualification are NOT RUN. There is no fixture action in this phase.
