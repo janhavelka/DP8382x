@@ -640,3 +640,34 @@ reviewed the receipt diff against the SDK generator, negative cases and
 packaging guide. Both pairs used the current model for source review.
 The receipt change needs clean acceptance, a fresh archive with both portable
 consumers, and a real extracted SDK link at the synchronized revision.
+
+## Phase (d) final verification
+
+On 2026-12-02, the scheduled runner passed clean host acceptance at
+`904271e99f3da257cd04e3312f99819d762e4479` and hit Windows `Access denied`
+when launching the pinned `clangd.exe` before SDK configuration. The same
+binary ran in a local Windows session. The package check then completed in that
+session using the same archive, SDK pin and exported launcher.
+
+```powershell
+python -B tools/check_package.py build/p70-d/DP8382x-receipt.tar.gz --consumers --sdk --work-dir C:/esp/build/p70-local
+```
+
+| Evidence | Result |
+| --- | --- |
+| Clean host acceptance | **PASS, 655/655.** The 16:43 Prague-time receipt `local-checks/20261202-163821-acceptance-22548/receipt.json` records Release configure, build and CTest at `904271e`. CTest took 291.87 s. Windows x64, GCC 15.1.0, CMake 4.0.1, Ninja 1.12.1 and Python 3.12.10. |
+| Exact archive | **PASS.** The PAX record matched `904271e`. The checker verified 174 files and 20 directories against the export, including the MIT license and third-party notices. The archive was 972179 compressed bytes and 4167680 expanded bytes. SHA256 `bc26da418f8e94058228dd2fbbf2bea12d628f94fc637722cb651ad5a7869d43`. |
+| Portable package consumers | **PASS, 2/2.** The renamed tests-OFF application and the relocated `find_package` consumer built and ran. The exported version check passed and the archive firmware Git identity reported `unknown` for both fields. |
+| Extracted ESP32-P4 link | **PASS.** ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643` linked 20 extracted component units. The checker verified the closed `CONFIG_DP8382X_BOARD_READY` gate, build exit 0 and firmware Git identity `unknown` / `unknown`. ELF SHA256 `82345c52fba84b30f2a61faec7371c33d1f88147b2355d51c561ac1333939c3f`. |
+| Package, version and source checks | **PASS.** Package fixtures 18/18, version fixtures 19/19, generated version check, Doxygen (326 pages and two rejected negative fixtures), reference/link, ledger and whitespace checks. |
+| Remote CI and physical qualification | **NOT RUN.** The link verifies an extracted software build. Prompt 71 owns the first remote CI checkpoint. |
+
+The SDK used project `C:/esp/build/p70-local/pkg-p0qnr1xv/renamed-source/examples/esp_idf/basic`
+and component `C:/esp/build/p70-local/pkg-p0qnr1xv/renamed-source`. The checker
+removed the temporary tree on success. Its output and exit code are in
+`build/p70-d/sdk-local-20261202.log` and `build/p70-d/sdk-local-20261202.exit`.
+
+An independent read-only review checked the completion criteria and existing
+receipts. The README and changelog already describe package consumption, and
+the packaging and test guides already document the verified commands. This
+checkpoint records evidence without changing the shipped archive contents.
