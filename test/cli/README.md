@@ -93,7 +93,10 @@ build directory to select all three feature suites.
 typed telemetry and manifest replay. `cli_hil_interruptions` cuts compiled
 command streams during setup, mutation and restoration. It also exercises
 short serial writes, failed publication, a held diagnostic under output
-backpressure and explicit watch/stress stops.
+backpressure and explicit watch/stress stops. The diagnostic and control
+interruption cases run in `cli_hil_interruptions_diagnostics` and
+`cli_hil_interruptions_controls`. Run `ctest -R "^cli_hil_interruptions"
+--output-on-failure` from the host build directory to exercise all three suites.
 
 The registered processor checks inject a refused poll, a temporarily refused
 take, a stalled writer, a clock regression during final-sample recording and

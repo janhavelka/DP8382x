@@ -485,3 +485,61 @@ at the last pinned tool probe (WinError 5 before configure). This host-only
 slice leaves clean checkpoint acceptance, an exact-revision archive, both
 consumers and the extracted ESP32-P4 link pending. **Remote CI and physical
 qualification NOT RUN.**
+
+### Interruption matrix at 0c266870
+
+The wrapper verified clean `main` equal to `origin/main` at
+`0c26687008edb2c6751aec8c75cfd71909db50ee` on 2026-12-02 at 08:59:21.
+The following acceptance and package receipts apply to that commit.
+
+- **Host acceptance FAIL, 652/653.** The previous clean Windows Release
+  run passed 653/653 in 318.64 s (`local-checks/20261202-084254-acceptance-52868`).
+  In `local-checks/20261202-085941-acceptance-61480`, whitespace, configure
+  and build passed. CTest exited 8 in 572.30 s. Lines 3–4 of `04.log` show
+  the interruption suite running alone and reaching its 360 s limit at
+  360.01 s. The log does not identify a failing case.
+- **Archive and portable consumers PASS, 2/2.** The SHA256 of
+  `build/p70-d/DP8382x.tar.gz` matched `payload-003608.json` and
+  `portable-003608.log` at
+  `e2eb76fd260795bfa291269cd20b44d444bcee343d97f47bcb13bd7584c6b52a`.
+  The archive's PAX commit matched this revision. It contained 174 files and
+  20 directories, with 972159 compressed bytes and 4167680 expanded bytes.
+  The license and third-party notices matched their committed blobs. Both
+  the renamed tests-OFF consumer and relocated `find_package` consumer ran.
+  The archive Git identity check returned unknown/unknown. Package fixtures
+  passed 18/18, version tests passed 19/19 and the generated version check
+  passed (exit files with suffix `003608`).
+- **Extracted SDK link BLOCKED before configure.** The SDK checkout matched
+  `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution of
+  the pinned `clangd.exe --version` (WinError 5, probe exit 1,
+  `build/p70-d/clangd-085940.log`). Extracted project and component paths,
+  board gate, firmware identity and ELF SHA256 remain pending.
+- **Remote CI and physical qualification NOT RUN.**
+
+The interruption matrix previously placed all 64 eligible campaigns and ten
+standalone tests under one CTest timeout. The checkpoint gives campaign,
+diagnostic and control cases separate 360 s limits and keeps each suite
+exclusive on Windows. The ten standalone tests run with the campaign cases.
+The matrix prints each case name before running it. The CLI test guide lists
+the command that selects all three families.
+
+**Focused host PASS on the edit.** After reconfiguring the Release tree at
+`build/p70-d/groups-152829`, the following command passed 3/3 in 166.72 s.
+Its fixture SHA256 matched the wrapper's compiled fixture. The CTest plan,
+execution log and counts derived independently from the base revision's
+compiled tapes are in `build/p70-d/matrix-{plan,focused,counts}-085940.*`.
+
+```sh
+ctest --test-dir build/p70-d/groups-152829 -C Release -j 3 -R "^cli_hil_interruptions" --no-tests=error -V
+```
+
+| Family | Cases | Interrupted prefixes | After admission | Peer/stimulus | Setup | Field mutations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Campaign | 21 | 932 | 96 | 6 | 0 | 139413 |
+| Diagnostics | 25 | 1144 | 116 | 8 | 1 | 175083 |
+| Controls | 18 | 882 | 77 | 4 | 22 | 126687 |
+
+Two independent read-only reviewers used the current model for the matrix
+and registration diff and for the acceptance and package evidence. Phase (d)
+remains open for clean acceptance, an exact-revision archive with both
+portable consumers, and the extracted ESP32-P4 link at the new checkpoint.

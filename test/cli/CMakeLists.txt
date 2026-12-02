@@ -58,17 +58,26 @@ if(Python3_Interpreter_FOUND)
   add_test(NAME cli_hil_features_p26_grades COMMAND ${feature_test_command} Dp83826GradeTests)
   set_tests_properties(cli_hil_features cli_hil_features_p22_p25 cli_hil_features_p26_grades
     PROPERTIES TIMEOUT 300)
-  foreach(suite soak interruptions)
-    add_test(NAME cli_hil_${suite} COMMAND "${Python3_EXECUTABLE}" -S
-      "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_${suite}.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
-      --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
-    set_tests_properties(cli_hil_${suite} PROPERTIES TIMEOUT 240)
+  add_test(NAME cli_hil_soak COMMAND "${Python3_EXECUTABLE}" -S
+    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_soak.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
+    --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
+  set_tests_properties(cli_hil_soak PROPERTIES TIMEOUT 240)
+  set(interruption_test_command "${Python3_EXECUTABLE}" -S
+    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_interruptions.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
+    --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
+  add_test(NAME cli_hil_interruptions COMMAND ${interruption_test_command}
+    Interruptions InterruptionMatrix.test_campaign_boundaries)
+  foreach(family IN ITEMS diagnostics controls)
+    add_test(NAME cli_hil_interruptions_${family} COMMAND ${interruption_test_command}
+      InterruptionMatrix.test_${family}_boundaries)
   endforeach()
-  set_tests_properties(cli_hil_interruptions PROPERTIES TIMEOUT 360)
+  set_tests_properties(cli_hil_interruptions cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
+    PROPERTIES TIMEOUT 360)
   if(CMAKE_HOST_WIN32)
     # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
     set_tests_properties(cli_hil_runner cli_hil_campaign cli_hil_features
       cli_hil_features_p22_p25 cli_hil_features_p26_grades cli_hil_interruptions
+      cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
       PROPERTIES RUN_SERIAL TRUE)
   endif()
   add_test(NAME cli_fiber_transcript COMMAND "${Python3_EXECUTABLE}"

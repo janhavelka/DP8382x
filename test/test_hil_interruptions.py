@@ -112,7 +112,7 @@ class CutFixture:
 
 
 @unittest.skipUnless("--fixture" in sys.argv, "requires the compiled CLI fixture")
-class Interruptions(unittest.TestCase):
+class InterruptionFixture(unittest.TestCase):
     def setUp(self):
         WORK.mkdir(parents=True, exist_ok=True)
         directory = tempfile.TemporaryDirectory(dir=WORK)
@@ -156,17 +156,30 @@ class Interruptions(unittest.TestCase):
         self.assertEqual(data, runner.verify(path))
         return tape, boundaries, data
 
-    def test_every_mutating_case_and_restore_boundary(self):
+
+class InterruptionMatrix(InterruptionFixture):
+    def test_campaign_boundaries(self):
+        self.check_boundaries("campaign")
+
+    def test_diagnostics_boundaries(self):
+        self.check_boundaries("diagnostics")
+
+    def test_controls_boundaries(self):
+        self.check_boundaries("controls")
+
+    def check_boundaries(self, family):
         # The table includes the real prelude, controls with no reply, all primary
         # commands (including destructive reads), and every restore/readback step.
         # Build each row from the actual child and the live decisions for that case.
         from test_hil_soak import assert_soak_required_fields
         cuts = admissions = interventions = preludes = mutations = 0
         for case, spec in all_cases().items():
-            module = feature_modules().get(case, (None, None))[1]
-            if not spec.mutation or case in getattr(module, "BLOCKED_CASES", ()):
+            group, module = feature_modules().get(case, ("campaign", None))
+            self.assertIn(group, ("campaign", "diagnostics", "controls"))
+            if group != family or not spec.mutation or case in getattr(module, "BLOCKED_CASES", ()):
                 continue
             with self.subTest(case=case):
+                print(f"Checking interruption boundaries for {case}", flush=True)
                 tape, boundaries, positive = self.compile_tape(case)
                 if positive["verdict"] == "PASS":
                     raw = (self.folder / (case + ".txt")).read_bytes()
@@ -223,13 +236,17 @@ class Interruptions(unittest.TestCase):
                         # Keep disk use independent of the number of cut points.
                         path.unlink()
                         path.with_suffix(".txt").unlink()
-        print(f"{cuts} interrupted prefixes, {admissions} after admission, {interventions} peer/stimulus, "
+        print(f"{family} covered {cuts} interrupted prefixes, {admissions} after admission, {interventions} peer/stimulus, "
               f"{preludes} setup, {mutations} field mutations", flush=True)
         self.assertGreater(mutations, 100_000)
-        self.assertGreater(cuts, 1000)
-        self.assertGreater(admissions, 100)
-        self.assertGreater(interventions, 5)
-        self.assertGreater(preludes, 10)
+        self.assertGreater(cuts, 800)
+        self.assertGreater(admissions, 70)
+        self.assertGreater(interventions, 3)
+        if family == "controls":
+            self.assertGreater(preludes, 10)
+
+
+class Interruptions(InterruptionFixture):
 
     def test_tdr_service_under_full_output_and_cancel(self):
         # These fixture controls schedule owner work before its output can drain.
