@@ -75,7 +75,7 @@ if(Python3_Interpreter_FOUND)
     PROPERTIES TIMEOUT 360)
   if(CMAKE_HOST_WIN32)
     # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
-    set_tests_properties(cli_hil_runner cli_hil_campaign cli_hil_features
+    set_tests_properties(cli_hil_runner cli_hil_serial cli_hil_campaign cli_hil_features
       cli_hil_features_p22_p25 cli_hil_features_p26_grades cli_hil_interruptions
       cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
       PROPERTIES RUN_SERIAL TRUE)

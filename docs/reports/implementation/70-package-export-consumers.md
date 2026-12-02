@@ -543,3 +543,53 @@ Two independent read-only reviewers used the current model for the matrix
 and registration diff and for the acceptance and package evidence. Phase (d)
 remains open for clean acceptance, an exact-revision archive with both
 portable consumers, and the extracted ESP32-P4 link at the new checkpoint.
+
+### Serial suite scheduling at 553e5f8
+
+The wrapper verified clean `main` equal to `origin/main` at
+`553e5f8140c123f4045bf0808cea8c8059acfb77` on 2026-12-02 at 11:11:53.
+
+- **Host acceptance FAIL, 654/655.** The previous clean Windows Release run
+  passed 655/655 in 301.01 s. The latest run passed whitespace, configure
+  and build. CTest exited 8 in 309.73 s. Lines 17-22 of `04.log` show
+  `cli_hil_serial` running alongside `cli_hil_soak` and
+  `cli_diagnostic_transcript`. It printed eight passing cases and exited
+  after 2.30 s. The log contains no traceback or worker diagnostic. The
+  receipts are `local-checks/20261202-110205-acceptance-87556` and
+  `local-checks/20261202-111158-acceptance-29864`, respectively.
+- **Archive and portable consumers PASS, 2/2 at 553e5f8.** The rehashed
+  archive matches `build/p70-d/payload-094331.json` and `portable-094331.log`
+  at SHA256 `36ba4dcc98336cec7c97404fc1746e1d3c2ecd0345cd6159776dd808aa260588`.
+  It contains 174 files and 20 directories in 972136 compressed bytes and
+  4167680 expanded bytes. The PAX commit, license and third-party notices
+  matched. The missing-Git check returned unknown/unknown. Both the renamed
+  tests-OFF consumer and the relocated installed consumer built and ran.
+  Package fixtures passed 18/18, version tests passed 19/19 and the generated
+  version check passed (logs with suffix `094331`).
+- **Extracted SDK link BLOCKED before configure.** The SDK checkout matched
+  `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution
+  of the pinned esp-clangd version probe (WinError 5, probe exit 1,
+  `build/p70-d/clangd-111158.log`). There is no SDK build exit code or ELF.
+- **Remote CI and physical qualification NOT RUN.**
+
+The checkpoint applies the existing Windows CTest exclusivity rule to
+`cli_hil_serial`. Verbose unittest output identifies each case as it starts.
+The 17 cases retain their deadlines, child watchdogs and assertions.
+
+**Focused host PASS on the edit.** The Windows Release fixture in
+`build/p70-d/groups-152829` matched the wrapper fixture by SHA256. After
+reconfiguration, the CTest plan showed `RUN_SERIAL=TRUE` and a 90 s suite
+timeout. The commands below passed. In the first run the serial suite
+finished all 17 cases before the other two started. All three registrations
+passed in 16.18 s. The repeat ran all 17 serial cases three more times in
+27.07 s. See `build/p70-d/serial-{plan,schedule,repeat}-111158.*`.
+
+```sh
+ctest --test-dir build/p70-d/groups-152829 -C Release -j 3 -R "^cli_(hil_serial|hil_soak|diagnostic_transcript)$" --no-tests=error -V
+ctest --test-dir build/p70-d/groups-152829 -C Release -R "^cli_hil_serial$" --no-tests=error --repeat until-fail:3 -V
+```
+
+Two fresh read-only reviewers used the current model in parallel to check
+the scheduling diff and the revision-specific acceptance and package receipts.
+Phase (d) awaits clean acceptance and both exported portable consumers on the
+new revision, plus the extracted ESP32-P4 link.

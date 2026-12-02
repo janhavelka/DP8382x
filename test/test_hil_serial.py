@@ -557,4 +557,5 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--fixture":
         FIXTURE = Path(sys.argv[2]).resolve()
         del sys.argv[1:3]
-    unittest.main()
+    # Identify the active case even if a pending serial worker forces process exit.
+    unittest.main(verbosity=2)
