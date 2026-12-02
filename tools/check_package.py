@@ -336,6 +336,12 @@ def check_sdk_project(description: dict, root: Path, output: Path) -> None:
         value = description.get(key)
         if not isinstance(value, str) or not Path(value).is_absolute() or Path(value).resolve() != path:
             raise ValueError(f"configured SDK {key} differs from {path}")
+    paths = description.get("build_component_paths")
+    if not isinstance(paths, list) or not any(
+        isinstance(path, str) and Path(path).is_absolute() and Path(path).resolve() == root
+        for path in paths
+    ):
+        raise ValueError(f"configured SDK build_component_paths omits the extracted component {root}")
 
 
 def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
@@ -393,7 +399,10 @@ def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
         elf.seek(0)
         for block in iter(lambda: elf.read(65536), b""):
             digest.update(block)
+    print(f"extracted project: {description['project_path']}")
+    print(f"extracted component: {root}")
     print(f"extracted ESP32-P4 link: PASS, SDK {revision}, {len(sources)} component units, "
+          f"CONFIG_DP8382X_BOARD_READY disabled, build exit 0, "
           f"Git identity unknown / unknown, ELF SHA256 {digest.hexdigest()}")
 
 

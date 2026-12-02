@@ -193,13 +193,17 @@ class PackageChildTests(unittest.TestCase):
             output = root / "p4-build"
             project = root / "examples/esp_idf/basic"
             metadata = dict(target="esp32p4", idf_path=str(sdk), build_dir=str(output),
-                            project_path=str(project), config_file=str(project / "sdkconfig"))
+                            project_path=str(project), config_file=str(project / "sdkconfig"),
+                            build_component_paths=[str(project / "main"), str(root)])
             with patch.object(package, "SDK_CHECKOUT", sdk):
                 package.check_sdk_project(metadata, root, output)
                 for key in metadata:
                     for value in (None, "relative", str(work / "other")):
                         with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, key):
                             package.check_sdk_project({**metadata, key: value}, root, output)
+                for paths in ([], [str(work / "other")], [str(project)], [root.name], [None]):
+                    with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, "build_component_paths"):
+                        package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output)
 
     def test_child_exit_and_stderr_are_reported_for_each_phase(self):
         with tempfile.TemporaryDirectory() as directory:

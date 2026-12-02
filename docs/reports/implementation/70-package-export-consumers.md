@@ -593,3 +593,50 @@ Two fresh read-only reviewers used the current model in parallel to check
 the scheduling diff and the revision-specific acceptance and package receipts.
 Phase (d) awaits clean acceptance and both exported portable consumers on the
 new revision, plus the extracted ESP32-P4 link.
+
+### Package acceptance at bcd6cd8
+
+The wrapper verified clean `main` equal to `origin/main` at
+`bcd6cd877667e5373839c96308a8de6ca15e0126` on 2026-12-02 at 13:33:28.
+
+- **Host PASS.** Windows Release whitespace, configure and build passed.
+  CTest passed 655/655 in 256.74 s, including the exclusive serial suite in
+  9.40 s. See `local-checks/20261202-133331-acceptance-93308/receipt.json`
+  and `04.log`.
+- **Archive and portable consumers PASS.** The Git archive had SHA256
+  `a581909ee05142dd27f9b408eaa61238952e2a24033043f54e9ea919b9e041fd`.
+  The PAX commit, both notices, 174 files and 20 directories matched the
+  payload receipt. The checker consumed 972165 compressed and 4167680
+  expanded bytes. Both the renamed tests-OFF consumer and relocated
+  `find_package` consumer built and ran. Missing-Git identity was
+  unknown/unknown. Package tests passed 18/18, version tests passed 19/19
+  and the generated version check passed. See the `113307` payload, logs
+  and exit records in `build/p70-d`.
+- **Extracted SDK link BLOCKED before configure.** The SDK checkout matched
+  `fff9895c82d744c7237be8847347bdd1b07c6643`. Windows denied execution
+  of the pinned clangd probe at 13:39:47 Prague time (WinError 5, probe
+  driver exit 1). See `build/p70-d/clangd-133331.log`. There is no firmware
+  build exit code or ELF for this revision.
+- **Remote CI and physical qualification NOT RUN.**
+
+The checker previously removed the temporary tree without printing the
+extracted project and component paths after a successful link. The acceptance
+edit checks the component root against `build_component_paths` from the SDK
+project description. After all link checks pass, the receipt prints both
+paths, board gate and build exit alongside identity, SDK revision and ELF
+hash. The pinned SDK populates the path list from built component directories
+in `tools/cmake/project.cmake` and emits it in `project_description.json.in`.
+
+**Focused host PASS on the edit.** `python -B -m unittest discover -s test
+-p test_package_payload.py -v` passed 18/18, including rejection of missing
+or unrelated component roots. A separate metadata check accepted the stored
+`56b` checkout build description with 145 component paths and rejected a
+copy with its component root removed. The `p69b-basic` description was
+rejected for its external sdkconfig path. These checks are recorded in
+`build/p70-d/package-133331.log` and `project-description-133331.log`.
+The reference check passed for 2716 local links and the vendor artifacts.
+Two fresh read-only reviewers checked host and package evidence. Two then
+reviewed the receipt diff against the SDK generator, negative cases and
+packaging guide. Both pairs used the current model for source review.
+The receipt change needs clean acceptance, a fresh archive with both portable
+consumers, and a real extracted SDK link at the synchronized revision.

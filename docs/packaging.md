@@ -90,8 +90,10 @@ This mode invokes the exported `scripts\idf.cmd`. The basic example configures
 with the component manager disabled for this check. The checker reads the
 generated project description to verify the SDK checkout, target, extracted
 project, configuration file and build directory. It compares the configured
-SDK's Git revision with the pin, checks the component compile units, board
-gate and unknown firmware Git identity, and records the ELF hash. SDK
+SDK's Git revision with the pin and verifies the extracted component directory
+and compile units. On success it prints the project and component paths before
+removing the temporary tree. The same receipt records the closed board gate,
+build exit code, unknown firmware Git identity and ELF hash. SDK
 activation or build failure exits nonzero.
 
 The archive has the portable and SDK sources and headers, example projects,
