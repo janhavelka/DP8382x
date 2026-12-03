@@ -2,17 +2,15 @@
 
 import copy
 import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-import verify_ledger as ledger
+if __package__:
+    from .ledger_cli import LedgerCliCase, ledger
+else:
+    from ledger_cli import LedgerCliCase, ledger
 
 
-class DiagnosticLedgerTests(unittest.TestCase):
+class DiagnosticLedgerTests(LedgerCliCase):
     def setUp(self):
         self.data = ledger.load_ledger(ledger.DEFAULT_LEDGER)
 
@@ -20,14 +18,7 @@ class DiagnosticLedgerTests(unittest.TestCase):
         return next(r for r in self.data['registers'] if r['name'] == name)
 
     def rejected_file(self, message):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'malformed.json'
-            path.write_text(json.dumps(self.data), encoding='utf-8')
-            result = subprocess.run(
-                [sys.executable, str(ledger.ROOT / 'tools/verify_ledger.py'), str(path)],
-                text=True, capture_output=True, check=False)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn(message, result.stderr)
+        self.assert_cli(json.dumps(self.data), message, exit_code=1)
 
     def test_diagnostic_rows_cannot_revert_to_pending(self):
         # Fixed scope independently transcribed from the prompt-4 inventory.

@@ -9,6 +9,11 @@ literals and checks malformed records. It is not a fake driver implementation,
 transport test or hardware result. Future driver tests must reuse these oracles
 against real executing behavior and inject failures at every frame boundary.
 
+Run the ledger suites with `python -B -m unittest discover -s test -p "test*ledger.py" -v`.
+The primary-part CLI cases run the verifier on temporary ledger files. Each
+invocation has a 20-second deadline and a 4 KiB limit on each output stream.
+Malformed inputs must exit with status 1 and report the expected reason on stderr.
+
 ## Identity and masks
 
 Tables 8-21/22, pp56–57: `(0x2000, 0xA111)` gives BASIC;

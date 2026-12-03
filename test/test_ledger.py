@@ -7,24 +7,16 @@ PDF tables by the prompt-3 reviewer. Never generate these constants from JSON.
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 
-
-ROOT = Path(__file__).resolve().parents[1]
-TOOL = ROOT / "tools/verify_ledger.py"
-SPEC = importlib.util.spec_from_file_location("verify_ledger", TOOL)
-assert SPEC is not None and SPEC.loader is not None
-ledger = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(ledger)
+if __package__:
+    from .ledger_cli import LedgerCliCase, ledger
+else:
+    from ledger_cli import LedgerCliCase, ledger
 
 
-class LedgerTests(unittest.TestCase):
+class LedgerTests(LedgerCliCase):
     @classmethod
     def setUpClass(cls):
         cls.original = ledger.load_ledger(ledger.DEFAULT_LEDGER)
@@ -42,60 +34,44 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(ledger.LedgerError, expected):
             ledger.validate(self.data)
 
-    def run_cli(self, contents):
-        with tempfile.TemporaryDirectory(prefix="dp83826-ledger-") as directory:
-            path = Path(directory) / "ledger.json"
-            path.write_text(contents, encoding="utf-8")
-            return subprocess.run([sys.executable, str(TOOL), str(path)],
-                                  capture_output=True, text=True, timeout=20,
-                                  check=False)
-
     def test_real_ledger_is_valid(self):
         ledger.validate(self.data)
 
     def test_cli_accepts_valid_temporary_copy(self):
-        result = self.run_cli(json.dumps(self.data))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("structure and coverage only", result.stdout)
+        self.assert_cli(json.dumps(self.data), "structure and coverage only", exit_code=0)
 
     def test_cli_rejects_malformed_temporary_records(self):
         mutations = {
-            "missing schema": lambda d: d.pop("schemaVersion"),
-            "wrong root type": lambda d: None,
-            "duplicate semantic id": lambda d: d["registers"].append(copy.deepcopy(d["registers"][0])),
-            "out-of-range C22": lambda d: d["registers"][0].update(address="0x8000"),
-            "missing fields": lambda d: d["registers"][0].pop("fields"),
-            "bad source": lambda d: d["registers"][0]["sources"][0].update(source="absent-source"),
-            "unknown owner": lambda d: d["procedures"][0].update(feature="absent-feature"),
-            "wrong scalar type": lambda d: d["registers"][0].update(width=True),
-            "wrong address type": lambda d: d["registers"][0].update(space=[]),
-            "wrong status type": lambda d: d["registers"][0].update(status={}),
-            "wrong feature list": lambda d: d["features"][0].update(registers=None),
+            "missing keys: schemaVersion": lambda d: d.pop("schemaVersion"),
+            "duplicate semantic ID BMCR": lambda d: d["registers"].append(copy.deepcopy(d["registers"][0])),
+            "value exceeds 0x1F": lambda d: d["registers"][0].update(address="0x8000"),
+            "missing keys: fields": lambda d: d["registers"][0].pop("fields"),
+            "unknown source reference": lambda d: d["registers"][0]["sources"][0].update(source="absent-source"),
+            "wrong feature owner": lambda d: d["procedures"][0].update(feature="absent-feature"),
+            "register width must be 16": lambda d: d["registers"][0].update(width=True),
+            "unknown address space": lambda d: d["registers"][0].update(space=[]),
+            "unknown research status": lambda d: d["registers"][0].update(status={}),
+            "identity.registers: expected array": lambda d: d["features"][0].update(registers=None),
         }
-        for case, change in mutations.items():
-            with self.subTest(case=case):
+        self.assert_cli("[]", "ledger: expected object", exit_code=1)
+        for message, change in mutations.items():
+            with self.subTest(message=message):
                 data = copy.deepcopy(self.original)
                 change(data)
-                if case == "wrong root type":
-                    data = []
-                result = self.run_cli(json.dumps(data))
-                self.assertEqual(result.returncode, 1, result.stdout)
-                self.assertIn("FAIL:", result.stderr)
-                self.assertNotIn("Traceback", result.stderr)
+                self.assert_cli(json.dumps(data), message, exit_code=1)
 
     def test_cli_rejects_invalid_json_and_duplicate_keys(self):
-        for contents in ("{", '{"schemaVersion":1,"schemaVersion":1}', '{"bad":NaN}'):
+        for contents, message in (
+            ("{", "Expecting property name"),
+            ('{"schemaVersion":1,"schemaVersion":1}', "duplicate JSON object key schemaVersion"),
+            ('{"bad":NaN}', "non-JSON numeric constant NaN"),
+        ):
             with self.subTest(contents=contents):
-                result = self.run_cli(contents)
-                self.assertEqual(result.returncode, 1)
-                self.assertNotIn("Traceback", result.stderr)
+                self.assert_cli(contents, message, exit_code=1)
 
     def test_cli_rejects_timing_integer_beyond_numeric_encoding_range(self):
         self.data["timings"][0]["value"] = 10 ** 400
-        result = self.run_cli(json.dumps(self.data))
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("binary64 range", result.stderr)
-        self.assertNotIn("Traceback", result.stderr)
+        self.assert_cli(json.dumps(self.data), "binary64 range", exit_code=1)
 
     def test_duplicate_field_id_is_rejected(self):
         fields = self.register("BMCR")["fields"]
@@ -130,9 +106,7 @@ class LedgerTests(unittest.TestCase):
         for alias in aliases:
             with self.subTest(alias=alias):
                 self.register("VOD_CFG3")["aliases"] = [alias]
-                result = self.run_cli(json.dumps(self.data))
-                self.assertEqual(result.returncode, 1)
-                self.assertIn("MMD aliases require", result.stderr)
+                self.assert_cli(json.dumps(self.data), "MMD aliases require", exit_code=1)
 
     def test_each_core_procedure_is_required(self):
         # Fixed prompt-3 outcomes, independent of the validator's required set.

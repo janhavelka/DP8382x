@@ -2,17 +2,15 @@
 
 import copy
 import json
-from pathlib import Path
-import subprocess
-import sys
-import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-import verify_ledger as ledger
+if __package__:
+    from .ledger_cli import LedgerCliCase, ledger
+else:
+    from ledger_cli import LedgerCliCase, ledger
 
 
-class RemainingLedgerTests(unittest.TestCase):
+class RemainingLedgerTests(LedgerCliCase):
     def setUp(self):
         self.data = ledger.load_ledger(ledger.DEFAULT_LEDGER)
 
@@ -23,13 +21,7 @@ class RemainingLedgerTests(unittest.TestCase):
         return next(f for f in self.register(name)['fields'] if int(f['mask'], 16) == mask)
 
     def rejected_file(self, message):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'malformed.json'
-            path.write_text(json.dumps(self.data), encoding='utf-8')
-            result = subprocess.run([sys.executable, str(ledger.ROOT / 'tools/verify_ledger.py'), str(path)],
-                                    text=True, capture_output=True, check=False, timeout=20)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn(message, result.stderr)
+        self.assert_cli(json.dumps(self.data), message, exit_code=1)
 
     def test_full_inventory_has_researched_dispositions(self):
         self.assertEqual(len(self.data['registers']), 97)
@@ -284,12 +276,16 @@ class RemainingLedgerTests(unittest.TestCase):
     def test_new_actions_cannot_drop_gates_or_change_literals(self):
         original = copy.deepcopy(self.data)
         for aid in ('EEECFG3_eee', 'RECIPE_0428_dpd_enable', 'compliance_10_pattern_3'):
-            for change in ('mask', 'value', 'gates'):
+            for change, message in (
+                ('mask', 'action value exceeds its nonzero mask'),
+                ('value', 'write action differs from exact sourced allowance'),
+                ('gates', 'write action must retain its evidence gate'),
+            ):
                 with self.subTest(action=aid, change=change):
                     self.data = copy.deepcopy(original)
                     action = next(a for a in self.data['writeActions'] if a['id'] == aid)
                     action[change] = [] if change == 'gates' else '0x0000'
-                    self.rejected_file('FAIL:')
+                    self.rejected_file(f'{aid}: {message}')
         self.data = copy.deepcopy(original)
         clock_action = next(a for a in self.data['writeActions'] if a['id'] == 'CLK_OUT_LED_STATUS_eee')
         self.assertNotIn('pin_fields', clock_action['gates'])
