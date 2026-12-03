@@ -14,6 +14,11 @@ PHY and samples link once through the public core. Configuration trust stays
 Subsequent CLI snapshot commands copy cached values. The fixture models software
 behavior only.
 
+The six compiled CLI transcript suites give each invocation five seconds and a
+combined 64 KiB for console output and diagnostic traces. Invalid-option probes
+use empty stdin and allow 4 KiB per output stream. They require exit 2, the
+fixture's usage message on stderr and no protocol prefix on stdout.
+
 | Argument | Effect |
 | --- | --- |
 | `--identity TOKEN` | Reports a supplied firmware identity. Use 1 to 64 ASCII letters, digits, underscores, dots, colons or hyphens. Default `unknown`. |

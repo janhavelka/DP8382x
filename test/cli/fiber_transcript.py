@@ -1,8 +1,7 @@
 """Exercise optical profiles through the compiled owner, including maintenance refusal."""
-import subprocess
 import unittest
 
-from fixture_transcript import FIXTURE, invoke, records
+from fixture_transcript import invoke, records, reject_options
 
 
 def terminal(run):
@@ -56,9 +55,7 @@ class FiberTranscript(unittest.TestCase):
             self.assertEqual(rows[1]["sd_strap"], str(int("--sd-strap" in sd)))
             self.assertNotEqual(rows[2]["primary"], "OK")
         for variant, interface in (("DP83822I", "--mii"), ("DP83822H", "--mii"), ("DP83822IF", "--rgmii")):
-            run = subprocess.run((FIXTURE, "--variant", variant, interface, "--fiber"), input=b"", capture_output=True, timeout=5)
-            self.assertEqual(run.returncode, 2)
-            self.assertFalse(records(run.stdout))
+            reject_options("--variant", variant, interface, "--fiber")
 
     def test_preflight_and_maintenance_refusal(self):
         run = invoke(b"cached transport\nconfiguration validate an 12 none auto 0\n"

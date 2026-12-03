@@ -3,16 +3,44 @@ import re
 import subprocess
 import sys
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+from dp8382x_hil_fixture import FixtureError, FixtureProcess
+from package_process import run_command
 
 PREFIX = b"@DP8382X "
 FIELD = re.compile(rb"[a-z][a-z0-9_]*=[A-Za-z0-9_.:-]+")
 FIXTURE = sys.argv.pop(1)
+TRANSCRIPT_LIMIT = 64 * 1024
 
 
 def invoke(data, *options):
-    return subprocess.run((FIXTURE, *options), input=data, capture_output=True,
-                          check=True, timeout=5)
+    """Send the exact input bytes and capture both streams under a shared 64 KiB limit."""
+    command = (FIXTURE, *options)
+    stdout = bytearray()
+    child = FixtureProcess(command, timeout=5, limit=TRANSCRIPT_LIMIT, on_stdout=stdout.extend)
+    try:
+        with child:
+            if data:
+                child.send(data)
+            stderr = child.finish(closure=5)
+    except FixtureError as error:
+        cleanup = f"; cleanup: {child.cleanup_issue}" if child.cleanup_issue else ""
+        raise FixtureError(f"{error}; stderr: {child.stderr[-1024:]!r}{cleanup}") from error
+    return subprocess.CompletedProcess(command, child.returncode, bytes(stdout), stderr)
+
+
+def reject_options(*options):
+    """Require the parser's usage exit before any CLI protocol output."""
+    stderr = bytearray()
+    stdout = run_command(
+        "invalid fixture options", [FIXTURE, *options], Path.cwd(), timeout=5,
+        output_limit=4096, expected_exit=2, stderr_output=stderr,
+    )
+    if not stderr.startswith(b"Usage: dp8382x_cli_fixture ") or PREFIX in stdout:
+        raise AssertionError(f"unexpected option rejection: stdout={stdout!r}, stderr={bytes(stderr)!r}")
 
 
 def run(data, *options):
@@ -45,6 +73,23 @@ def request(rows, number):
 
 
 class FixtureTranscript(unittest.TestCase):
+    def test_transcript_output_limit_includes_both_streams(self):
+        half = TRANSCRIPT_LIMIT // 2
+        with patch(f"{__name__}.FIXTURE", sys.executable):
+            script = ("import sys; sys.stdin.buffer.read(); "
+                      f"sys.stdout.buffer.write(b'x' * {half}); "
+                      f"sys.stderr.buffer.write(b'y' * {half})")
+            result = invoke(b"", "-c", script)
+            self.assertEqual((result.stdout, result.stderr), (b"x" * half, b"y" * half))
+            for stream in ("stdout", "stderr"):
+                with self.subTest(stream=stream), self.assertRaisesRegex(FixtureError, "byte limit"):
+                    invoke(b"", "-c", script + f"; sys.{stream}.buffer.write(b'z')")
+
+    def test_setup_failure_cannot_pass_as_invalid_options(self):
+        with patch(f"{__name__}.FIXTURE", sys.executable):
+            with self.assertRaisesRegex(AssertionError, "Fixture setup failed"):
+                reject_options("-c", "import sys; sys.stderr.write('Fixture setup failed.'); sys.exit(2)")
+
     def test_declared_grade_and_cached_validation(self):
         stream = (b"cached transport\nsession grade\nversion\nlocal board\ncaps\n"
                   b"configuration validate forced 100 full mdi 0\n"
@@ -83,10 +128,7 @@ class FixtureTranscript(unittest.TestCase):
                              ("1", "0", "0"))
             self.assertEqual(partial[1]["initialized"], "0")
         for bad in ((), ("--rmii-role", "leader", "--mii"), ("--rmii-role", "leader", "--fiber"), ("--rmii-role", "typo")):
-            denied = subprocess.run((FIXTURE, "--variant", "DP83825I", *bad), input=b"", capture_output=True,
-                                    timeout=5)
-            self.assertEqual(denied.returncode, 2)
-            self.assertNotIn(PREFIX, denied.stdout)
+            reject_options("--variant", "DP83825I", *bad)
 
     def test_real_cached_views_and_zero_frames(self):
         stream = (b"session A.b:43-Thing\r\ncached transport\n"
