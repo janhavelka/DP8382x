@@ -312,7 +312,8 @@ class PackageChildTests(unittest.TestCase):
             project = root / "examples/esp_idf/basic"
             metadata = dict(target="esp32p4", idf_path=str(sdk), build_dir=str(output),
                             project_path=str(project), config_file=str(project / "sdkconfig"),
-                            build_component_paths=[str(project / "main"), str(root)])
+                            build_component_paths=[str(project / "main"), str(sdk / "components/esp_eth"),
+                                                   str(root), ""])
             package.check_sdk_project(metadata, root, output, sdk)
             for key in metadata:
                 for value in (None, "relative", str(work / "other")):
@@ -321,6 +322,36 @@ class PackageChildTests(unittest.TestCase):
             for paths in ([], [str(work / "other")], [str(project)], [root.name], [None]):
                 with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, "build_component_paths"):
                     package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output, sdk)
+            valid = metadata["build_component_paths"][:-1]
+            for extra in (str(package.ROOT), str(work / "sibling"), str(sdk / "../foreign"),
+                          "relative", None, ""):
+                paths = [extra, *valid]
+                with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "build_component_paths"):
+                    package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output, sdk)
+            package.check_sdk_project({**metadata, "build_component_paths": valid}, root, output, sdk)
+
+    def test_sdk_compile_database_requires_isolated_sources_and_build_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root, sdk = base / "export", base / "sdk"
+            out = root / "p4-build"
+            files = dict.fromkeys(("src/core.cpp", "examples/esp_idf/basic/main/main.cpp",
+                                   "examples/common/Dp8382xCli.cpp",
+                                   "examples/esp_idf/common/Dp8382xUartConsole.cpp"), b"")
+            inputs = [*(root / name for name in files), sdk / "components/esp_eth/eth.c",
+                      "project_elf_src_esp32p4.c"]
+            entries = [dict(directory=str(out), file=str(source)) for source in inputs]
+            self.assertEqual(package.check_sdk_compile_units(entries, files, root, out, sdk), 1)
+            for bad in (dict(directory=str(out), file=str(package.ROOT / "src/DP8382x.cpp")),
+                        dict(directory=str(out), file=str(root / "unpacked-extra.cpp")),
+                        dict(directory=str(out), file="../../sibling/extra.cpp"),
+                        dict(directory=str(base / "foreign"), file=str(root / "src/core.cpp")),
+                        dict(directory="relative", file="core.cpp"), {}, {"file": None}):
+                with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "compile"):
+                    package.check_sdk_compile_units([*entries, bad], files, root, out, sdk)
+            for index in range(len(files)):
+                with self.subTest(missing=inputs[index]), self.assertRaisesRegex(ValueError, "missing"):
+                    package.check_sdk_compile_units(entries[:index] + entries[index + 1:], files, root, out, sdk)
 
     def test_windows_clangd_checks_snapshot_before_extracting_outside_export(self):
         contents = b"pinned archive fixture"

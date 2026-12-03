@@ -343,11 +343,49 @@ def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path) ->
         if not isinstance(value, str) or not Path(value).is_absolute() or Path(value).resolve() != path:
             raise ValueError(f"configured SDK {key} differs from {path}")
     paths = description.get("build_component_paths")
-    if not isinstance(paths, list) or not any(
-        isinstance(path, str) and Path(path).is_absolute() and Path(path).resolve() == root
-        for path in paths
-    ):
-        raise ValueError(f"configured SDK build_component_paths omits the extracted component {root}")
+    if not isinstance(paths, list):
+        raise ValueError("invalid SDK build_component_paths")
+    # v6.1 project.cmake appends the test component list, even when it is empty.
+    components = set()
+    for value in (paths[:-1] if paths[-1:] == [""] else paths):
+        if not isinstance(value, str) or not Path(value).is_absolute():
+            raise ValueError(f"invalid SDK build_component_paths entry: {value!r}")
+        component = Path(value).resolve()
+        if component not in (root, expected["project_path"] / "main") and not component.is_relative_to(sdk):
+            raise ValueError(f"external component in SDK build_component_paths: {component}")
+        components.add(component)
+    if not {root, expected["project_path"] / "main"} <= components:
+        raise ValueError("SDK build_component_paths omits the extracted component or basic application")
+
+
+def check_sdk_compile_units(database: list, files: dict[str, bytes], root: Path, output: Path, sdk: Path) -> int:
+    """Require the exported library and example sources and reject foreign compilation inputs."""
+    library = {root / name for name in files if name.startswith("src/") and name.endswith(".cpp")}
+    example = {root / name for name in ("examples/esp_idf/basic/main/main.cpp", "examples/common/Dp8382xCli.cpp",
+                                        "examples/esp_idf/common/Dp8382xUartConsole.cpp")}
+    if not isinstance(database, list):
+        raise ValueError("invalid SDK compile database")
+    compiled = set()
+    for item in database:
+        if not isinstance(item, dict):
+            raise ValueError("invalid SDK compile entry")
+        directory, filename = item.get("directory"), item.get("file")
+        if not isinstance(directory, str) or not Path(directory).is_absolute() or not (
+            Path(directory).resolve().is_relative_to(output)
+        ):
+            raise ValueError(f"invalid SDK compile directory: {directory!r}")
+        if not isinstance(filename, str) or not filename:
+            raise ValueError(f"invalid SDK compile source: {filename!r}")
+        unit = (Path(directory) / filename).resolve()
+        if unit.is_relative_to(sdk) or unit.is_relative_to(output):
+            continue
+        if not unit.is_relative_to(root) or unit.relative_to(root).as_posix() not in files:
+            raise ValueError(f"SDK compile source outside the verified package, SDK and build: {unit}")
+        compiled.add(unit)
+    missing = (library | example) - compiled
+    if not library or missing:
+        raise ValueError(f"missing extracted component or example compile units: {sorted(missing)}")
+    return len(library)
 
 
 def windows_sdk_launcher(git_executable: str) -> tuple[Path, list[str], dict[str, str]]:
@@ -520,14 +558,11 @@ def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | Non
     if "# CONFIG_DP8382X_BOARD_READY is not set" not in sdkconfig.read_text(encoding="utf-8").splitlines():
         raise ValueError("extracted ESP32-P4 example did not keep its board gate closed")
     database = json.loads((output / "compile_commands.json").read_text(encoding="utf-8"))
-    units = {Path(item["directory"], item["file"]).resolve() for item in database}
-    sources = {root / name for name in files if name.startswith("src/") and name.endswith(".cpp")}
-    if not sources or not sources <= units:
-        raise ValueError(f"missing extracted component compile units: {sorted(sources - units)}")
+    component_units = check_sdk_compile_units(database, files, root, output, sdk)
     binary_size, binary_hash, elf_hash = check_sdk_images(output)
     print(f"extracted project: {description['project_path']}")
     print(f"extracted component: {root}")
-    print(f"extracted ESP32-P4 link: PASS, SDK {revision}, {len(sources)} component units, "
+    print(f"extracted ESP32-P4 link: PASS, SDK {revision}, {component_units} component units, "
           f"CONFIG_DP8382X_BOARD_READY disabled, build exit 0, "
           f"Git identity unknown / unknown, dp8382x_p4_ethernet.bin {binary_size} bytes, "
           f"BIN SHA256 {binary_hash}, ELF SHA256 {elf_hash}")

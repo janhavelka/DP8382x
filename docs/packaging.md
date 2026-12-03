@@ -113,9 +113,14 @@ full SDK commit. The tracked SDK files must match that commit, including the
 revisions and tracked files of initialized submodules. Untracked files are
 outside this comparison. The basic example configures with the component manager disabled.
 The checker verifies the SDK checkout, target, extracted project, configuration
-file, build directory and component root in the generated project description.
-It checks the extracted compile units and prints the project and component paths before
-removing the temporary tree. For the default unsigned build, it checks the P4
+file and build directory in the generated project description. The component
+list must include the extracted library and basic application's main component.
+Every other component must come from the pinned SDK. The compilation database
+must include every library source and the example's main, CLI and UART sources.
+Each entry must compile an archived source, an SDK source or a generated build
+source from a working directory inside the temporary build. The checker prints
+the project and component paths before removing that tree.
+For the default unsigned build, it checks the P4
 image header, the basic application's descriptor, the declared segment lengths
 and the ROM checksum over their payloads. It verifies the SHA-256 trailer over
 the image through the checksum byte. The descriptor must contain the SHA-256 of the
