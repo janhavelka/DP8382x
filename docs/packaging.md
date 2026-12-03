@@ -96,8 +96,10 @@ python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir /tmp
 
 Windows invokes the exported `scripts\idf.cmd`. Linux invokes the selected
 checkout's `tools/idf.py` with its activated virtual environment's Python.
-The checker verifies Git HEAD against the full SDK pin before running either
-launcher. The basic example configures with the component manager disabled.
+Before running either launcher, the checker verifies the checkout root and
+full SDK commit. The tracked SDK files must match that commit, including the
+revisions and tracked files of initialized submodules. Untracked files are
+outside this comparison. The basic example configures with the component manager disabled.
 The checker verifies the SDK checkout, target, extracted project, configuration
 file, build directory and component root in the generated project description.
 It checks the extracted compile units and prints the project and component paths before

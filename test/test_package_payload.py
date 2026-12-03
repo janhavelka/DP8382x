@@ -275,6 +275,23 @@ class PackageChildTests(unittest.TestCase):
                     self.assertEqual(run.call_args.args[1][1:],
                                      ["-C", str(root), "rev-parse", "--show-toplevel", "HEAD"])
 
+    def test_sdk_tracked_changes_at_pinned_head_stop_before_activation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            sdk = root / "sdk"
+            launcher = "windows_sdk_launcher" if os.name == "nt" else "posix_sdk_launcher"
+            identity = f"{sdk}\n{package.SDK_REVISION}\n".encode()
+            failure = ValueError("pinned SDK tracked sources exited 1\nM\tcomponents/esp_eth")
+            with (patch.object(package, launcher, return_value=(sdk, [], {})),
+                  patch.object(package, "run_command", side_effect=[identity, failure]) as run):
+                with self.assertRaisesRegex(ValueError, "tracked sources exited 1"):
+                    package.sdk_consumer(root, {})
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual(run.call_args.args[1][1:], [
+                    "--no-optional-locks", "-C", str(sdk), "diff", "--exit-code",
+                    "--name-status", "--ignore-submodules=untracked", "HEAD", "--",
+                ])
+
     def test_child_exit_and_stderr_are_reported_for_each_phase(self):
         with tempfile.TemporaryDirectory() as directory:
             for phase in ("configure", "build", "run"):

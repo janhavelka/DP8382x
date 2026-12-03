@@ -414,6 +414,12 @@ def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
     revision = checkout_identity[1]
     if revision != SDK_REVISION:
         raise ValueError(f"configured SDK revision {revision} differs from {SDK_REVISION}")
+    # HEAD alone does not identify the files the compiler will read. Include
+    # tracked edits in initialized submodules and changes to their pinned commits.
+    run_command("pinned SDK tracked sources", [
+        git_executable, "--no-optional-locks", "-C", str(sdk), "diff", "--exit-code",
+        "--name-status", "--ignore-submodules=untracked", "HEAD", "--",
+    ], root, env, timeout=30)
     run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
     build = "p4-build"
     run_command("extracted ESP32-P4 link", command + [
