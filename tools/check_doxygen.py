@@ -2,25 +2,29 @@
 """Check actual generated public API documentation using Doxygen and stdlib only.
 
 Run from any directory: python tools/check_doxygen.py
-Doxygen must be on PATH. Each invocation has a 120-second timeout. HTML/XML and
-two negative source fixtures live only in an automatically removed temporary
-directory; this check publishes no documentation or last-good cache. External
-links are not fetched. Success establishes documentation structure and warning
-coverage, not contract correctness or hardware behavior.
+Doxygen must be on PATH. Each invocation has a 120-second timeout and retains
+up to 64 KiB of diagnostics. Generated HTML/XML and two negative source
+fixtures live in an automatically removed temporary directory. The checker
+verifies public API coverage, warnings and local links offline.
 """
 
 from html.parser import HTMLParser
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
+if __package__:
+    from .package_process import run_command
+else:
+    from package_process import run_command
+
 
 ROOT = Path(__file__).resolve().parents[1]
 TIMEOUT_SECONDS = 120
+DIAGNOSTIC_LIMIT = 64 * 1024
 REQUIRED_TYPES = {"DP8382x::Status", "DP8382x::Config", "DP8382x::LinkSettings",
                   "DP8382x::MdioFrame", "DP8382x::MdioBatch", "DP8382x::BatchResult",
                   "DP8382x::Transport", "DP8382x::DP8382x",
@@ -148,14 +152,19 @@ def check_api(output, pages):
 
 
 def run_doxygen(executable, configuration, output, source=None):
-    """Run one finite generation, optionally replacing inputs with a test fixture."""
+    """Return diagnostics from a real generation or an expected fixture rejection."""
     configuration += (f'\nOUTPUT_DIRECTORY = "{output.as_posix()}"\n'
                       'GENERATE_XML = YES\nWARN_LOGFILE =\nWARN_AS_ERROR = YES\n')
     if source is not None:
         configuration += f'INPUT = "{source.as_posix()}"\n'
-    return subprocess.run([executable, "-"], input=configuration, cwd=ROOT,
-                          text=True, capture_output=True, encoding="utf-8",
-                          errors="replace", timeout=TIMEOUT_SECONDS)
+    config_path = output.parent / "Doxyfile"
+    config_path.write_text(configuration, encoding="utf-8")
+    messages = run_command(
+        "Doxygen", [executable, str(config_path)], ROOT, timeout=TIMEOUT_SECONDS,
+        output_limit=DIAGNOSTIC_LIMIT, expected_exit=1 if source is not None else 0,
+        stderr_only=source is None,
+    )
+    return messages.decode("utf-8", errors="replace")
 
 
 def check_negative_fixtures(executable, configuration, workspace):
@@ -182,9 +191,8 @@ int documentedPublicFunction(int value);
         directory.mkdir()
         fixture = directory / "fixture.h"
         fixture.write_text(source, encoding="utf-8")
-        result = run_doxygen(executable, configuration, directory / "output", fixture)
-        messages = result.stdout + result.stderr
-        if result.returncode == 0 or symbol not in messages or diagnostic not in messages:
+        messages = run_doxygen(executable, configuration, directory / "output", fixture)
+        if symbol not in messages or diagnostic not in messages:
             raise ValueError(f"Negative fixture {name} did not fail for the expected reason:\n{messages}")
 
 
@@ -198,9 +206,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dp8382x-doxygen-") as temporary:
         workspace = Path(temporary).resolve()
         output = workspace / "generated"
-        result = run_doxygen(executable, configuration, output)
-        if result.returncode or result.stderr.strip():
-            print(result.stdout + result.stderr, file=sys.stderr)
+        messages = run_doxygen(executable, configuration, output)
+        if messages.strip():
+            print(messages, file=sys.stderr)
             return 1
         pages, errors = check_html(output / "html")
         errors.update(check_api(output, pages))
@@ -216,10 +224,6 @@ def main():
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except subprocess.TimeoutExpired:
-        print(f"Doxygen check failed: generation exceeded {TIMEOUT_SECONDS} seconds.",
-              file=sys.stderr)
-        raise SystemExit(1)
     except (OSError, ValueError, ET.ParseError) as error:
         print(f"Doxygen check failed: {error}", file=sys.stderr)
         raise SystemExit(1)

@@ -1,4 +1,4 @@
-"""Run package verification commands with bounded time, output and descendants."""
+"""Run verification commands with bounded time, output and descendants."""
 
 from __future__ import annotations
 
@@ -79,23 +79,29 @@ class WindowsJob:
 
 def run_command(
     label: str, command: list[str], cwd: Path, env: dict[str, str] | None = None,
-    *, timeout: float, output_limit: int = OUTPUT_LIMIT,
+    *, timeout: float, output_limit: int = OUTPUT_LIMIT, expected_exit: int = 0,
+    stderr_only: bool = False,
 ) -> bytes:
-    """Return combined output or fail with a bounded diagnostic after stopping children."""
+    """Return bounded output after the expected exit and stop any remaining children.
+
+    By default the command must exit zero and both streams share the byte cap.
+    In stderr-only mode stdout goes to the null device and the cap applies to stderr.
+    """
     deadline = time.monotonic() + timeout
     windows = os.name == "nt"
     job = WindowsJob() if windows else None
     process = None
     assigned = False
     reader = None
+    stream = None
     output = bytearray()
     ready = Event()
     errors = []
 
-    def read_output():
+    def read_output(stream):
         try:
             while len(output) <= output_limit:
-                data = process.stdout.read(min(65536, output_limit + 1 - len(output)))
+                data = stream.read(min(65536, output_limit + 1 - len(output)))
                 if not data:
                     break
                 output.extend(data)
@@ -108,15 +114,17 @@ def run_command(
         process = subprocess.Popen(
             [sys.executable, "-BIS", "-c", WINDOWS_RELAY, *command] if windows else command,
             cwd=cwd, env=env, stdin=subprocess.PIPE if windows else subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
+            stdout=subprocess.DEVNULL if stderr_only else subprocess.PIPE,
+            stderr=subprocess.PIPE if stderr_only else subprocess.STDOUT, bufsize=0,
             start_new_session=not windows,
         )
+        stream = process.stderr if stderr_only else process.stdout
         if job:
             job.assign(process)
             assigned = True
             process.stdin.write(b"1")
             process.stdin.close()
-        reader = Thread(target=read_output, daemon=True)
+        reader = Thread(target=read_output, args=(stream,), daemon=True)
         reader.start()
         if not ready.wait(max(0, deadline - time.monotonic())):
             raise subprocess.TimeoutExpired(command, timeout)
@@ -125,7 +133,7 @@ def run_command(
         if len(output) > output_limit:
             raise ValueError(f"{label} exceeded output limit ({output_limit} bytes)")
         status = process.wait(timeout=max(0, deadline - time.monotonic()))
-        if status:
+        if status != expected_exit:
             tail = output[-4096:].decode("utf-8", errors="replace").strip()
             raise ValueError(f"{label} exited {status}\n{tail}")
         return bytes(output)
@@ -147,4 +155,4 @@ def run_command(
             process.wait(timeout=STOP_TIMEOUT)
             if reader is not None:
                 reader.join(timeout=STOP_TIMEOUT)
-            process.stdout.close()
+            stream.close()

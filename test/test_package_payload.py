@@ -285,6 +285,18 @@ class PackageChildTests(unittest.TestCase):
                                        "import sys; sys.stderr.write('child failed'); sys.exit(7)"],
                                 Path(directory), timeout=5)
 
+    def test_stderr_only_for_documentation_diagnostics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            command = [sys.executable, "-c",
+                       "import sys; print('progress' * 1000); sys.stderr.write('warning'); sys.exit(1)"]
+            work = Path(directory)
+            settings = dict(timeout=5, expected_exit=1, stderr_only=True)
+            self.assertEqual(run_command("Doxygen", command, work, output_limit=7, **settings), b"warning")
+            with self.assertRaisesRegex(ValueError, "exceeded output limit"):
+                run_command("Doxygen", command, work, output_limit=6, **settings)
+            with self.assertRaisesRegex(ValueError, "Doxygen exited 0"):
+                run_command("Doxygen", [sys.executable, "-c", "pass"], work, **settings)
+
     def test_child_combined_output_cap(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
