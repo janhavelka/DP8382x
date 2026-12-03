@@ -90,6 +90,7 @@ def run_command(
     In stderr-only mode stdout goes to the null device and the cap applies to stderr.
     With stderr_output, each stream has its own cap. On the expected exit
     replace that buffer with stderr and return stdout for machine parsing.
+    On an unexpected exit, include the last 4 KiB of each nonempty stream.
     A verifier launched by this runner can set parent_owns_group for nested
     POSIX commands. The outer runner then stops the group even if it times out.
     """
@@ -154,6 +155,10 @@ def run_command(
         status = process.wait(timeout=max(0, deadline - time.monotonic()))
         if status != expected_exit:
             tail = (diagnostics or output)[-4096:].decode("utf-8", errors="replace").strip()
+            if diagnostics and output:
+                # CTest writes its summary to stderr and the failed assertion to stdout.
+                stdout_tail = output[-4096:].decode("utf-8", errors="replace").strip()
+                tail += f"\nstdout:\n{stdout_tail}"
             raise ValueError(f"{label} exited {status}\n{tail}")
         if stderr_output is not None:
             stderr_output[:] = diagnostics

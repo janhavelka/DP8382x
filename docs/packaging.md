@@ -76,6 +76,9 @@ renamed source root, installs and moves its library, and builds and runs a
 separate C++17 `find_package` consumer using the relocated prefix. It also checks
 the exported version and the firmware identity script with Git disabled. Child
 commands have time limits and a combined output cap of 2 MiB per command.
+The standalone `tools/package_process.py` command caps stdout and stderr
+separately. On an unexpected exit it reports the exit code and the last
+4 KiB from each stream, so CTest's assertion output accompanies its error summary.
 The checker stops the Windows job or the POSIX process group on exit. On POSIX
 the build tools and their children must stay in the group started by the checker.
 

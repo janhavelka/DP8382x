@@ -518,7 +518,7 @@ class PackageChildTests(unittest.TestCase):
                 with self.subTest(stream=stream), self.assertRaisesRegex(ValueError, "exceeded output limit"):
                     run_command("scan", [sys.executable, "-c", write + f"; os.write({stream}, b'x')"],
                                 work, **settings)
-            with self.assertRaisesRegex(ValueError, "scan exited 7\nwarning"):
+            with self.assertRaisesRegex(ValueError, r"^scan exited 7\nwarning\nstdout:\nclosure$"):
                 run_command("scan", [sys.executable, "-c", write + "; raise SystemExit(7)"],
                             work, **settings)
 
