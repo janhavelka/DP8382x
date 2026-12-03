@@ -7,12 +7,13 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from package_process import run_command
 
 SPEC = importlib.util.spec_from_file_location(
     "generate_version", Path(__file__).resolve().parents[1] / "scripts/generate_version.py"
@@ -182,17 +183,26 @@ inline constexpr char VERSION_STRING[] = "0.1.0";
         script.parent.mkdir()
         shutil.copyfile(VERSION_TOOL.__file__, script)
 
-        def invoke(command):
-            return subprocess.run([sys.executable, str(script), command], cwd=self.root,
-                                  capture_output=True, text=True, check=False)
+        def invoke(command, expected_exit):
+            """Check the copied CLI exit within 20 seconds and 4 KiB per stream."""
+            stderr = bytearray()
+            stdout = run_command(
+                f"version {command}", [sys.executable, str(script), command], self.root,
+                timeout=20, output_limit=4096, expected_exit=expected_exit, stderr_output=stderr,
+            )
+            return stdout, stderr
 
-        self.assertEqual(invoke("check").returncode, 1)  # Missing header.
-        self.assertEqual(invoke("sync").returncode, 0)
+        _, stderr = invoke("check", 1)
+        self.assertIn(b"stale or missing: include/DP8382x/Version.h", stderr)
+        stdout, _ = invoke("sync", 0)
+        self.assertIn(b"updated: include/DP8382x/Version.h", stdout)
         original = self.header.read_bytes()
         self.write_metadata(dict(self.metadata, version="01.2.3"))
-        self.assertEqual(invoke("check").returncode, 1)
-        self.assertEqual(invoke("sync").returncode, 1)
-        self.assertEqual(self.header.read_bytes(), original)
+        for command in ("check", "sync"):
+            with self.subTest(command=command):
+                _, stderr = invoke(command, 1)
+                self.assertIn(b"version must be MAJOR.MINOR.PATCH", stderr)
+                self.assertEqual(self.header.read_bytes(), original)
 
     def test_import_in_copied_repository_does_not_generate_output(self):
         script = self.root / "scripts/generate_version.py"

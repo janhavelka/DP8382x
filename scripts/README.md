@@ -32,6 +32,11 @@ no leading zero except `0`. Prerelease/build suffixes and `v` prefixes are not
 accepted. Output is UTF-8 with LF line endings. Increment the version as part
 of a release-version change.
 
+Run `python -B -m unittest discover -s test -p test_version_tool.py -v` from
+the repository root to exercise the generator in temporary project copies.
+The CLI test checks the exit code and diagnostic for a missing header and an
+invalid version. Each invocation has 20 seconds and 4 KiB per output stream.
+
 The ESP-IDF examples refresh their own build-directory source identity at build
 time. A source tree without its own Git metadata reports the commit and tree
 state as `unknown`. The release version remains available through `Version.h`.
