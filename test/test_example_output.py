@@ -1,17 +1,27 @@
 """Require both a successful example process and its expected stdout record."""
 
+from pathlib import Path
 import re
-import subprocess
 import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from package_process import run_command
+
 
 def check_output(expected, command):
-    result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    """Require one matching stdout line and exit zero within 20 s and 4 KiB per pipe."""
+    diagnostics = bytearray()
+    try:
+        output = run_command("example output", command, Path.cwd(), timeout=20,
+                             output_limit=4096, stderr_output=diagnostics)
+    except (OSError, ValueError) as error:
+        raise SystemExit(str(error)) from error
     pattern = ".*?".join(r"(?<!\S)" + re.escape(field) + r"(?!\S)" for field in expected)
-    if result.returncode or not expected or not re.search(pattern, result.stdout):
-        raise SystemExit(f"{command!r} exited {result.returncode}, expected {expected!r} on stdout.\n"
-                         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+    stdout = output.decode("utf-8", errors="replace")
+    if not expected or not any(re.search(pattern, line) for line in stdout.splitlines()):
+        raise SystemExit(f"{command!r} expected {expected!r} on stdout.\n"
+                         f"stdout:\n{stdout}\nstderr:\n{diagnostics.decode('utf-8', errors='replace')}")
 
 
 class ExampleOutputTests(unittest.TestCase):
@@ -25,6 +35,12 @@ class ExampleOutputTests(unittest.TestCase):
                      "print('linkEvidence=CURRENT profile100full=yesterday')"):
             with self.subTest(code=code), self.assertRaises(SystemExit):
                 check_output(expected, [sys.executable, "-c", code])
+
+    def test_bounds_both_streams_even_with_a_matching_record(self):
+        for stream in (1, 2):
+            with self.subTest(stream=stream), self.assertRaisesRegex(SystemExit, "exceeded output limit"):
+                check_output(["ok"], [sys.executable, "-c",
+                             f"import os; os.write(1, b'ok\\n'); os.write({stream}, b'x'*4097)"])
 
 
 if __name__ == "__main__":

@@ -10,6 +10,15 @@ start/stop/retire failures and callback bursts without console progress.
 SDK return paths and callback order; the separate real P4 image proves link
 integration, while electrical and network behavior remain unmeasured.
 
+Six registered cases also check the application's output. Each child has
+20 seconds and 4 KiB per output stream. A passing case exits zero and prints
+the expected fields on one stdout line. Run these cases and their verdict
+test against a built SDK host suite.
+
+```sh
+ctest --test-dir build/pinned-idf -R '^example_(profile_match|profile_mismatch|profile_aged|profile_busy|journal_failed_call|glue_allocation_failure|output_verdict)$' --output-on-failure --no-tests=error
+```
+
 The optional target compiles the supplied, unmodified `esp_eth.c` and
 `esp_eth_netif_glue.c`, the native adapter and the portable core. SDK headers
 come from the actual pinned checkout. No Ethernet, timer, event, heap, logging
@@ -47,8 +56,10 @@ runs has a 10-second deadline and a 64 KiB output limit. The owner CLI and UART 
 units. Their build results do not establish manifest coverage for their inputs.
 
 The platform directory supplies the explicit host configuration, the small
-FreeRTOS scheduling/semaphore boundary, Windows endian definitions and the
-host's missing `__containerof` macro. The host configuration selects OPENETH
+FreeRTOS scheduling/semaphore boundary, and the host's missing `__containerof`
+macro. The `machine/endian.h` shim uses the Linux system definitions where
+available and the GNU or Clang byte-order constants for missing names.
+The host configuration selects OPENETH
 only to expose the real public MAC vtable; no OpenETH controller executes.
 Real P4 SoC headers remain in the dependency closure. This configuration is
 separate from the ESP32-P4 firmware fixture.
