@@ -104,8 +104,9 @@ The checker verifies the SDK checkout, target, extracted project, configuration
 file, build directory and component root in the generated project description.
 It checks the extracted compile units and prints the project and component paths before
 removing the temporary tree. For the default unsigned build, it checks the P4
-image header, the basic application's descriptor and the SHA-256 trailer over
-the complete image payload. The descriptor must contain the SHA-256 of the
+image header, the basic application's descriptor, the declared segment lengths
+and the ROM checksum over their payloads. It verifies the SHA-256 trailer over
+the image through the checksum byte. The descriptor must contain the SHA-256 of the
 linked 32-bit RISC-V executable. The receipt records the closed board gate,
 build exit code, unknown firmware Git identity, application binary size and
 ELF hash. Activation, build or image verification failure exits nonzero.

@@ -237,6 +237,23 @@ class PackageChildTests(unittest.TestCase):
             executable.write_bytes(elf)
             binary.write_bytes(packed)
             self.assertEqual(package.check_sdk_images(output), (len(packed), elf_hash.hexdigest()))
+            # A second segment contributes just its four data bytes to XOR.
+            second_header = 32 + 69980
+            two_segments = image[:second_header] + bytes.fromhex(
+                "20 00 09 40 04 00 00 00 01 04 10 40")
+            two_segments[1] = 2
+            two_segments.extend(bytes(7) + bytes([checksum ^ 0x55]))
+            binary.write_bytes(two_segments + hashlib.sha256(two_segments).digest())
+            self.assertEqual(package.check_sdk_images(output)[0], len(two_segments) + 32)
+            for offset, error in (
+                (-1, "segment checksum"), (second_header + 8, "segment checksum"),
+                (second_header + 4, "segment length"), (second_header + 7, "segment length"),
+            ):
+                damaged = bytearray(two_segments)
+                damaged[offset] ^= 1
+                with self.subTest(rehashed_offset=offset), self.assertRaisesRegex(ValueError, error):
+                    binary.write_bytes(damaged + hashlib.sha256(damaged).digest())
+                    package.check_sdk_images(output)
             for name, payload, error in (
                 ("one byte", b"x", "header or first segment"),
                 ("short descriptor", image[:207], "header or first segment"),

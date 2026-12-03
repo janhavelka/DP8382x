@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -13,6 +14,48 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "docs/reference/source"
+
+
+def workspace_output(name: str) -> bool:
+    """Identify repository metadata, tool state and ignored build directories."""
+    return name.startswith("build") or name in {
+        ".git", ".pio", ".vscode", "__pycache__", "hil_logs", "managed_components",
+    }
+
+
+def source_markdown(root: Path):
+    """Walk source directories, including new guides in a working checkout."""
+    for parent, directories, files in os.walk(root):
+        directories[:] = sorted(name for name in directories if not workspace_output(name))
+        for name in sorted(files):
+            if name.endswith(".md"):
+                yield Path(parent) / name
+
+
+def check_local_links(root: Path) -> tuple[int, int, list[str]]:
+    """Check links in source Markdown and return document and link counts plus failures."""
+    errors: list[str] = []
+    link_count = 0
+    markdown_files = list(source_markdown(root))
+    for doc in markdown_files:
+        content = re.sub(r"```.*?```", "", doc.read_text(encoding="utf-8"), flags=re.S)
+        # The repository uses inline Markdown links without titles or parentheses
+        # in local filenames. Remote links and heading anchors are not checked.
+        for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", content):
+            target = target.strip().strip("<>")
+            parsed = urlsplit(target)
+            if parsed.scheme or target.startswith("#") or not parsed.path:
+                continue
+            link_count += 1
+            destination = (doc.parent / unquote(parsed.path)).resolve()
+            parent = destination if destination.is_dir() else destination.parent
+            if not destination.is_relative_to(root):
+                errors.append(f"{doc.relative_to(root)}: link leaves repository: {target}")
+            elif any(workspace_output(part) for part in parent.relative_to(root).parts):
+                errors.append(f"{doc.relative_to(root)}: link to workspace output: {target}")
+            elif not destination.exists():
+                errors.append(f"{doc.relative_to(root)}: missing local link: {target}")
+    return len(markdown_files), link_count, errors
 
 
 def main() -> int:
@@ -88,23 +131,8 @@ def main() -> int:
     for path in sorted(actual_text - expected_text):
         errors.append(f"Unrecorded derived text: {path.name}")
 
-    link_count = 0
-    markdown_files = [p for p in ROOT.rglob("*.md") if ".git" not in p.parts]
-    for doc in markdown_files:
-        content = re.sub(r"```.*?```", "", doc.read_text(encoding="utf-8"), flags=re.S)
-        # The repository uses inline Markdown links without titles or parentheses
-        # in local filenames. Remote links and heading anchors are not checked.
-        for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", content):
-            target = target.strip().strip("<>")
-            parsed = urlsplit(target)
-            if parsed.scheme or target.startswith("#") or not parsed.path:
-                continue
-            link_count += 1
-            destination = (doc.parent / unquote(parsed.path)).resolve()
-            if not destination.is_relative_to(ROOT):
-                errors.append(f"{doc.relative_to(ROOT)}: link leaves repository: {target}")
-            elif not destination.exists():
-                errors.append(f"{doc.relative_to(ROOT)}: missing local link: {target}")
+    document_count, link_count, link_errors = check_local_links(ROOT)
+    errors.extend(link_errors)
 
     if not entries:
         errors.append("Reference inventory is empty")
@@ -114,7 +142,7 @@ def main() -> int:
         return 1
     print(f"PASS: {len(entries)} vendor artifacts ({total_bytes:,} bytes), "
           f"{len(expected_text)} text extracts, {link_count} local links "
-          f"in {len(markdown_files)} Markdown files")
+          f"in {document_count} Markdown files")
     return 0
 
 

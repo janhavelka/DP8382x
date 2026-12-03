@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+from functools import reduce
 import hashlib
 import json
 import os
+from operator import xor
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -380,7 +382,7 @@ def posix_sdk_launcher() -> tuple[Path, list[str], dict[str, str]]:
 
 
 def check_sdk_images(output: Path) -> tuple[int, str]:
-    """Verify the stock unsigned P4 application digest and its link to the built ELF."""
+    """Verify the stock unsigned P4 segment checksum, SHA-256 and linked ELF."""
     binary = output / "dp8382x_p4_ethernet.bin"
     if not binary.is_file() or (size := binary.stat().st_size) == 0:
         raise ValueError(f"missing or empty ESP32-P4 application image: {binary.name}")
@@ -410,17 +412,39 @@ def check_sdk_images(output: Path) -> tuple[int, str]:
         if desc[144:176] != elf_digest.digest():
             raise ValueError("application image and ELF SHA-256 differ")
 
-        # The default unsigned build appends SHA-256 after the image checksum.
+        # ESP-IDF v6.1 esp_image_format.c starts the ROM checksum at 0xef.
+        # Only segment payload contributes to XOR. Headers and alignment bytes
+        # are covered by the SHA-256 trailer along with the payload and checksum.
         image_digest = hashlib.sha256(header + desc)
-        remaining = size - len(header) - len(desc) - image_digest.digest_size
-        while remaining:
-            block = image.read(min(65536, remaining))
-            if not block:
-                raise ValueError("truncated ESP32-P4 application image")
-            image_digest.update(block)
-            remaining -= len(block)
+        checksum = reduce(xor, desc, 0xef)
+        remaining = first_length - len(desc)
+        for segment in range(header[1]):
+            if segment:
+                segment_header = image.read(8)
+                if len(segment_header) != 8:
+                    raise ValueError("truncated ESP32-P4 segment header")
+                image_digest.update(segment_header)
+                remaining = int.from_bytes(segment_header[4:], "little")
+            if remaining % 4 or remaining > size - image.tell() - 33:
+                raise ValueError("invalid ESP32-P4 segment length")
+            while remaining:
+                block = image.read(min(65536, remaining))
+                if not block:
+                    raise ValueError("truncated ESP32-P4 segment payload")
+                image_digest.update(block)
+                checksum = reduce(xor, block, checksum)
+                remaining -= len(block)
+
+        # The checksum occupies the last byte of the next 16-byte boundary.
+        padding_size = 16 - image.tell() % 16
+        padding = image.read(padding_size)
+        if len(padding) != padding_size:
+            raise ValueError("truncated ESP32-P4 image checksum")
+        image_digest.update(padding)
         if image.read(image_digest.digest_size + 1) != image_digest.digest():
             raise ValueError("invalid ESP32-P4 application image SHA-256 trailer")
+        if padding[-1] != checksum:
+            raise ValueError("invalid ESP32-P4 segment checksum")
     return size, elf_digest.hexdigest()
 
 

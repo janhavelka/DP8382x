@@ -199,7 +199,11 @@ failure boundaries:
 
 The [poison probe](../../test/sdk_mmd_poison.c), run by
 [probe_sdk_mmd.py](../../tools/probe_sdk_mmd.py), compiles the original hash-checked
-register header as C11 with explicit poison values. It reproduces retained
+register header as C11 with explicit poison values. The runner compares LF
+and CRLF checkouts to the same Git blob and requires the compiled probe to
+report 256 control vectors, 16 data vectors and 192 partial-control hazards.
+Compilation has a 30-second limit and a 64 KiB output cap. Execution has a
+10-second limit and a 4 KiB output cap. The probe reproduces retained
 reserved/upper bits without reading uninitialized C storage; complete numeric
 word construction clears them. This is a deterministic encoding experiment,
 not execution of the defective helper's undefined storage, a production driver

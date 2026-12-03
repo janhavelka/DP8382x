@@ -127,5 +127,8 @@ python tools/verify_references.py
 rg -n "VOD_CFG3|REGCR|ADDAR|PHYRCR" docs/reference/text
 ```
 
-The checker is offline. Its success proves integrity against this manifest,
+The offline checker scans source Markdown, including new guides in the working
+tree. It skips build output and dependency directories and rejects source links
+into them so the same links work in a clean checkout.
+Its success proves integrity against this manifest,
 not that these documents remain the latest revision or that the hardware works.
