@@ -202,15 +202,67 @@ class PackageChildTests(unittest.TestCase):
                     binary.write_bytes(contents)
                 with self.subTest(contents=contents), self.assertRaisesRegex(ValueError, "missing or empty"):
                     package.check_sdk_images(output)
-            binary.write_bytes(b"app")
+            binary.write_bytes(b"x")
             with self.assertRaises(FileNotFoundError):
                 package.check_sdk_images(output)
-            elf.write_bytes(b"unlinked")
-            with self.assertRaisesRegex(ValueError, "ELF signature"):
+            elf.write_bytes(b"\x7fELF")
+            with self.assertRaisesRegex(ValueError, "RISC-V executable ELF"):
                 package.check_sdk_images(output)
-            linked = b"\x7fELF" + bytes(65536)
-            elf.write_bytes(linked)
-            self.assertEqual(package.check_sdk_images(output), (3, hashlib.sha256(linked).hexdigest()))
+
+    def test_sdk_image_descriptor_and_trailer_bind_the_basic_elf(self):
+        # Literal ELF32 identity and P4 image fields exercise the package
+        # check without requiring an installed target SDK for host tests.
+        elf = bytearray(70000)
+        elf[:7] = b"\x7fELF\x01\x01\x01"
+        elf[16:24] = bytes.fromhex("02 00 f3 00 01 00 00 00")
+        elf_hash = hashlib.sha256(elf)
+        image = bytearray(70016)
+        image[:2] = bytes.fromhex("e9 01")
+        image[12] = 18
+        image[23] = 1
+        image[24:28] = (0x40090020).to_bytes(4, "little")  # First DROM segment of p69b-basic.
+        image[28:32] = (69980).to_bytes(4, "little")
+        image[32:36] = bytes.fromhex("32 54 cd ab")
+        image[80:112] = b"dp8382x_p4_ethernet".ljust(32, b"\0")
+        image[176:208] = elf_hash.digest()
+        checksum = 0xef
+        for value in image[32:32 + 69980]:
+            checksum ^= value
+        image[-1] = checksum
+        packed = image + hashlib.sha256(image).digest()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            binary = output / "dp8382x_p4_ethernet.bin"
+            executable = output / "dp8382x_p4_ethernet.elf"
+            executable.write_bytes(elf)
+            binary.write_bytes(packed)
+            self.assertEqual(package.check_sdk_images(output), (len(packed), elf_hash.hexdigest()))
+            for name, payload, error in (
+                ("one byte", b"x", "header or first segment"),
+                ("short descriptor", image[:207], "header or first segment"),
+                ("cut trailer", packed[:-1], "SHA-256 trailer"),
+                ("extra bytes", packed + b"x", "SHA-256 trailer"),
+            ):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, error):
+                    binary.write_bytes(payload)
+                    package.check_sdk_images(output)
+            for offset, error in (
+                (0, "header or first segment"), (12, "header or first segment"),
+                (23, "header or first segment"), (31, "header or first segment"),
+                (32, "descriptor"), (80, "descriptor"), (176, "ELF SHA-256"),
+                (65536, "SHA-256 trailer"),
+            ):
+                damaged = bytearray(packed)
+                damaged[offset] ^= 1
+                with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, error):
+                    binary.write_bytes(damaged)
+                    package.check_sdk_images(output)
+            binary.write_bytes(packed)
+            for contents, error in ((elf[:-1], "ELF SHA-256"), (elf + b"x", "ELF SHA-256"),
+                                    (elf[:18] + b"\x3e" + elf[19:], "RISC-V executable ELF")):
+                executable.write_bytes(contents)
+                with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                    package.check_sdk_images(output)
 
     def test_sdk_description_must_identify_the_selected_sdk_and_extracted_project(self):
         with tempfile.TemporaryDirectory() as directory:

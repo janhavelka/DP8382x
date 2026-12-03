@@ -380,18 +380,48 @@ def posix_sdk_launcher() -> tuple[Path, list[str], dict[str, str]]:
 
 
 def check_sdk_images(output: Path) -> tuple[int, str]:
-    """Require the basic example's nonempty application binary and hash its ELF."""
+    """Verify the stock unsigned P4 application digest and its link to the built ELF."""
     binary = output / "dp8382x_p4_ethernet.bin"
     if not binary.is_file() or (size := binary.stat().st_size) == 0:
         raise ValueError(f"missing or empty ESP32-P4 application image: {binary.name}")
-    digest = hashlib.sha256()
     with (output / "dp8382x_p4_ethernet.elf").open("rb") as elf:
-        if elf.read(4) != b"\x7fELF":
-            raise ValueError("extracted ESP32-P4 image has an invalid ELF signature")
-        elf.seek(0)
+        header = elf.read(52)
+        # ELF32, little-endian, current version, ET_EXEC, EM_RISCV.
+        if (len(header) != 52 or header[:7] != b"\x7fELF\x01\x01\x01"
+                or header[16:20] != b"\x02\x00\xf3\x00"):
+            raise ValueError("extracted application requires a 32-bit RISC-V executable ELF")
+        elf_digest = hashlib.sha256(header)
         for block in iter(lambda: elf.read(65536), b""):
-            digest.update(block)
-    return size, digest.hexdigest()
+            elf_digest.update(block)
+
+    with binary.open("rb") as image:
+        # ESP-IDF v6.1 esp_app_format.h and esp_app_desc.h. The first segment
+        # starts after the 24-byte image header and its 8-byte segment header.
+        header = image.read(32)
+        desc = image.read(256)
+        first_length = int.from_bytes(header[28:32], "little")
+        if (len(desc) != 256 or header[0] != 0xe9 or not 1 <= header[1] <= 16
+                or header[12:14] != b"\x12\x00" or header[23] != 1
+                or not len(desc) <= first_length <= size - len(header) - 32):
+            raise ValueError("invalid ESP32-P4 application image header or first segment")
+        if (int.from_bytes(desc[:4], "little") != 0xabcd5432
+                or desc[48:80].partition(b"\0")[0] != b"dp8382x_p4_ethernet"):
+            raise ValueError("image descriptor does not identify the basic application")
+        if desc[144:176] != elf_digest.digest():
+            raise ValueError("application image and ELF SHA-256 differ")
+
+        # The default unsigned build appends SHA-256 after the image checksum.
+        image_digest = hashlib.sha256(header + desc)
+        remaining = size - len(header) - len(desc) - image_digest.digest_size
+        while remaining:
+            block = image.read(min(65536, remaining))
+            if not block:
+                raise ValueError("truncated ESP32-P4 application image")
+            image_digest.update(block)
+            remaining -= len(block)
+        if image.read(image_digest.digest_size + 1) != image_digest.digest():
+            raise ValueError("invalid ESP32-P4 application image SHA-256 trailer")
+    return size, elf_digest.hexdigest()
 
 
 def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:

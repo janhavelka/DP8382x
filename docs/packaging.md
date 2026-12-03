@@ -103,9 +103,12 @@ outside this comparison. The basic example configures with the component manager
 The checker verifies the SDK checkout, target, extracted project, configuration
 file, build directory and component root in the generated project description.
 It checks the extracted compile units and prints the project and component paths before
-removing the temporary tree. The same receipt records the closed board gate,
-build exit code, unknown firmware Git identity, application binary size and ELF hash. SDK
-activation or build failure exits nonzero.
+removing the temporary tree. For the default unsigned build, it checks the P4
+image header, the basic application's descriptor and the SHA-256 trailer over
+the complete image payload. The descriptor must contain the SHA-256 of the
+linked 32-bit RISC-V executable. The receipt records the closed board gate,
+build exit code, unknown firmware Git identity, application binary size and
+ELF hash. Activation, build or image verification failure exits nonzero.
 
 The archive has the portable and SDK sources and headers, example projects,
 committed version output, build metadata and MIT license at the corresponding
