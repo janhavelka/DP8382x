@@ -305,6 +305,72 @@ class PackageChildTests(unittest.TestCase):
                 run_command("build", command, work, timeout=5, output_limit=1024)
             self.assertEqual(len(run_command("build", command, work, timeout=5, output_limit=1025)), 1025)
 
+    def test_dependency_stdout_and_stderr_have_independent_bounds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            diagnostics = bytearray()
+            settings = dict(timeout=5, output_limit=7, stderr_output=diagnostics)
+            write = "import os; os.write(1, b'closure'); os.write(2, b'warning')"
+            data = run_command("scan", [sys.executable, "-c", write], work, **settings)
+            self.assertEqual(data, b"closure")
+            self.assertEqual(diagnostics, b"warning")
+            for stream in (1, 2):
+                with self.subTest(stream=stream), self.assertRaisesRegex(ValueError, "exceeded output limit"):
+                    run_command("scan", [sys.executable, "-c", write + f"; os.write({stream}, b'x')"],
+                                work, **settings)
+            with self.assertRaisesRegex(ValueError, "scan exited 7\nwarning"):
+                run_command("scan", [sys.executable, "-c", write + "; raise SystemExit(7)"],
+                            work, **settings)
+
+    def test_timing_out_supervisor_releases_nested_command_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            script = work / "nested.py"
+            script.write_text(
+                "import sqlite3, time\n"
+                "from pathlib import Path\n"
+                "db = sqlite3.connect('nested.db')\n"
+                "db.execute('BEGIN EXCLUSIVE')\n"
+                "Path('acquired').touch()\n"
+                "time.sleep(30)\n", encoding="utf-8")
+            supervise = (
+                "import sys\nfrom pathlib import Path\n"
+                "sys.path.insert(0, sys.argv[1])\n"
+                "from tools.package_process import run_command\n"
+                "run_command('inner scan', [sys.executable, 'nested.py'], Path.cwd(), "
+                "timeout=20, stderr_output=bytearray(), parent_owns_group=True)\n")
+            with self.assertRaisesRegex(ValueError, "supervisor timed out"):
+                run_command("supervisor", [sys.executable, "-c", supervise,
+                                           str(Path(__file__).resolve().parents[1])], work, timeout=3)
+            self.assertTrue((work / "acquired").is_file())
+            connection = sqlite3.connect(work / "nested.db", timeout=1)
+            try:
+                connection.execute("BEGIN EXCLUSIVE")
+            finally:
+                connection.close()
+
+    def test_captured_diagnostics_do_not_wait_for_callers_stderr(self):
+        supervisor = """
+import sys
+from pathlib import Path
+from tools.package_process import run_command
+diagnostics = bytearray()
+run_command("scan", [sys.executable, "-c", "import sys; sys.stderr.buffer.write(b'x' * 262144)"],
+            Path.cwd(), timeout=3, stderr_output=diagnostics)
+raise SystemExit(0 if diagnostics == b'x' * 262144 else 1)
+"""
+        # Leave the caller's pipe unread until it exits. Forwarding diagnostics
+        # into this pipe would block the runner after the child has finished.
+        with subprocess.Popen([sys.executable, "-B", "-c", supervisor],
+                              cwd=Path(__file__).resolve().parents[1], stderr=subprocess.PIPE) as process:
+            try:
+                status = process.wait(timeout=8)
+            finally:
+                process.kill()
+                _, diagnostics = process.communicate(timeout=5)
+        self.assertEqual(status, 0, diagnostics[-4096:])
+        self.assertEqual(diagnostics, b"")
+
     def test_timeout_releases_locks_held_by_child_and_grandchild(self):
         # Each process holds its own OS-backed database lock until it exits.
         # Confirm both acquired it before checking that termination released it.

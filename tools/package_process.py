@@ -8,7 +8,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
-from threading import Event, Thread
+from threading import Condition, Thread
 import time
 
 
@@ -80,62 +80,82 @@ class WindowsJob:
 def run_command(
     label: str, command: list[str], cwd: Path, env: dict[str, str] | None = None,
     *, timeout: float, output_limit: int = OUTPUT_LIMIT, expected_exit: int = 0,
-    stderr_only: bool = False,
+    stderr_only: bool = False, stderr_output: bytearray | None = None,
+    parent_owns_group: bool = False,
 ) -> bytes:
     """Return bounded output after the expected exit and stop any remaining children.
 
     By default the command must exit zero and both streams share the byte cap.
     In stderr-only mode stdout goes to the null device and the cap applies to stderr.
+    With stderr_output, each stream has its own cap. On the expected exit
+    replace that buffer with stderr and return stdout for machine parsing.
+    A verifier launched by this runner can set parent_owns_group for nested
+    POSIX commands. The outer runner then stops the group even if it times out.
     """
+    if stderr_output is not None and stderr_only:
+        raise ValueError("choose one output stream")
     deadline = time.monotonic() + timeout
     windows = os.name == "nt"
     job = WindowsJob() if windows else None
     process = None
     assigned = False
-    reader = None
-    stream = None
+    readers = []
     output = bytearray()
-    ready = Event()
+    diagnostics = bytearray()
+    ready = Condition()
+    finished = 0
     errors = []
 
-    def read_output(stream):
+    def read_output(stream, buffer):
+        nonlocal finished
         try:
-            while len(output) <= output_limit:
-                data = stream.read(min(65536, output_limit + 1 - len(output)))
+            while len(buffer) <= output_limit:
+                data = stream.read(min(65536, output_limit + 1 - len(buffer)))
                 if not data:
                     break
-                output.extend(data)
-        except OSError as error:
-            errors.append(error)
+                buffer.extend(data)
+            if len(buffer) > output_limit:
+                raise ValueError(f"{label} exceeded output limit ({output_limit} bytes)")
+        except (OSError, ValueError) as error:
+            with ready:
+                errors.append(error)
         finally:
-            ready.set()
+            with ready:
+                finished += 1
+                ready.notify_all()
 
     try:
         process = subprocess.Popen(
             [sys.executable, "-BIS", "-c", WINDOWS_RELAY, *command] if windows else command,
             cwd=cwd, env=env, stdin=subprocess.PIPE if windows else subprocess.DEVNULL,
             stdout=subprocess.DEVNULL if stderr_only else subprocess.PIPE,
-            stderr=subprocess.PIPE if stderr_only else subprocess.STDOUT, bufsize=0,
-            start_new_session=not windows,
+            stderr=subprocess.PIPE if stderr_only or stderr_output is not None else subprocess.STDOUT, bufsize=0,
+            start_new_session=not windows and not parent_owns_group,
         )
-        stream = process.stderr if stderr_only else process.stdout
         if job:
             job.assign(process)
             assigned = True
             process.stdin.write(b"1")
             process.stdin.close()
-        reader = Thread(target=read_output, args=(stream,), daemon=True)
-        reader.start()
-        if not ready.wait(max(0, deadline - time.monotonic())):
-            raise subprocess.TimeoutExpired(command, timeout)
-        if errors:
-            raise errors[0]
-        if len(output) > output_limit:
-            raise ValueError(f"{label} exceeded output limit ({output_limit} bytes)")
+        streams = [(process.stderr if stderr_only else process.stdout, output)]
+        if stderr_output is not None:
+            streams.append((process.stderr, diagnostics))
+        for stream, buffer in streams:
+            reader = Thread(target=read_output, args=(stream, buffer), daemon=True)
+            reader.start()
+            readers.append(reader)
+        with ready:
+            if not ready.wait_for(lambda: errors or finished == len(streams),
+                                  timeout=max(0, deadline - time.monotonic())):
+                raise subprocess.TimeoutExpired(command, timeout)
+            if errors:
+                raise errors[0]
         status = process.wait(timeout=max(0, deadline - time.monotonic()))
         if status != expected_exit:
-            tail = output[-4096:].decode("utf-8", errors="replace").strip()
+            tail = (diagnostics or output)[-4096:].decode("utf-8", errors="replace").strip()
             raise ValueError(f"{label} exited {status}\n{tail}")
+        if stderr_output is not None:
+            stderr_output[:] = diagnostics
         return bytes(output)
     except subprocess.TimeoutExpired as error:
         raise ValueError(f"{label} timed out after {timeout} seconds") from error
@@ -147,12 +167,16 @@ def run_command(
                 if not assigned:
                     process.kill()
                 process.stdin.close()
+            elif parent_owns_group:
+                process.kill()
             else:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
             process.wait(timeout=STOP_TIMEOUT)
-            if reader is not None:
+            for reader in readers:
                 reader.join(timeout=STOP_TIMEOUT)
-            stream.close()
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    stream.close()

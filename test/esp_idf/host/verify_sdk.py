@@ -2,14 +2,30 @@
 import argparse
 import hashlib
 import json
+import locale
 from pathlib import Path
 import re
-import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from package_process import run_command
 
 PIN = "fff9895c82d744c7237be8847347bdd1b07c6643"
 
 
+def command_text(label, command, supervised=False):
+    """Read tool stdout from the compiler working directory with bounded diagnostics."""
+    diagnostics = bytearray()
+    data = run_command(label, command, Path.cwd(), timeout=15, output_limit=1024 * 1024,
+                       stderr_output=diagnostics, parent_owns_group=supervised)
+    if diagnostics:
+        sys.stderr.buffer.write(diagnostics)
+        sys.stderr.buffer.flush()
+    return data.decode(locale.getpreferredencoding(False)).replace("\r\n", "\n")
+
+
 def main():
+    """Compare the compiler's actual closure with pinned Git blobs and the manifest."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -21,9 +37,12 @@ def main():
     parser.add_argument("--option", action="append", default=[])
     parser.add_argument("--force-include")
     parser.add_argument("--write-manifest", action="store_true")
+    parser.add_argument("--supervised", action="store_true",
+                        help="keep POSIX tools in the process group owned by the drift test")
     args = parser.parse_args()
     sdk = args.sdk.resolve()
-    revision = subprocess.check_output(["git", "-C", str(sdk), "rev-parse", "HEAD"], text=True).strip()
+    revision = command_text("SDK revision", ["git", "-C", str(sdk), "rev-parse", "HEAD"],
+                            args.supervised).strip()
     if revision != PIN:
         raise SystemExit(f"SDK revision mismatch: {revision}; required {PIN}")
     selected = set()
@@ -40,7 +59,7 @@ def main():
         if args.force_include:
             command += ["-include", args.force_include]
         command.append(source)
-        output = subprocess.check_output(command, text=True)
+        output = command_text(f"SDK dependency scan of {source}", command, args.supervised)
         # GCC prints a Make rule, including escaped spaces and hashes.
         # Backslashes before ordinary letters are Windows path separators.
         dependencies = output.replace("\\\n", " ").split("closure:", 1)[1]
@@ -50,9 +69,10 @@ def main():
             if path.is_relative_to(sdk):
                 selected.add(path.relative_to(sdk).as_posix())
     entries = {}
-    tree = subprocess.check_output(
-        ["git", "-C", str(sdk), "ls-tree", "-r", PIN, "--", *sorted(selected)], text=True
-    )
+    tree = ""
+    if selected:
+        tree = command_text("SDK pinned blobs", ["git", "-C", str(sdk), "ls-tree", "-r", PIN,
+                                                 "--", *sorted(selected)], args.supervised)
     pinned_files = {line.split("\t", 1)[1]: line.split("\t", 1)[0].split()[2] for line in tree.splitlines()}
     for name in sorted(selected):
         # Git's Windows checkout may expand LF to CRLF. Compare canonical blob
@@ -76,4 +96,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))

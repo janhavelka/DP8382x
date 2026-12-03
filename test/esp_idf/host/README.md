@@ -29,6 +29,8 @@ GNU or Clang is required for the unmodified SDK C17 source. Consumers leave
 their Git blobs. It normalizes Windows CRLF expansion. The driver/glue, adapter,
 probes, fakes and driver/native/CLI test sources listed in CMake select the
 45 SDK inputs in `sdk-files.json` at 1000, 100 and 333 Hz.
+Each Git or compiler invocation has a 15-second deadline and a 1 MiB limit
+on each output stream. The verifier parses stdout and reports stderr separately.
 
 `example-sdk-files.json` records the 37 SDK headers selected by
 `host/example.cpp`, including the basic application's GPIO and P4 EMAC
@@ -40,7 +42,8 @@ and whenever it builds the example host target. The registered
 `example_sdk_header_drift` case verifies a clean copy in the build tree,
 adds an unlisted SDK system header through a relative compiler include path,
 then changes the copied `driver/gpio.h` in a separate scan. Each rejection
-must name the affected header. The owner CLI and UART tests compile as separate translation
+must exit with status 1 and name the affected header. Each of the three verifier
+runs has a 10-second deadline and a 64 KiB output limit. The owner CLI and UART tests compile as separate translation
 units. Their build results do not establish manifest coverage for their inputs.
 
 The platform directory supplies the explicit host configuration, the small

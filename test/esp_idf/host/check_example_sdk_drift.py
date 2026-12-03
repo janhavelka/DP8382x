@@ -3,9 +3,10 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
+
+from verify_sdk import command_text, run_command
 
 
 def main():
@@ -21,8 +22,8 @@ def main():
 
     # Git reads the original commit and blobs. The compiler and working-file
     # hasher see only independent copies of the selected SDK inputs.
-    git_dir = subprocess.check_output(["git", "-C", str(sdk), "rev-parse", "--absolute-git-dir"],
-                                      text=True).strip()
+    git_dir = command_text("SDK Git directory", ["git", "-C", str(sdk), "rev-parse",
+                                                 "--absolute-git-dir"]).strip()
     with tempfile.TemporaryDirectory(prefix="example sdk-", dir=Path.cwd()) as temporary:
         checkout = Path(temporary)
         env = dict(os.environ, GIT_DIR=git_dir, GIT_WORK_TREE=str(checkout))
@@ -37,7 +38,11 @@ def main():
                 if include.is_relative_to(sdk):
                     command[index + 1] = (checkout / include.relative_to(sdk)).as_posix()
 
-        subprocess.run(command, env=env, check=True)
+        # The outer runner owns the verifier and all compiler/Git descendants.
+        command.append("--supervised")
+        clean = run_command("clean SDK scan", command, Path.cwd(), env,
+                            timeout=10, output_limit=65536)
+        print(clean.decode("utf-8", errors="replace").strip())
         # A compiler flag can select SDK headers outside the target's -I list.
         # This pinned header has no dependencies of its own.
         extra = "components/bootloader_support/include/bootloader_clock.h"
@@ -46,17 +51,22 @@ def main():
         shutil.copyfile(sdk / extra, extra_header)
         system_scan = command + ["--option=-isystem", f"--option={extra_header.parent.relative_to(Path.cwd())}",
                                  "--option=-include", f"--option={extra_header.name}"]
-        result = subprocess.run(system_scan, env=env, capture_output=True, text=True)
-        if result.returncode != 1 or f"unrecorded={[extra]}, unused=[]" not in result.stderr:
-            raise SystemExit(f"Unexpected system header verdict {result.returncode}: {result.stdout}{result.stderr}")
+        messages = run_command("unlisted SDK header", system_scan, Path.cwd(), env,
+                               timeout=10, output_limit=65536, expected_exit=1, stderr_only=True)
+        if f"unrecorded={[extra]}, unused=[]".encode() not in messages:
+            raise SystemExit(f"Unexpected system header verdict: {messages!r}")
 
         with (checkout / header).open("ab") as changed:
             changed.write(b"\n/* Example-only SDK drift fixture. */\n")
-        result = subprocess.run(command, env=env, capture_output=True, text=True)
-        if result.returncode != 1 or not result.stderr.startswith(f"SDK working file differs from pin: {header} ("):
-            raise SystemExit(f"Unexpected header drift verdict {result.returncode}: {result.stdout}{result.stderr}")
-        print(result.stderr.strip())
+        messages = run_command("modified SDK header", command, Path.cwd(), env,
+                               timeout=10, output_limit=65536, expected_exit=1, stderr_only=True)
+        if not messages.startswith(f"SDK working file differs from pin: {header} (".encode()):
+            raise SystemExit(f"Unexpected header drift verdict: {messages!r}")
+        print(messages.decode("utf-8", errors="replace").strip())
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))
