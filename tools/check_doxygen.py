@@ -168,7 +168,7 @@ def run_doxygen(executable, configuration, output, source=None):
 
 
 def check_negative_fixtures(executable, configuration, workspace):
-    """Prove missing public comments and invalid parameter names cause failure."""
+    """Require each public-header diagnostic even under a build directory."""
     fixtures = (
         ("missing-docs", """/// @file fixture.h
 /// @brief Missing-documentation rejection fixture.
@@ -188,10 +188,13 @@ int documentedPublicFunction(int value);
     )
     for name, source, symbol, diagnostic in fixtures:
         directory = workspace / name
-        directory.mkdir()
-        fixture = directory / "fixture.h"
+        # Scan a tree as in a real checkout. An exclusion matching the checkout's
+        # parent would hide the fixture and produce the wrong diagnostic.
+        inputs = directory / "build" / "include" / "DP8382x"
+        inputs.mkdir(parents=True)
+        fixture = inputs / "fixture.h"
         fixture.write_text(source, encoding="utf-8")
-        messages = run_doxygen(executable, configuration, directory / "output", fixture)
+        messages = run_doxygen(executable, configuration, directory / "output", inputs)
         if symbol not in messages or diagnostic not in messages:
             raise ValueError(f"Negative fixture {name} did not fail for the expected reason:\n{messages}")
 

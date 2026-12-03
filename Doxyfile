@@ -5,7 +5,11 @@ OUTPUT_DIRECTORY       = build/doxygen
 INPUT                  = include/DP8382x
 FILE_PATTERNS          = *.h
 RECURSIVE              = YES
-EXCLUDE_PATTERNS       = */private/* */vendor/* */build/*
+# Doxygen matches absolute paths. Limit these exclusions to the public input
+# tree so a checkout beneath build/, private/ or vendor/ still documents its API.
+EXCLUDE_PATTERNS       = */include/DP8382x/private/* */include/DP8382x/*/private/* \
+                         */include/DP8382x/vendor/*  */include/DP8382x/*/vendor/* \
+                         */include/DP8382x/build/*   */include/DP8382x/*/build/*
 EXTRACT_ALL            = NO
 EXTRACT_PRIVATE        = NO
 EXTRACT_PRIV_VIRTUAL   = NO
