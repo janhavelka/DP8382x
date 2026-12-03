@@ -19,6 +19,11 @@ combined 64 KiB for console output and diagnostic traces. Invalid-option probes
 use empty stdin and allow 4 KiB per output stream. They require exit 2, the
 fixture's usage message on stderr and no protocol prefix on stdout.
 
+Run the seven compiled processor suites with
+`ctest --test-dir build/host -R "^cli_processor_" --output-on-failure --no-tests=error`.
+Their assertions exercise setup, input handling and response checks. Compiling
+`processor.cpp` with `NDEBUG` defined fails the build.
+
 | Argument | Effect |
 | --- | --- |
 | `--identity TOKEN` | Reports a supplied firmware identity. Use 1 to 64 ASCII letters, digits, underscores, dots, colons or hyphens. Default `unknown`. |

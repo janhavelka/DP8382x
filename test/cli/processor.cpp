@@ -1,5 +1,8 @@
 #include "Dp8382xCli.h"
 
+#ifdef NDEBUG
+#error "The CLI processor tests require active assertions"
+#endif
 #include <cassert>
 #include <limits>
 #include <string>
