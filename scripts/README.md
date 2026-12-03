@@ -72,3 +72,29 @@ The `.cmd` launcher works from `cmd`, PowerShell and Git Bash and applies
 
 If the installation is missing, run `C:\esp\install-idf.ps1 6.1`. Never install
 ESP-IDF globally or set `IDF_PATH`/`IDF_TOOLS_PATH` in Windows settings.
+
+### Windows activation with an unreadable esp-clangd installation
+
+If `scripts\idf.cmd --version` reports that esp-clangd has no installed
+versions, check whether the v6.1 download cache contains the pinned Win64
+archive. ESP-IDF accepts that version of clangd on the process `PATH`.
+From the repository root in a fresh PowerShell session, verify the archive
+against the SHA-256 in the pinned SDK's `tools/tools.json` before extracting it.
+
+```powershell
+$archive = 'C:\esp\v6.1\tools\dist\clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz'
+$expected = '1a91c04bb570e0740eede529b20c98c2dd0be6750eb7d91a7226e19f3d88d490'
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+    throw 'Cached esp-clangd differs from the ESP-IDF v6.1 tool manifest'
+}
+$toolsDir = New-Item -ItemType Directory -Path "build/clangd-$(New-Guid)" -ErrorAction Stop
+tar.exe -xf $archive -C $toolsDir.FullName
+if ($LASTEXITCODE -ne 0) { throw 'Could not extract esp-clangd' }
+$env:PATH = (Join-Path $toolsDir.FullName 'esp-clangd/bin') + ';' + $env:PATH
+.\scripts\idf.cmd --version
+```
+
+After the launcher reports `ESP-IDF v6.1`, run the usual checkout build in
+that session. Closing the shell restores the original environment. The
+extracted-package checker constructs its own Windows `PATH` and requires
+the side-by-side installation to supply clangd.
