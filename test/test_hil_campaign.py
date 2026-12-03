@@ -575,7 +575,9 @@ class CompiledCampaignTests(unittest.TestCase):
 
         args = serial_arguments(self.folder, run) + [
             "--suite", "campaign", "--case", case, "--clock", "simulated", "--operating-mode", "enhanced",
-            "--polling", "exclusive", "--session-timeout", "10", "--duration", "4", "--cleanup-timeout", "3",
+            # A campaign command may return several records in 23-byte simulated reads.
+            "--polling", "exclusive", "--command-timeout", "1.5", "--session-timeout", "10",
+            "--duration", "4", "--cleanup-timeout", "3",
         ]
         if CASES[case].peer:
             args += ["--peer", "injected-peer", "--peer-profile", CASES[case].peer, "--cable", "injected-cable"]
