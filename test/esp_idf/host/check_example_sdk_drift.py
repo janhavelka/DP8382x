@@ -1,4 +1,4 @@
-"""Check an example-only header edit against the actual dependency verifier."""
+"""Exercise the SDK host assertion guard and example header dependency checks."""
 import json
 import os
 from pathlib import Path
@@ -19,6 +19,15 @@ def main():
     header = "components/esp_driver_gpio/include/driver/gpio.h"
     if header not in files or header in driver_files:
         raise SystemExit(f"Expected an example-only SDK dependency: {header}")
+
+    # Preprocess a fake backend input separately from the example. Both need
+    # their lifetime checks even when the SDK host tools use Release flags.
+    disabled = command + ["--supervised", "--option=-DNDEBUG"]
+    disabled[disabled.index("--source") + 1] = str(Path(__file__).with_name("Fakes.cpp"))
+    messages = run_command("disabled SDK host assertions", disabled, Path.cwd(),
+                           timeout=10, output_limit=65536, expected_exit=1, stderr_only=True)
+    if b"The SDK host fixtures require active assertions" not in messages:
+        raise SystemExit(f"Missing SDK host assertion diagnostic: {messages!r}")
 
     # Git reads the original commit and blobs. The compiler and working-file
     # hasher see only independent copies of the selected SDK inputs.

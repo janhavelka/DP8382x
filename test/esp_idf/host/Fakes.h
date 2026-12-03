@@ -1,4 +1,9 @@
 #pragma once
+
+#ifdef NDEBUG
+#error "The SDK host fixtures require active assertions"
+#endif
+
 #include <cstdint>
 #include <functional>
 #include <string>

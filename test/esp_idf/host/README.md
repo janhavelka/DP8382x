@@ -19,11 +19,15 @@ test against a built SDK host suite.
 ctest --test-dir build/pinned-idf -R '^example_(profile_match|profile_mismatch|profile_aged|profile_busy|journal_failed_call|glue_allocation_failure|output_verdict)$' --output-on-failure --no-tests=error
 ```
 
-The basic example harness requires active C++ assertions and exactly one suite
-name. It accepts four named profiles, glue registration slots 1 through 5 and
-application registration slots 6 through 8. Invalid arguments exit 2 with both
-output streams empty. To check malformed names, out-of-range slots and argument
-counts, pass the built executable to the verifier (append `.exe` on Windows).
+The SDK host fixtures require active C++ assertions in Release. The fake
+backend checks semaphore and timer lifetimes, and the instrumented MAC checks
+RX callback state. Their shared header rejects a build that defines `NDEBUG`.
+
+The basic example harness takes exactly one suite name. It accepts four named
+profiles, glue registration slots 1 through 5 and application registration
+slots 6 through 8. Invalid arguments exit 2 with both output streams empty.
+To check malformed names, out-of-range slots and argument counts, pass the
+built executable to the verifier (append `.exe` on Windows).
 
 ```sh
 python test/test_example_output.py --check-usage build/pinned-idf/test/esp_idf/dp8382x_example_host_tests

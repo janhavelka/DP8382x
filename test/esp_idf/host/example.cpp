@@ -9,10 +9,6 @@
 #include <string>
 #include <string_view>
 
-#ifdef NDEBUG
-#error "The SDK host example requires active assertions"
-#endif
-
 #include "driver/gpio.h"
 #include "esp_event.h"
 #include "esp_netif.h"
