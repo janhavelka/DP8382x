@@ -38,6 +38,27 @@ PAX = member("pax_global_header", f"52 comment={REVISION}\n".encode(), tarfile.X
 
 
 class PackagePayloadTests(unittest.TestCase):
+    def test_command_cli_bounds_build_logs_and_keeps_image_info_separate(self):
+        script = Path(package.__file__).with_name("package_process.py")
+        command = [sys.executable, "-B", str(script), "--timeout", "10",
+                   "--output-limit", "32", sys.executable, "-c"]
+        for out_size, err_size, exit_code in [(32, 32, 0), (33, 0, 0), (0, 33, 0), (1, 1, 7)]:
+            with self.subTest(out=out_size, err=err_size, child_exit=exit_code):
+                child = (f"import sys; sys.stdout.write('o' * {out_size}); "
+                         f"sys.stderr.write('e' * {err_size}); sys.exit({exit_code})")
+                result = subprocess.run(command + [child], capture_output=True, timeout=20)
+                if max(out_size, err_size) > 32:
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertIn(b"exceeded output limit (32 bytes)", result.stderr)
+                elif exit_code:
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"exited 7", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, b"o" * out_size)
+                    self.assertEqual(result.stderr, b"e" * err_size)
+
     def check_member(self, name, blob, contents):
         return package.read_payload(PAX + member(name, contents) + END, REVISION,
                                     {name: object_id(blob)})

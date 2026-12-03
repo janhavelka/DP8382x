@@ -569,11 +569,14 @@ void profileBounds() {
   }
 }
 #include "p22_fiber_medium.inc"
-}
 
-int main() {
+void fiberOperations() {
   vectors(); invalidIntent(); interruptedControls(); profileBounds(); refresh(); interruptedRefresh();
   opticalLinkHistory(); opticalInterfaceOwnership(); mediumTransitions(); combinedTransitions();
-  std::printf("%u checks; %u failures\n", test::checks, test::failures);
-  return test::failures ? 1 : 0;
+}
+}
+
+int main(int argc, char** argv) {
+  const test::Suite suites[] = {{"fiber", fiberOperations}, {"--verify-empty-suite", [] {}}};
+  return test::runSuites(argc, argv, suites, "fiber");
 }

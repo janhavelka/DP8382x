@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import ctypes
 import os
 from pathlib import Path
@@ -180,3 +181,23 @@ def run_command(
             for stream in (process.stdout, process.stderr):
                 if stream is not None:
                     stream.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Run a verification command in this directory with a deadline and a byte cap per stream."
+    )
+    parser.add_argument("--timeout", type=int, required=True, help="command deadline in seconds")
+    parser.add_argument("--output-limit", type=int, default=OUTPUT_LIMIT, help="maximum bytes per stream")
+    parser.add_argument("command", nargs=argparse.REMAINDER, help="executable and its arguments")
+    args = parser.parse_args()
+    if not args.command or args.timeout <= 0 or args.output_limit <= 0:
+        parser.error("supply a command and positive timeout and output limit")
+    stderr = bytearray()
+    try:
+        stdout = run_command(args.command[0], args.command, Path.cwd(), timeout=args.timeout,
+                             output_limit=args.output_limit, stderr_output=stderr)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))
+    sys.stderr.buffer.write(stderr)
+    sys.stdout.buffer.write(stdout)
