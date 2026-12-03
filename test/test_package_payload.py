@@ -321,6 +321,67 @@ class PackageChildTests(unittest.TestCase):
                 with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, "build_component_paths"):
                     package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output, sdk)
 
+    def test_windows_clangd_checks_snapshot_before_extracting_outside_export(self):
+        contents = b"pinned archive fixture"
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.object(package, "CLANGD_ARCHIVE_SIZE", len(contents)),
+              patch.object(package, "CLANGD_ARCHIVE_SHA256", hashlib.sha256(contents).hexdigest()),
+              patch.dict(os.environ, {"SystemRoot": directory}),
+              patch.object(package, "run_command") as extract):
+            work = Path(directory)
+            archive = work / "download.tar.xz"
+            for invalid in (contents[:-1], contents + b"x", contents[::-1]):
+                archive.write_bytes(invalid)
+                with self.subTest(data=invalid), self.assertRaisesRegex(ValueError, "pinned ESP-IDF Win64"):
+                    package.windows_clangd_bin(archive, work, {})
+                extract.assert_not_called()
+                self.assertFalse((work / "clangd-tool").exists())
+
+            archive.write_bytes(contents)
+            env = {"PATH": "isolated"}
+            bindir = package.windows_clangd_bin(archive, work, env)
+            private = work / "clangd-tool"
+            snapshot = private / "tool.tar.xz"
+            self.assertEqual(bindir, private / "esp-clangd/bin")
+            self.assertEqual(snapshot.read_bytes(), contents)
+            extract.assert_called_once_with("extract pinned esp-clangd", [
+                str(work / "System32/tar.exe"), "-xf", str(snapshot),
+            ], private, env, timeout=60, output_limit=65536)
+
+    def test_sdk_uses_separate_tool_temp_until_build_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            package_work = base / "esp/build/pkg"
+            root = package_work / "renamed-source"
+            root.mkdir(parents=True)
+            sdk = base / "esp/idf"
+            launcher = "windows_sdk_launcher" if os.name == "nt" else "posix_sdk_launcher"
+            env = {"PATH": "isolated-tools"}
+            archive = base / "cached-clangd.tar.xz"
+
+            def child(label, *args, **kwargs):
+                if label == "configured SDK revision":
+                    return f"{sdk}\n{package.SDK_REVISION}\n".encode()
+                if label in ("pinned ESP-IDF activation", "extracted ESP32-P4 link"):
+                    bindir, original_path = env["PATH"].split(os.pathsep)
+                    self.assertEqual(original_path, "isolated-tools")
+                    self.assertTrue(Path(bindir).is_dir())
+                    self.assertFalse(Path(bindir).is_relative_to(base / "esp"))
+                    self.assertEqual(env["TMP"], str(package_work))
+                if label == "extracted ESP32-P4 link":
+                    raise ValueError("fixture build failure")
+                return b""
+
+            with (patch.object(tempfile, "tempdir", str(base)),
+                  patch.object(package, launcher, return_value=(sdk, ["idf"], env)),
+                  patch.object(package, "windows_clangd_bin", side_effect=lambda arc, work, env: work) as unpack,
+                  patch.object(package, "run_command", side_effect=child)):
+                with self.assertRaisesRegex(ValueError, "fixture build failure"):
+                    package.sdk_consumer(root, {}, archive)
+            unpack.assert_called_once()
+            self.assertEqual(unpack.call_args.args[0], archive)
+            self.assertFalse(unpack.call_args.args[1].exists())
+
     def test_posix_sdk_launcher_requires_activation_and_uses_its_own_driver(self):
         with tempfile.TemporaryDirectory() as directory:
             sdk = Path(directory).resolve()

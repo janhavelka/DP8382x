@@ -96,5 +96,6 @@ $env:PATH = (Join-Path $toolsDir.FullName 'esp-clangd/bin') + ';' + $env:PATH
 
 After the launcher reports `ESP-IDF v6.1`, run the usual checkout build in
 that session. Closing the shell restores the original environment. The
-extracted-package checker constructs its own Windows `PATH` and requires
-the side-by-side installation to supply clangd.
+extracted-package checker constructs its own Windows `PATH`. Pass the same
+verified archive with `--windows-clangd-archive` when running its SDK check.
+See the [package verification commands](../docs/packaging.md).

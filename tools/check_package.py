@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 from functools import reduce
 import hashlib
 import json
@@ -33,6 +34,9 @@ BLOCK = tarfile.BLOCKSIZE
 ZERO_BLOCK = bytes(BLOCK)
 SDK_REVISION = "fff9895c82d744c7237be8847347bdd1b07c6643"
 SDK_CHECKOUT = Path("C:/esp/v6.1/esp-idf")
+# Win64 esp-clangd archive in tools/tools.json at SDK_REVISION.
+CLANGD_ARCHIVE_SIZE = 14144936
+CLANGD_ARCHIVE_SHA256 = "1a91c04bb570e0740eede529b20c98c2dd0be6750eb7d91a7226e19f3d88d490"
 EXCLUDED = {
     PurePosixPath(name) for name in (
         "docs/reference/source", "docs/reference/text", "docs/reports", "docs/prompts",
@@ -381,6 +385,23 @@ def posix_sdk_launcher() -> tuple[Path, list[str], dict[str, str]]:
     return sdk, [str(python), str(driver)], env
 
 
+def windows_clangd_bin(archive: Path, work: Path, env: dict[str, str]) -> Path:
+    """Unpack the pinned Win64 tool into the package check's private temporary tree."""
+    with archive.open("rb") as stream:
+        contents = stream.read(CLANGD_ARCHIVE_SIZE + 1)
+    if len(contents) != CLANGD_ARCHIVE_SIZE or hashlib.sha256(contents).hexdigest() != CLANGD_ARCHIVE_SHA256:
+        raise ValueError("esp-clangd archive differs from the pinned ESP-IDF Win64 download")
+    # Give tar the exact bytes that passed the manifest check, outside the export.
+    directory = work / "clangd-tool"
+    directory.mkdir()
+    snapshot = directory / "tool.tar.xz"
+    snapshot.write_bytes(contents)
+    tar = Path(os.environ["SystemRoot"]) / "System32/tar.exe"
+    run_command("extract pinned esp-clangd", [str(tar), "-xf", str(snapshot)],
+                directory, env, timeout=60, output_limit=65536)
+    return directory / "esp-clangd/bin"
+
+
 def check_sdk_images(output: Path) -> tuple[int, str]:
     """Verify the stock unsigned P4 segment checksum, SHA-256 and linked ELF."""
     binary = output / "dp8382x_p4_ethernet.bin"
@@ -448,7 +469,7 @@ def check_sdk_images(output: Path) -> tuple[int, str]:
     return size, elf_digest.hexdigest()
 
 
-def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
+def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | None = None) -> None:
     """Verify SDK provenance before linking and validate the extracted P4 build."""
     git_executable = shutil.which("git")
     if not git_executable:
@@ -474,12 +495,19 @@ def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
         git_executable, "--no-optional-locks", "-C", str(sdk), "diff", "--exit-code",
         "--name-status", "--ignore-submodules=untracked", "HEAD", "--",
     ], root, env, timeout=30)
-    run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
     build = "p4-build"
-    run_command("extracted ESP32-P4 link", command + [
-        "-C", "examples/esp_idf/basic", "-B", build, "--no-ccache",
-        "-D", "IDF_TARGET=esp32p4", "-D", "DP8382X_OFFLINE_PACKAGE_CHECK=ON", "build",
-    ], root, env, timeout=600)
+    with ExitStack() as cleanup:
+        if clangd_archive is not None:
+            # The Windows launcher drops PATH entries under C:\esp, including
+            # the usual short package build tree. Use the caller's temp area.
+            temporary = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="pkg-clangd-"))
+            clangd = windows_clangd_bin(clangd_archive, Path(temporary).resolve(), env)
+            env["PATH"] = str(clangd) + os.pathsep + env["PATH"]
+        run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
+        run_command("extracted ESP32-P4 link", command + [
+            "-C", "examples/esp_idf/basic", "-B", build, "--no-ccache",
+            "-D", "IDF_TARGET=esp32p4", "-D", "DP8382X_OFFLINE_PACKAGE_CHECK=ON", "build",
+        ], root, env, timeout=600)
     output = root / build
     description = json.loads((output / "project_description.json").read_text(encoding="utf-8"))
     check_sdk_project(description, root, output, sdk)
@@ -508,9 +536,13 @@ def main() -> int:
     parser.add_argument("archive", type=Path)
     parser.add_argument("--consumers", action="store_true", help="build and run both portable consumers")
     parser.add_argument("--sdk", action="store_true", help="link the extracted native ESP32-P4 example")
+    parser.add_argument("--windows-clangd-archive", type=Path, metavar="TAR.XZ",
+                        help="use the pinned Win64 esp-clangd download for isolated SDK activation")
     parser.add_argument("--work-dir", type=Path, default=ROOT / "build",
                         help="existing parent for the private temporary tree (keep short for ESP-IDF)")
     args = parser.parse_args()
+    if args.windows_clangd_archive is not None and (not args.sdk or os.name != "nt"):
+        parser.error("--windows-clangd-archive requires --sdk on Windows")
     try:
         revision = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
         data, digest, compressed = archive_snapshot(args.archive)
@@ -528,7 +560,7 @@ def main() -> int:
                 if args.consumers:
                     portable_consumers(root, work)
                 if args.sdk:
-                    sdk_consumer(root, files)
+                    sdk_consumer(root, files, args.windows_clangd_archive)
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.exit(1, f"package check failed: {error}\n")
     return 0
