@@ -24,6 +24,20 @@ def check_output(expected, command):
                          f"stdout:\n{stdout}\nstderr:\n{diagnostics.decode('utf-8', errors='replace')}")
 
 
+def check_usage(binary):
+    """Malformed suite selections must exit 2 without producing application output."""
+    for args in ([], ["profile_match", "extra"], ["profile_typo"], ["profile_match_extra"],
+                 ["glue_registration_"], ["glue_registration_1typo"], ["glue_registration_01"],
+                 ["glue_registration_0"], ["glue_registration_6"], ["app_registration_5"],
+                 ["app_registration_9"], ["app_registration_6typo"], ["app_registration_+6"]):
+        diagnostics = bytearray()
+        label = f"example suite arguments {args!r}"
+        output = run_command(label, [binary, *args], Path.cwd(), timeout=5,
+                             output_limit=4096, expected_exit=2, stderr_output=diagnostics)
+        if output or diagnostics:
+            raise SystemExit(f"{label} produced stdout={output!r}, stderr={bytes(diagnostics)!r}")
+
+
 class ExampleOutputTests(unittest.TestCase):
     def test_requires_success_and_matching_stdout(self):
         expected = ["linkEvidence=CURRENT", "profile100full=yes"]
@@ -44,7 +58,9 @@ class ExampleOutputTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--check"]:
+    if sys.argv[1:2] == ["--check-usage"] and len(sys.argv) == 3:
+        check_usage(sys.argv[2])
+    elif sys.argv[1:2] == ["--check"]:
         check_output(sys.argv[4:], sys.argv[2:4])
     else:
         unittest.main()

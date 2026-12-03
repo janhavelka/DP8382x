@@ -7,6 +7,11 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <string_view>
+
+#ifdef NDEBUG
+#error "The SDK host example requires active assertions"
+#endif
 
 #include "driver/gpio.h"
 #include "esp_event.h"
@@ -1089,10 +1094,17 @@ void negotiatingStart() {
     assert(runInterval(1) && callCount("mac.up") == 1);
     finish();
 }
+
+// Each registration suite names one handler slot with a single decimal digit.
+unsigned registrationSlot(std::string_view suite, std::string_view prefix, char first, char last) {
+    if (suite.size() != prefix.size() + 1 || suite.compare(0, prefix.size(), prefix) != 0) return 0;
+    const char digit = suite.back();
+    return digit >= first && digit <= last ? static_cast<unsigned>(digit - '0') : 0;
+}
 }
 
 int main(int argc, char** argv) {
-    assert(argc == 2);
+    if (argc != 2) return 2;
     const std::string suite = argv[1];
     if (suite == "board_config") boardConfig();
     else if (suite == "gate_closed") gateClosed();
@@ -1113,7 +1125,8 @@ int main(int argc, char** argv) {
     else if (suite == "journal_failed_call") failedCallWithoutJournal();
     else if (suite == "journal_retry_stop") stopDuringJournalRetry();
     else if (suite == "cleanup_journal_unavailable") cleanupJournalUnavailable();
-    else if (suite.rfind("profile_", 0) == 0) profileReport(suite);
+    else if (suite == "profile_match" || suite == "profile_mismatch" ||
+             suite == "profile_aged" || suite == "profile_busy") profileReport(suite);
     else if (suite == "lost_event_retry") lostEventRetry();
     else if (suite == "lost_event_unresolved") lostEventUnresolved();
     else if (suite == "last_event_retry" || suite == "last_event_retry_on_time")
@@ -1127,10 +1140,10 @@ int main(int argc, char** argv) {
              suite == "mac_new_failure" || suite == "factory_failure" ||
              suite == "board_failure" || suite == "board_direction_failure" || suite == "board_release_failure" ||
              suite == "driver_allocation_failure" || suite == "install_failure") acquisitionFailure(suite);
-    else if (suite.rfind("glue_registration_", 0) == 0)
-        glueRegistrationFailure(static_cast<unsigned>(std::stoul(suite.substr(18))));
-    else if (suite.rfind("app_registration_", 0) == 0)
-        appRegistrationFailure(static_cast<unsigned>(std::stoul(suite.substr(17))));
+    else if (const auto slot = registrationSlot(suite, "glue_registration_", '1', '5'))
+        glueRegistrationFailure(slot);
+    else if (const auto slot = registrationSlot(suite, "app_registration_", '6', '8'))
+        appRegistrationFailure(slot);
     else if (suite == "attach_partial_failure") attachPartialFailure();
     else if (suite == "emac_address_failure" || suite == "netif_address_mismatch" ||
              suite == "netif_address_read_failure") attachAddressFailure(suite);
