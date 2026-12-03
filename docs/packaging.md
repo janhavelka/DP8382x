@@ -121,7 +121,8 @@ and the ROM checksum over their payloads. It verifies the SHA-256 trailer over
 the image through the checksum byte. The descriptor must contain the SHA-256 of the
 linked 32-bit RISC-V executable. The receipt records the closed board gate,
 build exit code, unknown firmware Git identity, application binary size and
-ELF hash. Activation, build or image verification failure exits nonzero.
+whole-file SHA-256 digests for both the BIN and ELF. The BIN digest includes
+the verified trailer. Activation, build or image verification failure exits nonzero.
 
 The archive has the portable and SDK sources and headers, example projects,
 committed version output, build metadata and MIT license at the corresponding

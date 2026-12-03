@@ -402,8 +402,8 @@ def windows_clangd_bin(archive: Path, work: Path, env: dict[str, str]) -> Path:
     return directory / "esp-clangd/bin"
 
 
-def check_sdk_images(output: Path) -> tuple[int, str]:
-    """Verify the stock unsigned P4 segment checksum, SHA-256 and linked ELF."""
+def check_sdk_images(output: Path) -> tuple[int, str, str]:
+    """Validate the unsigned P4 image and return BIN size, BIN SHA-256 and ELF SHA-256."""
     binary = output / "dp8382x_p4_ethernet.bin"
     if not binary.is_file() or (size := binary.stat().st_size) == 0:
         raise ValueError(f"missing or empty ESP32-P4 application image: {binary.name}")
@@ -462,11 +462,14 @@ def check_sdk_images(output: Path) -> tuple[int, str]:
         if len(padding) != padding_size:
             raise ValueError("truncated ESP32-P4 image checksum")
         image_digest.update(padding)
-        if image.read(image_digest.digest_size + 1) != image_digest.digest():
+        trailer = image.read(image_digest.digest_size + 1)
+        if trailer != image_digest.digest():
             raise ValueError("invalid ESP32-P4 application image SHA-256 trailer")
         if padding[-1] != checksum:
             raise ValueError("invalid ESP32-P4 segment checksum")
-    return size, elf_digest.hexdigest()
+        # The whole-file digest in the CI receipt also covers the verified trailer.
+        image_digest.update(trailer)
+    return size, image_digest.hexdigest(), elf_digest.hexdigest()
 
 
 def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | None = None) -> None:
@@ -521,13 +524,13 @@ def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | Non
     sources = {root / name for name in files if name.startswith("src/") and name.endswith(".cpp")}
     if not sources or not sources <= units:
         raise ValueError(f"missing extracted component compile units: {sorted(sources - units)}")
-    binary_size, elf_hash = check_sdk_images(output)
+    binary_size, binary_hash, elf_hash = check_sdk_images(output)
     print(f"extracted project: {description['project_path']}")
     print(f"extracted component: {root}")
     print(f"extracted ESP32-P4 link: PASS, SDK {revision}, {len(sources)} component units, "
           f"CONFIG_DP8382X_BOARD_READY disabled, build exit 0, "
           f"Git identity unknown / unknown, dp8382x_p4_ethernet.bin {binary_size} bytes, "
-          f"ELF SHA256 {elf_hash}")
+          f"BIN SHA256 {binary_hash}, ELF SHA256 {elf_hash}")
 
 
 def main() -> int:

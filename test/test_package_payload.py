@@ -257,7 +257,8 @@ class PackageChildTests(unittest.TestCase):
             executable = output / "dp8382x_p4_ethernet.elf"
             executable.write_bytes(elf)
             binary.write_bytes(packed)
-            self.assertEqual(package.check_sdk_images(output), (len(packed), elf_hash.hexdigest()))
+            self.assertEqual(package.check_sdk_images(output),
+                             (len(packed), hashlib.sha256(packed).hexdigest(), elf_hash.hexdigest()))
             # A second segment contributes just its four data bytes to XOR.
             second_header = 32 + 69980
             two_segments = image[:second_header] + bytes.fromhex(
