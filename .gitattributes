@@ -7,6 +7,7 @@ docs/reference/source/** -text -whitespace
 docs/reference/text/** -text -whitespace
 
 # Keep research payloads and development checks out of the source archive.
+.github export-ignore
 docs/reference/source export-ignore
 docs/reference/text export-ignore
 docs/reports export-ignore

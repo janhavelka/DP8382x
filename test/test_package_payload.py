@@ -89,7 +89,7 @@ class PackagePayloadTests(unittest.TestCase):
         allowed = {"src/Driver.cpp": object_id(b"abc")}
         parent = member("src", kind=tarfile.DIRTYPE)
         source = member("src/Driver.cpp", b"abc")
-        for extra in ("pkg", "build", "docs/reference/source", "hil_logs"):
+        for extra in ("pkg", "build", "docs/reference/source", ".github", "hil_logs"):
             with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "unexpected archive directory"):
                 package.read_payload(PAX + parent + source + member(extra, kind=tarfile.DIRTYPE) + END,
                                      REVISION, allowed)
@@ -116,6 +116,12 @@ class PackagePayloadTests(unittest.TestCase):
             f"100644 blob {'a' * 40} 0\tREADME.md\0".encode()
         )), self.assertRaisesRegex(ValueError, "required package files missing.*LICENSE"):
             package.expected_files(REVISION)
+
+    def test_workflow_file_is_excluded_from_the_expected_export(self):
+        names = package.REQUIRED | {".github/workflows/ci.yml"}
+        tree = b"".join(f"100644 blob {'a' * 40} 0\t{name}\0".encode() for name in sorted(names))
+        with patch.object(package, "git", return_value=tree):
+            self.assertEqual(set(package.expected_files(REVISION)), package.REQUIRED)
 
     def test_checks_header_checksum_size_padding_commit_and_end(self):
         source = member("file", b"x")
@@ -185,6 +191,27 @@ class PackagePayloadTests(unittest.TestCase):
 
 
 class PackageChildTests(unittest.TestCase):
+    def test_sdk_images_require_both_basic_application_outputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            binary = output / "dp8382x_p4_ethernet.bin"
+            elf = output / "dp8382x_p4_ethernet.elf"
+            (output / "bootloader.bin").write_bytes(b"other image")
+            for contents in (None, b""):
+                if contents is not None:
+                    binary.write_bytes(contents)
+                with self.subTest(contents=contents), self.assertRaisesRegex(ValueError, "missing or empty"):
+                    package.check_sdk_images(output)
+            binary.write_bytes(b"app")
+            with self.assertRaises(FileNotFoundError):
+                package.check_sdk_images(output)
+            elf.write_bytes(b"unlinked")
+            with self.assertRaisesRegex(ValueError, "ELF signature"):
+                package.check_sdk_images(output)
+            linked = b"\x7fELF" + bytes(65536)
+            elf.write_bytes(linked)
+            self.assertEqual(package.check_sdk_images(output), (3, hashlib.sha256(linked).hexdigest()))
+
     def test_sdk_description_must_identify_the_selected_sdk_and_extracted_project(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory).resolve()
@@ -195,15 +222,58 @@ class PackageChildTests(unittest.TestCase):
             metadata = dict(target="esp32p4", idf_path=str(sdk), build_dir=str(output),
                             project_path=str(project), config_file=str(project / "sdkconfig"),
                             build_component_paths=[str(project / "main"), str(root)])
-            with patch.object(package, "SDK_CHECKOUT", sdk):
-                package.check_sdk_project(metadata, root, output)
-                for key in metadata:
-                    for value in (None, "relative", str(work / "other")):
-                        with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, key):
-                            package.check_sdk_project({**metadata, key: value}, root, output)
-                for paths in ([], [str(work / "other")], [str(project)], [root.name], [None]):
-                    with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, "build_component_paths"):
-                        package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output)
+            package.check_sdk_project(metadata, root, output, sdk)
+            for key in metadata:
+                for value in (None, "relative", str(work / "other")):
+                    with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, key):
+                        package.check_sdk_project({**metadata, key: value}, root, output, sdk)
+            for paths in ([], [str(work / "other")], [str(project)], [root.name], [None]):
+                with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, "build_component_paths"):
+                    package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output, sdk)
+
+    def test_posix_sdk_launcher_requires_activation_and_uses_its_own_driver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = Path(directory).resolve()
+            driver = sdk / "tools/idf.py"
+            venv = sdk / "venv"
+            python = venv / "bin/python"
+            with patch.dict(os.environ, {"PATH": "unrelated", "CMAKE_PREFIX_PATH": "checkout",
+                                         "ESP_ROM_ELF_DIR": "activated-roms"}, clear=True):
+                with self.assertRaisesRegex(ValueError, "absolute IDF_PATH"):
+                    package.posix_sdk_launcher()
+                os.environ["IDF_PATH"] = str(sdk)
+                os.environ["IDF_PYTHON_ENV_PATH"] = "relative"
+                with self.assertRaisesRegex(ValueError, "absolute IDF_PYTHON_ENV_PATH"):
+                    package.posix_sdk_launcher()
+                os.environ["IDF_PYTHON_ENV_PATH"] = str(venv)
+                with self.assertRaisesRegex(ValueError, "tools/idf.py"):
+                    package.posix_sdk_launcher()
+                driver.parent.mkdir()
+                driver.touch()
+                python.parent.mkdir(parents=True)
+                python.touch()
+                selected, command, env = package.posix_sdk_launcher()
+                self.assertEqual(selected, sdk)
+                self.assertEqual(command, [str(python), str(driver)])
+                self.assertEqual(env["ESP_ROM_ELF_DIR"], "activated-roms")
+                self.assertNotIn("CMAKE_PREFIX_PATH", env)
+
+    def test_sdk_pin_mismatch_stops_before_running_idf(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            launcher = "windows_sdk_launcher" if os.name == "nt" else "posix_sdk_launcher"
+            cases = ((root, "other", "revision other differs"),
+                     (root.parent, package.SDK_REVISION, "checkout root"))
+            for checkout, revision, error in cases:
+                reply = f"{checkout}\n{revision}\n".encode()
+                with (self.subTest(error=error),
+                      patch.object(package, launcher, return_value=(root, [], {})),
+                      patch.object(package, "run_command", return_value=reply) as run):
+                    with self.assertRaisesRegex(ValueError, error):
+                        package.sdk_consumer(root, {})
+                    self.assertEqual(run.call_count, 1)
+                    self.assertEqual(run.call_args.args[1][1:],
+                                     ["-C", str(root), "rev-parse", "--show-toplevel", "HEAD"])
 
     def test_child_exit_and_stderr_are_reported_for_each_phase(self):
         with tempfile.TemporaryDirectory() as directory:

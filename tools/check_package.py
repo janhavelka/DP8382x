@@ -34,7 +34,7 @@ SDK_CHECKOUT = Path("C:/esp/v6.1/esp-idf")
 EXCLUDED = {
     PurePosixPath(name) for name in (
         "docs/reference/source", "docs/reference/text", "docs/reports", "docs/prompts",
-        "docs/library-comparison.md", "docs/implementation-progress.md", "test", "tools",
+        "docs/library-comparison.md", "docs/implementation-progress.md", ".github", "test", "tools",
     )
 }
 REQUIRED = {
@@ -324,10 +324,10 @@ def portable_consumers(root: Path, work: Path) -> None:
     print("relocated find_package consumer: build and run PASS")
 
 
-def check_sdk_project(description: dict, root: Path, output: Path) -> None:
+def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path) -> None:
     """Match the SDK-generated project description to the extracted P4 build."""
     expected = {
-        "idf_path": SDK_CHECKOUT, "project_path": root / "examples/esp_idf/basic",
+        "idf_path": sdk, "project_path": root / "examples/esp_idf/basic",
         "build_dir": output, "config_file": root / "examples/esp_idf/basic/sdkconfig",
     }
     if not isinstance(description, dict) or description.get("target") != "esp32p4":
@@ -344,13 +344,8 @@ def check_sdk_project(description: dict, root: Path, output: Path) -> None:
         raise ValueError(f"configured SDK build_component_paths omits the extracted component {root}")
 
 
-def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
-    """Link the board-disabled P4 application through the exported SDK launcher."""
-    if os.name != "nt":
-        raise ValueError("the side-by-side ESP-IDF wrapper requires Windows")
-    git_executable = shutil.which("git")
-    if not git_executable:
-        raise ValueError("the pinned SDK wrapper requires Git")
+def windows_sdk_launcher(git_executable: str) -> tuple[Path, list[str], dict[str, str]]:
+    """Run the exported side-by-side wrapper with its documented Windows inputs."""
     command = [os.environ["ComSpec"], "/d", "/v:off", "/c", r"scripts\idf.cmd"]
     # Keep SDK launcher inputs and the caller's process-local Git configuration.
     # CMake and compiler customization from the checkout must not reach this build.
@@ -364,10 +359,61 @@ def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
         Path(git_executable).parent, Path(sys.executable).parent,
         system_root / "System32", system_root,
     )))
+    return SDK_CHECKOUT, command, env
+
+
+def posix_sdk_launcher() -> tuple[Path, list[str], dict[str, str]]:
+    """Select idf.py and Python from a locally activated ESP-IDF installation."""
+    for key in ("IDF_PATH", "IDF_PYTHON_ENV_PATH"):
+        if not Path(os.environ.get(key, "")).is_absolute():
+            raise ValueError(f"source the pinned SDK's export.sh first (missing absolute {key})")
+    sdk = Path(os.environ["IDF_PATH"]).resolve(strict=True)
+    python = Path(os.environ["IDF_PYTHON_ENV_PATH"]) / "bin/python"
+    driver = sdk / "tools/idf.py"
+    if not python.is_file() or not driver.is_file():
+        raise ValueError("the activated SDK requires its virtual environment Python and tools/idf.py")
+    env = {key: os.environ[key] for key in (
+        "HOME", "PATH", "LANG", "LC_ALL", "IDF_PATH", "IDF_PYTHON_ENV_PATH",
+        "IDF_TOOLS_PATH", "ESP_IDF_VERSION", "ESP_ROM_ELF_DIR", "OPENOCD_SCRIPTS",
+    ) if key in os.environ}
+    return sdk, [str(python), str(driver)], env
+
+
+def check_sdk_images(output: Path) -> tuple[int, str]:
+    """Require the basic example's nonempty application binary and hash its ELF."""
+    binary = output / "dp8382x_p4_ethernet.bin"
+    if not binary.is_file() or (size := binary.stat().st_size) == 0:
+        raise ValueError(f"missing or empty ESP32-P4 application image: {binary.name}")
+    digest = hashlib.sha256()
+    with (output / "dp8382x_p4_ethernet.elf").open("rb") as elf:
+        if elf.read(4) != b"\x7fELF":
+            raise ValueError("extracted ESP32-P4 image has an invalid ELF signature")
+        elf.seek(0)
+        for block in iter(lambda: elf.read(65536), b""):
+            digest.update(block)
+    return size, digest.hexdigest()
+
+
+def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
+    """Verify SDK provenance before linking and validate the extracted P4 build."""
+    git_executable = shutil.which("git")
+    if not git_executable:
+        raise ValueError("the pinned SDK check requires Git")
+    sdk, command, env = (windows_sdk_launcher(git_executable) if os.name == "nt"
+                         else posix_sdk_launcher())
     # The side-by-side launcher clears inherited IDF_* settings during activation.
     # Supply the offline configure switch and ccache choice on the command line.
     env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
     env["TEMP"] = env["TMP"] = str(root.parent)
+    env["TMPDIR"] = str(root.parent)
+    checkout_identity = run_command("configured SDK revision", [
+        git_executable, "-C", str(sdk), "rev-parse", "--show-toplevel", "HEAD",
+    ], root, env, timeout=15).decode("utf-8").splitlines()
+    if len(checkout_identity) != 2 or Path(checkout_identity[0]).resolve() != sdk:
+        raise ValueError(f"selected SDK directory is not the Git checkout root: {sdk}")
+    revision = checkout_identity[1]
+    if revision != SDK_REVISION:
+        raise ValueError(f"configured SDK revision {revision} differs from {SDK_REVISION}")
     run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
     build = "p4-build"
     run_command("extracted ESP32-P4 link", command + [
@@ -376,12 +422,7 @@ def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
     ], root, env, timeout=600)
     output = root / build
     description = json.loads((output / "project_description.json").read_text(encoding="utf-8"))
-    check_sdk_project(description, root, output)
-    revision = run_command("configured SDK revision", [
-        git_executable, "-C", str(SDK_CHECKOUT), "rev-parse", "--verify", "HEAD",
-    ], root, env, timeout=15).decode("ascii").strip()
-    if revision != SDK_REVISION:
-        raise ValueError(f"configured SDK revision differs from {SDK_REVISION}")
+    check_sdk_project(description, root, output, sdk)
     identity = output / "basic_identity/ExampleIdentity.h"
     check_unknown_identity(identity)
     sdkconfig = root / "examples/esp_idf/basic/sdkconfig"
@@ -392,18 +433,13 @@ def sdk_consumer(root: Path, files: dict[str, bytes]) -> None:
     sources = {root / name for name in files if name.startswith("src/") and name.endswith(".cpp")}
     if not sources or not sources <= units:
         raise ValueError(f"missing extracted component compile units: {sorted(sources - units)}")
-    digest = hashlib.sha256()
-    with (output / "dp8382x_p4_ethernet.elf").open("rb") as elf:
-        if elf.read(4) != b"\x7fELF":
-            raise ValueError("extracted ESP32-P4 image has an invalid ELF signature")
-        elf.seek(0)
-        for block in iter(lambda: elf.read(65536), b""):
-            digest.update(block)
+    binary_size, elf_hash = check_sdk_images(output)
     print(f"extracted project: {description['project_path']}")
     print(f"extracted component: {root}")
     print(f"extracted ESP32-P4 link: PASS, SDK {revision}, {len(sources)} component units, "
           f"CONFIG_DP8382X_BOARD_READY disabled, build exit 0, "
-          f"Git identity unknown / unknown, ELF SHA256 {digest.hexdigest()}")
+          f"Git identity unknown / unknown, dp8382x_p4_ethernet.bin {binary_size} bytes, "
+          f"ELF SHA256 {elf_hash}")
 
 
 def main() -> int:

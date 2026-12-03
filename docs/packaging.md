@@ -86,21 +86,30 @@ checker and the pinned side-by-side SDK. Choose an existing short work parent.
 python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build\dp8382x-loop
 ```
 
-This mode invokes the exported `scripts\idf.cmd`. The basic example configures
-with the component manager disabled for this check. The checker reads the
-generated project description to verify the SDK checkout, target, extracted
-project, configuration file and build directory. It compares the configured
-SDK's Git revision with the pin and verifies the extracted component directory
-and compile units. On success it prints the project and component paths before
+On Linux, set `IDF_PATH` to the absolute path of the installed ESP-IDF v6.1
+checkout, activate it in the build shell and use an external work directory.
+
+```sh
+. "$IDF_PATH/export.sh"
+python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir /tmp
+```
+
+Windows invokes the exported `scripts\idf.cmd`. Linux invokes the selected
+checkout's `tools/idf.py` with its activated virtual environment's Python.
+The checker verifies Git HEAD against the full SDK pin before running either
+launcher. The basic example configures with the component manager disabled.
+The checker verifies the SDK checkout, target, extracted project, configuration
+file, build directory and component root in the generated project description.
+It checks the extracted compile units and prints the project and component paths before
 removing the temporary tree. The same receipt records the closed board gate,
-build exit code, unknown firmware Git identity and ELF hash. SDK
+build exit code, unknown firmware Git identity, application binary size and ELF hash. SDK
 activation or build failure exits nonzero.
 
 The archive has the portable and SDK sources and headers, example projects,
 committed version output, build metadata and MIT license at the corresponding
 checkout paths. Export rules exclude vendor PDFs and ZIPs, derived reference
-text, execution prompts and reports, and development tests and tools. Vendor
-references have their own applicable terms. See the
+text, execution prompts and reports, hosted workflows, and development tests
+and tools. Vendor references have their own applicable terms. See the
 [third-party notices](reference/THIRD_PARTY_NOTICES.md).
 
 Maintainers change the release version in `library.json`, run
