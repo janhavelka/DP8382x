@@ -33,13 +33,18 @@ endforeach()
 add_test(NAME cli_native_console_verdict COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../verify_check_exit.py" "$<TARGET_FILE:dp8382x_native_console_tests>" --empty-suite --incomplete-log)
 set_tests_properties(cli_native_console_verdict PROPERTIES TIMEOUT 75)
+set(compiled_python_tests
+  cli_hil_runner cli_hil_serial cli_hil_campaign cli_hil_features
+  cli_hil_features_p22_p25 cli_hil_features_p26_grades cli_hil_soak
+  cli_hil_interruptions cli_hil_interruptions_diagnostics cli_hil_interruptions_controls)
 if(DP8382X_BUILD_PINNED_IDF_TESTS)
+  list(APPEND compiled_python_tests cli_matrix_registrations)
   add_test(NAME cli_matrix_registrations COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../test_cli_coverage.py" --ctest "${CMAKE_CTEST_COMMAND}" "${CMAKE_BINARY_DIR}")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../test_cli_coverage.py" --ctest "${CMAKE_CTEST_COMMAND}" "${CMAKE_BINARY_DIR}" -v)
   set_tests_properties(cli_matrix_registrations PROPERTIES TIMEOUT 90)
 endif()
 add_test(NAME cli_hil_runner COMMAND "${Python3_EXECUTABLE}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_runner.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
+  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_runner.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>" -v)
 set_tests_properties(cli_hil_runner PROPERTIES TIMEOUT 90)
 add_test(NAME cli_hil_serial COMMAND "${Python3_EXECUTABLE}" -S
   "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_serial.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
@@ -60,7 +65,7 @@ set_tests_properties(cli_hil_features cli_hil_features_p22_p25 cli_hil_features_
   PROPERTIES TIMEOUT 300)
 add_test(NAME cli_hil_soak COMMAND "${Python3_EXECUTABLE}" -S
   "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_soak.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
-  --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
+  --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
 set_tests_properties(cli_hil_soak PROPERTIES TIMEOUT 240)
 set(interruption_test_command "${Python3_EXECUTABLE}" -S
   "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_interruptions.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
@@ -73,6 +78,9 @@ foreach(family IN ITEMS diagnostics controls)
 endforeach()
 set_tests_properties(cli_hil_interruptions cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
   PROPERTIES TIMEOUT 360)
+# Unittest exits successfully when required fixture methods skip.
+set_tests_properties(${compiled_python_tests} PROPERTIES
+  LABELS compiled_python FAIL_REGULAR_EXPRESSION "OK [(]skipped=;Ran 0 tests")
 if(CMAKE_HOST_WIN32)
   # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
   set_tests_properties(cli_hil_runner cli_hil_serial cli_hil_campaign cli_hil_features

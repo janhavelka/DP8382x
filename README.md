@@ -275,6 +275,11 @@ If Doxygen is installed, `python tools/check_doxygen.py` checks generated public
 pages, member comments and links, and exercises two rejected documentation
 fixtures. Its output is temporary. See [verification](test/README.md).
 
+The hosted CI workflow runs the combined host suites, Clang sanitizers,
+documentation checks, two package consumers and ESP32-P4 firmware links.
+Each successful firmware job uploads the basic, owner and adapter-link BIN
+and ELF files for five days. Physical qualification has its own fixture record.
+
 ## Licensing
 
 Original project material uses the [MIT license](LICENSE), following sibling

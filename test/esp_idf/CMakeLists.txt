@@ -208,6 +208,9 @@ add_example_output_test(journal_failed_call "primary stage=start cause=reported 
 add_example_output_test(glue_allocation_failure "primary stage=netif glue cause=unreported core=OK detail=0 SDK=ESP_OK")
 add_test(NAME example_output_verdict COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../test_example_output.py")
 set_tests_properties(example_output_verdict PROPERTIES TIMEOUT 30)
+add_test(NAME example_suite_usage COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../test_example_output.py" --check-usage "$<TARGET_FILE:dp8382x_example_host_tests>")
+set_tests_properties(example_suite_usage PROPERTIES TIMEOUT 90)
 
 add_executable(dp8382x_owner_cli_host_tests host/owner_cli.cpp
     "${repo}/examples/common/Dp8382xCli.cpp"

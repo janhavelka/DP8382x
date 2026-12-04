@@ -1,0 +1,240 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: GCC Release with pinned SDK host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: espressif/esp-idf
+          ref: fff9895c82d744c7237be8847347bdd1b07c6643
+          path: esp-idf
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.10'
+      - name: Configure and run portable, CLI and SDK host suites
+        run: |
+          gcc-13 --version
+          python tools/probe_sdk_mmd.py "$GITHUB_WORKSPACE/esp-idf/components/esp_eth/include/eth_phy_802_3_regs.h" --compiler gcc-13
+          cmake --version
+          ninja --version
+          python tools/package_process.py --timeout 360 cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER=g++-13 \
+            -DDP8382X_BUILD_TESTS=ON -DDP8382X_BUILD_PINNED_IDF_TESTS=ON \
+            -DDP8382X_PINNED_IDF_PATH="$GITHUB_WORKSPACE/esp-idf"
+          python tools/package_process.py --timeout 720 cmake --build build/host --parallel 2
+          python tools/package_process.py --timeout 1200 ctest --test-dir build/host -j 2 -LE '^compiled_python$' --output-on-failure --no-tests=error
+          set -o pipefail
+          python tools/package_process.py --timeout 1200 ctest --test-dir build/host -j 2 -L '^compiled_python$' --verbose --no-tests=error | tee "$RUNNER_TEMP/compiled-python.log"
+          python tools/package_process.py --timeout 30 --output-limit 65536 python -B test/check_ci_python.py --compiled-log "$RUNNER_TEMP/compiled-python.log"
+          python tools/package_process.py --timeout 360 cmake -S test/consumer -B build/consumer -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=g++-13 -DDP8382X_BUILD_TESTS=OFF -DDP8382X_BUILD_PINNED_IDF_TESTS=OFF \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Python3=TRUE
+          python tools/package_process.py --timeout 720 cmake --build build/consumer --parallel 2
+          python -B test/check_ci_consumers.py test/consumer build/consumer
+
+  sanitizer:
+    name: Clang 18 (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ['address,undefined', thread]
+    env:
+      CXX: clang++-18
+      CXXFLAGS: -Wall -Wextra -Werror -fno-omit-frame-pointer -fsanitize=${{ matrix.sanitizer }} -fno-sanitize-recover=all
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+      TSAN_OPTIONS: halt_on_error=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.10'
+      - name: Exercise optimized driver operations and application ownership
+        run: |
+          "$CXX" --version
+          python tools/package_process.py --timeout 360 cmake -S . -B build/sanitizer -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON
+          python tools/package_process.py --timeout 720 cmake --build build/sanitizer --parallel 2
+          python tools/package_process.py --timeout 1200 ctest --test-dir build/sanitizer -j 2 -R '^((transport|mmd|operation|negotiation|verify|link|health|reset|owner|e|ai|ae|p22|p25)_|frame_load$|cli_native_console_concurrent_logs$)' \
+            --output-on-failure --no-tests=error
+          for project in test/consumer examples/portable/basic; do
+            out="build/standalone/$project"
+            python tools/package_process.py --timeout 360 cmake -S "$project" -B "$out" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DDP8382X_BUILD_TESTS=OFF -DDP8382X_BUILD_PINNED_IDF_TESTS=OFF \
+              -DCMAKE_DISABLE_FIND_PACKAGE_Python3=TRUE
+            python tools/package_process.py --timeout 720 cmake --build "$out" --parallel 2
+            python -B test/check_ci_consumers.py "$project" "$out"
+          done
+
+  documentation:
+    name: Reference, metadata, Python and Doxygen checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.10'
+      - name: Validate source records, version and Python tests
+        run: |
+          python tools/package_process.py --timeout 120 --output-limit 65536 python tools/verify_references.py
+          python tools/package_process.py --timeout 120 --output-limit 65536 python tools/verify_ledger.py
+          python tools/package_process.py --timeout 30 --output-limit 65536 python scripts/generate_version.py check
+          # Use the same PDF table parser recorded in docs/reference/source/provenance.json.
+          wheel=pymupdf-1.27.2.2-cp310-abi3-manylinux_2_28_x86_64.whl
+          curl --fail --location --silent --show-error --max-time 120 --max-filesize 26214400 \
+            "https://files.pythonhosted.org/packages/22/8e/85e9d9f11dbf34036eb1df283805ef6b885f2005a56d6533bb58ab0b8a11/$wheel" \
+            --output "$RUNNER_TEMP/$wheel"
+          echo "892698c9768457eb0991c102c96a856c0a7062539371df5e6bee0816f3ef498e  $RUNNER_TEMP/$wheel" | sha256sum --check --strict
+          python tools/package_process.py --timeout 120 --output-limit 65536 python -m pip --isolated install --disable-pip-version-check --no-index --no-deps --force-reinstall "$RUNNER_TEMP/$wheel"
+          python -c "import pymupdf; print('PyMuPDF', pymupdf.VersionBind); raise SystemExit(pymupdf.VersionBind != '1.27.2.2')"
+          python tools/package_process.py --timeout 600 python -B test/check_ci_python.py
+      - name: Verify Doxygen 1.17.0 and run the documentation checker
+        run: |
+          curl --fail --location --silent --show-error --max-time 120 --max-filesize 134217728 \
+            https://github.com/doxygen/doxygen/releases/download/Release_1_17_0/doxygen-1.17.0.linux.bin.tar.gz \
+            --output "$RUNNER_TEMP/doxygen.tar.gz"
+          echo "75419ef4f446fc1c24ef12514b574e66e898ee6f527c6ae2ad84f91a905823c2  $RUNNER_TEMP/doxygen.tar.gz" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/doxygen"
+          python tools/package_process.py --timeout 120 --output-limit 65536 tar -xzf "$RUNNER_TEMP/doxygen.tar.gz" -C "$RUNNER_TEMP/doxygen" --strip-components=1
+          version=$("$RUNNER_TEMP/doxygen/bin/doxygen" --version)
+          echo "Doxygen $version"
+          test "${version%% *}" = 1.17.0
+          PATH="$RUNNER_TEMP/doxygen/bin:$PATH" python tools/package_process.py --timeout 480 --output-limit 65536 python tools/check_doxygen.py --supervised
+
+  package:
+    name: Extracted and relocated tests-OFF consumers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.10'
+      - name: Check archive and execute both package consumers outside the checkout
+        run: |
+          python tools/package_process.py --timeout 60 --output-limit 8388608 git archive --format=tar.gz HEAD > "$RUNNER_TEMP/DP8382x.tar.gz"
+          python tools/check_package.py "$RUNNER_TEMP/DP8382x.tar.gz" --consumers --work-dir "$RUNNER_TEMP"
+
+  firmware:
+    name: ESP32-P4 checkout and extracted package links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: espressif/esp-idf
+          ref: fff9895c82d744c7237be8847347bdd1b07c6643
+          path: esp-idf
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12.10'
+      - name: Install pinned P4 tools and link the applications
+        env:
+          IDF_TOOLS_PATH: ${{ runner.temp }}/idf-tools
+        run: |
+          sdk="$GITHUB_WORKSPACE/esp-idf"
+          test "$(git -C "$sdk" rev-parse HEAD)" = fff9895c82d744c7237be8847347bdd1b07c6643
+          python tools/package_process.py --timeout 30 --output-limit 65536 git --no-optional-locks -C "$sdk" diff --exit-code --name-status --ignore-submodules=untracked HEAD --
+          mkdir -p "$IDF_TOOLS_PATH"
+          constraints="$IDF_TOOLS_PATH/espidf.constraints.v6.1.txt"
+          curl --fail --location --silent --show-error --max-time 120 --max-filesize 16253 \
+            https://dl.espressif.com/dl/esp-idf/espidf.constraints.v6.1.txt --output "$constraints"
+          checksum="192e8c82a7890164a4e8fe6fafe8423a47f6042c84b5f6a500a003640ae4d32b  $constraints"
+          echo "$checksum" | sha256sum --check --strict
+          echo 'esptool==5.6.0' > "$RUNNER_TEMP/esptool-constraint.txt"
+          PIP_CONSTRAINT="$RUNNER_TEMP/esptool-constraint.txt" PIP_PROGRESS_BAR=off python tools/package_process.py --timeout 900 bash "$sdk/install.sh" esp32p4
+          echo "$checksum" | sha256sum --check --strict
+          python tools/package_process.py --timeout 240 python "$sdk/tools/idf_tools.py" --non-interactive install cmake@4.0.3 ninja@1.12.1
+          source "$sdk/export.sh"
+          cmake --version | grep -Fx 'cmake version 4.0.3'
+          ninja --version | grep -Fx '1.12.1'
+          test "$IDF_PATH" = "$sdk"
+          python -c "from importlib.metadata import version; import sys; sys.exit(version('esptool') != '5.6.0')"
+          idf.py --version
+          python tools/package_process.py --timeout 15 --output-limit 16384 riscv32-esp-elf-gcc -dumpmachine | grep -Fx riscv32-esp-elf
+          python tools/package_process.py --timeout 15 --output-limit 16384 riscv32-esp-elf-gcc --version | grep -F '(crosstool-NG esp-15.2.0_20251204) 15.2.0'
+          export IDF_COMPONENT_MANAGER=0
+          images="$RUNNER_TEMP/p4-images"
+          mkdir "$images"
+          for entry in 'examples/esp_idf/basic dp8382x_p4_ethernet basic_identity/ExampleIdentity.h EXAMPLE' \
+                       'examples/esp_idf/owner dp8382x_p4_owner owner_identity/ExampleIdentity.h EXAMPLE' \
+                       'test/esp_idf/adapter_link dp8382x_adapter_link adapter_identity/FixtureIdentity.h FIXTURE'; do
+            read -r project app header prefix <<< "$entry"
+            out="$RUNNER_TEMP/$app"
+            python tools/package_process.py --timeout 720 idf.py -C "$project" -B "$out" --no-ccache -D IDF_TARGET=esp32p4 build
+            grep -Fx "#define ${prefix}_GIT_COMMIT \"$GITHUB_SHA\"" "$out/$header"
+            grep -Fx "#define ${prefix}_GIT_TREE \"clean\"" "$out/$header"
+            if [[ "$prefix" == EXAMPLE ]]; then
+              grep -Fx '# CONFIG_DP8382X_BOARD_READY is not set' "$project/sdkconfig"
+            fi
+            elf="$out/$app.elf"
+            bin="$out/$app.bin"
+            info="$out/image-info.txt"
+            python tools/package_process.py --timeout 30 --output-limit 65536 python -m esptool --chip esp32p4 image-info "$bin" > "$info"
+            grep -Fx 'Chip ID: 18 (ESP32-P4)' "$info"
+            grep -Fx "Project name: $app" "$info"
+            grep -Ex 'Checksum: 0x[0-9a-f]{2} \(valid\)' "$info"
+            # The stock unsigned BIN ends with the digest of all preceding bytes.
+            bin_hash=$(head -c -32 "$bin" | sha256sum)
+            grep -Fx "Validation hash: ${bin_hash%% *} (valid)" "$info"
+            LC_ALL=C python tools/package_process.py --timeout 30 --output-limit 65536 riscv32-esp-elf-readelf -h "$elf" > "$out/elf-header.txt"
+            grep -Eq 'Class:[[:space:]]+ELF32$' "$out/elf-header.txt"
+            grep -Eq 'Type:[[:space:]]+EXEC ' "$out/elf-header.txt"
+            grep -Eq 'Machine:[[:space:]]+RISC-V$' "$out/elf-header.txt"
+            elf_hash=$(sha256sum "$elf")
+            grep -Fx "ELF file SHA256: ${elf_hash%% *}" "$info"
+            # Each application embeds its complete source commit as a C string.
+            if ! LC_ALL=C grep -azFxq -- "$GITHUB_SHA" "$bin"; then
+              echo "$app: application BIN lacks source commit $GITHUB_SHA" >&2
+              exit 1
+            fi
+            cp "$bin" "$elf" "$images/"
+          done
+          (cd "$images" && sha256sum *.bin *.elf)
+          python tools/package_process.py --timeout 60 --output-limit 8388608 git archive --format=tar.gz HEAD > "$RUNNER_TEMP/DP8382x.tar.gz"
+          python tools/check_package.py "$RUNNER_TEMP/DP8382x.tar.gz" --sdk --work-dir "$RUNNER_TEMP"
+      - name: Retain the linked P4 images
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: esp32p4-images-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/p4-images/
+          if-no-files-found: error
+          retention-days: 5

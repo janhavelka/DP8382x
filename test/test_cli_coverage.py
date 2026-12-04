@@ -4,7 +4,6 @@ from fnmatch import fnmatchcase
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 import unittest
 
@@ -12,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from dp8382x_hil_campaign import all_cases
+from package_process import run_command
 
 CTEST_INVOCATION = None
 STAGE_44_ROUTES = {
@@ -325,9 +325,12 @@ class CliCoverageTests(unittest.TestCase):
         if CTEST_INVOCATION is None:
             self.skipTest("run cli_matrix_registrations in the combined portable and pinned host build")
         ctest, build = CTEST_INVOCATION
-        output = subprocess.check_output([ctest, "--test-dir", build, "--show-only=json-v1"],
-                                         timeout=30, encoding="utf-8")
-        tests = json.loads(output)["tests"]
+        # Keep CTest warnings separate so only its bounded stdout is parsed as JSON.
+        output = run_command(
+            "CTest inventory", [ctest, "--test-dir", build, "--show-only=json-v1"], Path.cwd(),
+            timeout=30, output_limit=1024 * 1024, stderr_output=bytearray(),
+        )
+        tests = json.loads(output.decode("utf-8"))["tests"]
         self.assertTrue(tests, "combined CTest inventory is empty")
         for test in tests:
             properties = {item["name"]: item["value"] for item in test["properties"]}

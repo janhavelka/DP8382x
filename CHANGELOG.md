@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add Linux CI for GCC Release, Clang sanitizers, documentation, package consumers
+  and three board-disabled or fixture ESP32-P4 firmware links.
+
 - Require Python for host test builds and verify that each portable Release
   failure probe reports its intentional failed check and rejects an unknown suite.
 

@@ -20,7 +20,9 @@ def verify(binary, argument, code, summary, diagnostic):
     except FixtureError as error:
         cleanup = f", cleanup={process.cleanup_issue!r}" if process.cleanup_issue else ""
         sys.exit(f"{argument}: {error}; stdout={bytes(stdout)!r}, stderr={process.stderr!r}{cleanup}")
-    if stdout.strip() != summary.encode() or diagnostic.encode() not in stderr:
+    summary_ok = stdout.strip() == summary.encode() if summary else not stdout
+    diagnostic_ok = diagnostic.encode() in stderr if diagnostic else not stderr
+    if not summary_ok or not diagnostic_ok:
         sys.exit(f"{argument} exited {code}, stdout={bytes(stdout)!r}, stderr={stderr!r}")
 
 

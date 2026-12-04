@@ -1,5 +1,135 @@
 # Verification
 
+## Hosted CI
+
+The CI workflow runs on pushes to every branch, pull requests and manual dispatch.
+The two Clang configurations run independently. The six required jobs use Ubuntu 24.04.
+
+| Job | Evidence |
+| --- | --- |
+| GCC 13 Release | Portable and variant suites, compiled CLI, pinned SDK host tests, the C11 register encoding probe and both separate tests-OFF link consumers. |
+| Clang 18, address and undefined behavior | The e_, ai_, ae_, p22_ and p25_ CTest groups, selected driver and owner tests, concurrent frame reception and console output, both link consumers and the two-instance application. Leak detection is enabled. |
+| Clang 18, thread | The same tests and applications with the thread sanitizer. |
+| Documentation | Reference and ledger checks, original DP83822 and DP83825I PDF tables with PyMuPDF 1.27.2.2, version drift, Python discovery and Doxygen 1.17.0 with its negative fixtures. |
+| Package | A Git archive of the tested commit, the extracted portable application and the relocated installed consumer. The checker records the actual compiler, CMake and Ninja paths and versions. |
+| ESP32-P4 firmware | ESP-IDF v6.1 with the esp-15.2.0_20251204 RISC-V toolchain, CMake 4.0.3 and Ninja 1.12.1 builds the basic and owner examples with their board gates closed, the adapter-link fixture, and a separate basic example from the export. |
+
+The GCC job checks each fixture-dependent Python method against its named
+CTest registration. Each registration must pass and emit a terminal `ok`
+for every required method. Its final unittest count must match all completed
+methods in that registration and its final verdict must be `OK`.
+Unbuilt discovery inventories each unittest method declared in the repository's
+top-level test modules. It checks every required pass and the method and reason
+for each expected fixture or platform skip.
+The Linux run also skips the CPython Windows pipe-handle case. Use the same
+source revision for both jobs. Run discovery in an unbuilt checkout with
+the pinned PDF parser installed.
+
+```sh
+python tools/package_process.py --timeout 600 python -B test/check_ci_python.py
+```
+
+With a combined Release build, run the two CTest selections from the GCC job.
+The checker reads the verbose log after CTest succeeds.
+
+```bash
+set -eo pipefail
+python tools/package_process.py --timeout 1200 ctest --test-dir build/host -j 2 -LE '^compiled_python$' --output-on-failure --no-tests=error
+python tools/package_process.py --timeout 1200 ctest --test-dir build/host -j 2 -L '^compiled_python$' --verbose --no-tests=error | tee build/compiled-python.log
+python tools/package_process.py --timeout 30 --output-limit 65536 python -B test/check_ci_python.py --compiled-log build/compiled-python.log
+```
+
+The package and firmware jobs give Git 60 seconds and 8 MiB per output
+stream to create the source archive. To reproduce the export in Bash, use
+an existing build directory and check the command's exit before consuming it.
+
+```bash
+set -e
+python tools/package_process.py --timeout 60 --output-limit 8388608 git archive --format=tar.gz HEAD > build/DP8382x.tar.gz
+python tools/check_package.py build/DP8382x.tar.gz
+```
+
+The GCC and sanitizer jobs also check the CTest results from each separate
+tests-OFF build. Run `python -B test/check_ci_consumers.py test/consumer build/consumer`
+after building the link consumers. For the two-instance example, pass
+`examples/portable/basic` and its build directory. The checker runs the whole
+standalone suite and reads a fresh JUnit report. Each registered case must
+execute successfully, including both named link consumers or the named
+two-instance application for the selected project.
+
+The host and sanitizer jobs allow 360 seconds per configure, 720 seconds per
+build and 1,200 seconds per CTest invocation. Python discovery has 600 seconds.
+Each command accepts up to 2 MiB per output stream. A failing CTest keeps up to
+4 KiB each from its assertion output and error summary.
+The reference and ledger checks each have 120 seconds, the version check has
+30 seconds and the full Doxygen check has 480 seconds. Each accepts 64 KiB
+per output stream. The supervised Doxygen process group covers both adverse fixtures.
+Installing the verified PDF wheel and unpacking the verified Doxygen archive
+each have 120 seconds. Before the P4 tool installation, Git has 30 seconds to
+check the SDK and its tracked submodules for local changes. Each of these three
+commands accepts up to 64 KiB per output stream.
+
+The pinned P4 SDK installer has 900 seconds. Installing CMake and Ninja has
+240 seconds. Each installer accepts up to 2 MiB per output stream.
+The checkout firmware builds have 720 seconds and 2 MiB per output stream.
+Image inspection with esptool and readelf has 30 seconds and 64 KiB per stream.
+The verifier returns stdout for the image checks and reports failures on stderr.
+
+Use the synchronized commit to find its push run on main. Require a completed, successful run. Record its ID,
+attempt, URL, full SHA and six completed successful jobs. The sanitizer
+matrix has two job IDs. Record each job's URL and compiler or tool version.
+If only failed jobs were rerun, use the successful producing attempt for each
+job's latest execution and keep its job ID. A pending, canceled, skipped or missing job leaves
+the checkpoint open.
+
+```sh
+repo=janhavelka/DP8382x
+gh run list --repo "$repo" --workflow ci.yml --branch main --event push --commit "$sha" --json databaseId,attempt,event,headBranch,headSha,status,conclusion,url
+gh run view "$run_id" --repo "$repo" --attempt "$attempt" --json databaseId,attempt,event,headBranch,headSha,status,conclusion,jobs,url
+```
+
+Set `firmware_attempt` to the attempt that produced the successful images.
+The commands select its firmware job by name and terminal result. Use a fresh directory for each download. In Bash,
+these commands compare each downloaded BIN and ELF against the checksum
+printed by that job. They require the three named projects and exactly six files.
+
+```bash
+set -euo pipefail
+receipt=$(mktemp -d)
+images="$receipt/images"
+artifact="esp32p4-images-$sha-attempt-$firmware_attempt"
+gh run view "$run_id" --repo "$repo" --attempt "$firmware_attempt" --json databaseId,attempt,event,headBranch,headSha,jobs > "$receipt/jobs.json"
+firmware_job=$(python - "$receipt/jobs.json" "$run_id" "$firmware_attempt" "$sha" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as source:
+    run = json.load(source)
+if (run["databaseId"], run["attempt"], run["headSha"], run["event"], run["headBranch"]) != (
+    int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], "push", "main"
+):
+    sys.exit("Unexpected firmware run or attempt")
+jobs = [job for job in run["jobs"] if job["name"] == "ESP32-P4 checkout and extracted package links"]
+if len(jobs) != 1 or (jobs[0]["status"], jobs[0]["conclusion"]) != ("completed", "success"):
+    sys.exit("Expected one successful firmware job in this attempt")
+print(jobs[0]["databaseId"])
+PY
+)
+gh run download "$run_id" --repo "$repo" --name "$artifact" --dir "$images"
+gh run view --job "$firmware_job" --attempt "$firmware_attempt" --repo "$repo" --log > "$receipt/firmware.log"
+test "$(find "$images" -mindepth 1 -printf x | wc -c)" -eq 6
+(cd "$images" && sha256sum --binary dp8382x_{adapter_link,p4_ethernet,p4_owner}.{bin,elf}) | LC_ALL=C sort > "$receipt/downloaded.sha256"
+awk '{sub(/\r$/, "")} NF >= 2 && $(NF-1) ~ /^[0-9a-f]{64}$/ && $NF ~ /[.](bin|elf)$/ {print $(NF-1) " *" $NF}' "$receipt/firmware.log" | LC_ALL=C sort > "$receipt/job.sha256"
+diff -u "$receipt/job.sha256" "$receipt/downloaded.sha256"
+```
+
+Record the six verified digests with the firmware job URL. The upload retains
+the six checkout files for five days. The extracted build records its own
+project, component paths and archive firmware identity in the log.
+Physical boot, link and traffic require a separate authorized fixture.
+
+## Host verification
+
 `operation_portable_owner` exercises the portable application's actual endpoint
 contexts, controller contention, unchanged outputs, zero-frame slices and two
 outstanding operations with equal token numbers. `operation_portable_exit` checks
@@ -85,6 +215,9 @@ build it and run `ctest --test-dir build/host -R '^cli_' --output-on-failure
 --no-tests=error`. Configuring with tests enabled requires Python 3.10 or newer. The
 portable failure probes check the exit code, check count and diagnostic of an
 intentional failure, then verify the distinct exit code for an unknown suite.
+The DP83822 fiber binary runs the full optical suite with no arguments or with
+`fiber`. Its separate `p22_fiber_failure_path` case also requires an empty
+suite to fail.
 The [CLI fixture](cli/README.md) provides simulated partner, error, reboot and
 output controls.
 
