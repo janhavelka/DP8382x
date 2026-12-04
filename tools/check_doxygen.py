@@ -8,6 +8,7 @@ fixtures live in an automatically removed temporary directory. The checker
 verifies public API coverage, warnings and local links offline.
 """
 
+import argparse
 from html.parser import HTMLParser
 from pathlib import Path
 import shutil
@@ -151,7 +152,7 @@ def check_api(output, pages):
     return errors
 
 
-def run_doxygen(executable, configuration, output, source=None):
+def run_doxygen(executable, configuration, output, source=None, *, supervised=False):
     """Return diagnostics from a real generation or an expected fixture rejection."""
     configuration += (f'\nOUTPUT_DIRECTORY = "{output.as_posix()}"\n'
                       'GENERATE_XML = YES\nWARN_LOGFILE =\nWARN_AS_ERROR = YES\n')
@@ -162,12 +163,12 @@ def run_doxygen(executable, configuration, output, source=None):
     messages = run_command(
         "Doxygen", [executable, str(config_path)], ROOT, timeout=TIMEOUT_SECONDS,
         output_limit=DIAGNOSTIC_LIMIT, expected_exit=1 if source is not None else 0,
-        stderr_only=source is None,
+        stderr_only=source is None, parent_owns_group=supervised,
     )
     return messages.decode("utf-8", errors="replace")
 
 
-def check_negative_fixtures(executable, configuration, workspace):
+def check_negative_fixtures(executable, configuration, workspace, *, supervised=False):
     """Require each public-header diagnostic even under a build directory."""
     fixtures = (
         ("missing-docs", """/// @file fixture.h
@@ -194,12 +195,13 @@ int documentedPublicFunction(int value);
         inputs.mkdir(parents=True)
         fixture = inputs / "fixture.h"
         fixture.write_text(source, encoding="utf-8")
-        messages = run_doxygen(executable, configuration, directory / "output", inputs)
+        messages = run_doxygen(executable, configuration, directory / "output", inputs,
+                               supervised=supervised)
         if symbol not in messages or diagnostic not in messages:
             raise ValueError(f"Negative fixture {name} did not fail for the expected reason:\n{messages}")
 
 
-def main():
+def main(*, supervised=False):
     executable = shutil.which("doxygen")
     if executable is None:
         print("BLOCKED: Doxygen is required on PATH; run python tools/check_doxygen.py "
@@ -209,7 +211,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="dp8382x-doxygen-") as temporary:
         workspace = Path(temporary).resolve()
         output = workspace / "generated"
-        messages = run_doxygen(executable, configuration, output)
+        messages = run_doxygen(executable, configuration, output, supervised=supervised)
         if messages.strip():
             print(messages, file=sys.stderr)
             return 1
@@ -218,15 +220,19 @@ def main():
         if errors:
             print("\n".join(sorted(errors)), file=sys.stderr)
             return 1
-        check_negative_fixtures(executable, configuration, workspace)
+        check_negative_fixtures(executable, configuration, workspace, supervised=supervised)
     print(f"PASS: {len(pages)} generated HTML pages; public comments/pages, local "
           "links/assets, and 2 rejected negative fixtures. Temporary output removed.")
     return 0
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--supervised", action="store_true",
+                        help="keep Doxygen in the POSIX process group owned by tools/package_process.py")
+    args = parser.parse_args()
     try:
-        raise SystemExit(main())
+        raise SystemExit(main(supervised=args.supervised))
     except (OSError, ValueError, ET.ParseError) as error:
         print(f"Doxygen check failed: {error}", file=sys.stderr)
         raise SystemExit(1)
