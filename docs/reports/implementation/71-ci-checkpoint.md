@@ -1551,3 +1551,43 @@ reference in the DP83825I admission test. The test now passes an explicitly
 default-constructed `PinSettings` and retains its exact expected rejection
 and no-bus checks. The GCC build still fails on any compile error and lets
 Ninja finish reporting failures from independent targets. [Third hosted run](https://github.com/janhavelka/DP8382x/actions/runs/47337739312)
+
+## Phase (d) final verification
+
+All six required jobs passed on 2026-12-04 in attempt 1 of the push run
+for `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. That commit owns the tested
+workflow and source. The later evidence commit records the result. The
+workflow uses Ubuntu 24.04 with the pinned actions and Python 3.12.10.
+[Hosted run](https://github.com/janhavelka/DP8382x/actions/runs/47338367682)
+
+| Hosted job | Terminal result |
+| --- | --- |
+| GCC Release and pinned SDK host | **PASS.** GCC 13.3.0, CMake 3.31.6 and Ninja 1.13.2. Passed 1,055 ordinary CTests, 11 compiled Python registrations covering 77 required methods, and both separate tests-OFF consumer registrations. [Job](https://github.com/janhavelka/DP8382x/actions/runs/47338367682/job/145059472516) |
+| Clang ASan/UBSan | **PASS.** Clang 18.1.3 passed all 454 selected registrations and all three standalone consumer cases. [Job](https://github.com/janhavelka/DP8382x/actions/runs/47338367682/job/145059472499) |
+| Clang TSan | **PASS.** Clang 18.1.3 passed the same 454 registrations, including the allocation test, and all three standalone consumer cases. [Job](https://github.com/janhavelka/DP8382x/actions/runs/47338367682/job/145059472416) |
+| Documentation and Python | **PASS.** Reference and ledger checks, version drift, both PDF table comparisons with PyMuPDF 1.27.2.2, 292 Python passes and 78 expected discovery skips. Doxygen 1.13.2 checked 326 pages and rejected both negative fixtures. [Job](https://github.com/janhavelka/DP8382x/actions/runs/47338367682/job/145059472542) |
+| Extracted and relocated consumers | **PASS.** Exact 174-file archive, extracted portable application and relocated `find_package` consumer. Archive SHA-256 `5660a478623ff6c7cd579a20b3c96b7ea567a7c72ffd6c30826c0a0df5096fb0`. [Job](https://github.com/janhavelka/DP8382x/actions/runs/47338367682/job/145059472641) |
+| ESP32-P4 firmware and package link | **PASS.** ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`, CMake 4.0.3, Ninja 1.12.1 and RISC-V GCC 15.2.0. Linked the ordinary Ethernet, raw owner and adapter fixture with the exact clean Git identity. Both example board gates stayed closed. The extracted archive linked with 20 component units and `unknown` / `unknown` Git identity. [Job](https://github.com/janhavelka/DP8382x/actions/runs/47338367682/job/145059472016) |
+
+The downloaded firmware ZIP contained exactly three BIN/ELF pairs. All six
+SHA-256 values matched the job log. Each BIN carried the exact Git identity,
+the expected P4 chip and project name, the SHA-256 of its paired ELF, and a
+valid image digest. The 11,938,746-byte ZIP's SHA-256 was
+`dbd37221b9b890dc8d669150d59b7d0870a133d70e7f2958c851ff85e75617a4`, matching
+GitHub's artifact metadata. The separate extracted P4 build produced a
+799,232-byte BIN with SHA-256
+`827c67cbe6fdffd02953c9ed39773caefc18b6b4cfe87896738bad80772ff4fd` and ELF
+SHA-256 `5eaf6ca28f3bc7e0bceccbc99277425df7629345f4fbc74a76d504d3f7a05085`.
+[Firmware artifact](https://github.com/janhavelka/DP8382x/actions/runs/47338367682/artifacts/15843706151)
+
+| Checkout image | BIN SHA-256 | ELF SHA-256 |
+| --- | --- | --- |
+| `dp8382x_p4_ethernet` | `3fbe179e83887e65b52e5a12f570913d75d71ad7a67d59787e3a1782147b7509` | `aa8ea0bbef1351fdef2ad946dcdbaa05ace50017cff69541783f693950963046` |
+| `dp8382x_p4_owner` | `54c8e2788f7c52ad7d70db66302238ff38152ff60d5e9fc009b03b3a2a4aa607` | `f7bda442154e967a5d4240cccd958c5ab72947d679b7c0f71e02f56942a941e4` |
+| `dp8382x_adapter_link` | `2f83133abfad96d588a108becb834d6db79f6079e1f7bb452d66fb4f96fdf7f4` | `de802f4d1f66d12504bc2f524abcdef714f95ae35c3816abf9a0bef349362811` |
+
+Local checks also passed reference/link, ledger, generated version, Doxygen,
+the Windows UBSan selections and both Windows portable package consumers.
+The fresh Windows archive SDK attempt on the tested commit stopped at its
+45-second activation limit. The hosted SDK and artifact results above own the
+exact-revision link evidence. Physical qualification is **NOT RUN**.
