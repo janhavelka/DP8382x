@@ -69,7 +69,9 @@ python tools/check_package.py build/DP8382x.tar.gz --consumers --work-dir build
 
 The checker verifies the exact exported paths, Git blob contents and commit
 against HEAD. It validates one gzip stream, with limits of 8 MiB each for
-compressed and expanded data and 512 file/directory members. The consumer mode
+compressed and expanded data and 512 file/directory members. Before extraction
+it checks that the archive owner can read each file and list and traverse each
+directory using the permissions in the tar headers. The consumer mode
 writes the validated snapshot into a new temporary directory under the given
 existing parent. It builds and runs the tests-OFF portable example from a
 renamed source root, installs and moves its library, and builds and runs a

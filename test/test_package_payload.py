@@ -26,9 +26,13 @@ def object_id(data):
     return hashlib.sha1(f"blob {len(data)}\0".encode("ascii") + data).hexdigest(), len(data)
 
 
-def member(name, data=b"", kind=tarfile.REGTYPE, declared_size=None):
+def member(name, data=b"", kind=tarfile.REGTYPE, declared_size=None, *, mode=None):
     info = tarfile.TarInfo(name)
     info.type = kind
+    if kind == tarfile.DIRTYPE:
+        info.mode = 0o755
+    if mode is not None:
+        info.mode = mode
     info.size = len(data) if declared_size is None else declared_size
     if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
         info.linkname = "outside"
@@ -107,6 +111,23 @@ class PackagePayloadTests(unittest.TestCase):
         body = member("src/", kind=tarfile.AREGTYPE) + member("src/file")
         with self.assertRaisesRegex(ValueError, "unexpected archive member type"):
             package.read_payload(PAX + body + END, REVISION, {"src/file": object_id(b"")})
+
+    def test_owner_can_read_files_and_list_and_traverse_directories(self):
+        files = {"src/file": object_id(b"x")}
+
+        def payload(directory_mode, file_mode):
+            return (PAX + member("src/", kind=tarfile.DIRTYPE, mode=directory_mode)
+                    + member("src/file", b"x", mode=file_mode) + END)
+
+        self.assertEqual(package.read_payload(payload(0o500, 0o400), REVISION, files),
+                         {"src/file": b"x"})
+        for directory_mode, file_mode, error in (
+            (0o755, 0o044, "cannot read: src/file"),
+            (0o155, 0o644, "cannot read: src$"),
+            (0o655, 0o644, "cannot traverse directory: src$"),
+        ):
+            with self.subTest(directory=directory_mode, file=file_mode), self.assertRaisesRegex(ValueError, error):
+                package.read_payload(payload(directory_mode, file_mode), REVISION, files)
 
     def test_rejects_unexpected_and_missing_members(self):
         allowed = {"src/Driver.cpp": object_id(b"abc")}

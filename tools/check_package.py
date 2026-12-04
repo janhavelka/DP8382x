@@ -175,6 +175,12 @@ def read_payload(data: bytes, revision: str, files: dict[str, tuple[str, int]]) 
         if directory:
             name = name.removesuffix("/")
         validate_path(name)
+        # The private extraction creates fresh files with local permissions.
+        # Check the owner's access in the archive before those modes are lost.
+        if not info.mode & stat.S_IRUSR:
+            raise ValueError(f"archive owner cannot read: {name}")
+        if directory and not info.mode & stat.S_IXUSR:
+            raise ValueError(f"archive owner cannot traverse directory: {name}")
         key = name.casefold()
         if key in seen:
             raise ValueError(f"duplicate or case-colliding archive member: {name}")
