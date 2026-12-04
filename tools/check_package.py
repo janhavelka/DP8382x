@@ -13,6 +13,7 @@ from operator import xor
 from pathlib import Path, PurePosixPath
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -258,6 +259,37 @@ int main() {
 """
 
 
+def check_installed_headers(source_include: Path, installed_include: Path) -> None:
+    """Verify relative paths and bytes of the portable install, including nested headers."""
+    expected = {
+        header.relative_to(source_include).as_posix(): header
+        for header in source_include.rglob("*.h")
+        if header.is_file() and "esp_idf" not in header.relative_to(source_include).parts[:-1]
+    }
+    installed = {}
+    pending = [installed_include]
+    while pending:
+        entry = pending.pop()
+        info = entry.lstat()
+        name = entry.relative_to(installed_include).as_posix()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"linked entry in relocated include tree: {name}")
+        if stat.S_ISDIR(info.st_mode):
+            pending.extend(entry.iterdir())
+        elif stat.S_ISREG(info.st_mode):
+            installed[name] = entry
+        else:
+            raise ValueError(f"unexpected file type in relocated include tree: {name}")
+    if expected.keys() != installed.keys():
+        raise ValueError(f"relocated include files differ: missing={sorted(expected.keys() - installed.keys())}, "
+                         f"unexpected={sorted(installed.keys() - expected.keys())}")
+    for name, header in expected.items():
+        contents = header.read_bytes()
+        with installed[name].open("rb") as stream:
+            if stream.read(len(contents) + 1) != contents:
+                raise ValueError(f"relocated header differs from the exported header: {name}")
+
+
 def portable_consumers(root: Path, work: Path) -> None:
     """Report the selected tools, run the archived example and exercise its relocated install."""
     cmake = shutil.which("cmake")
@@ -315,12 +347,7 @@ def portable_consumers(root: Path, work: Path) -> None:
     relocated = prefix.rename(work / "relocated")
     if (relocated / "share/doc/DP8382x/LICENSE").read_bytes() != (root / "LICENSE").read_bytes():
         raise ValueError("relocated license differs from the exported license")
-    headers = Path("include/DP8382x")
-    exported_headers = {header.name: header.read_bytes() for header in (root / headers).glob("*.h")}
-    installed_headers = {header.name: header.read_bytes()
-                         for header in (relocated / headers).glob("*.h")}
-    if installed_headers != exported_headers:
-        raise ValueError("relocated public headers differ from the exported portable headers")
+    check_installed_headers(root / "include", relocated / "include")
 
     project = work / "installed-consumer"
     project.mkdir()

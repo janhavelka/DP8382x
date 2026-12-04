@@ -214,6 +214,49 @@ class PackagePayloadTests(unittest.TestCase):
 
 
 class PackageChildTests(unittest.TestCase):
+    def test_relocated_include_tree_preserves_portable_headers_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            installed = Path(directory) / "installed"
+            portable = Path("DP8382x/detail/Register.h")
+            adapter = Path("DP8382x/esp_idf/Phy.h")
+            for tree in (source, installed):
+                (tree / portable).parent.mkdir(parents=True)
+                (tree / portable).write_bytes(b"portable")
+            (source / adapter).parent.mkdir()
+            (source / adapter).write_bytes(b"sdk")
+            package.check_installed_headers(source, installed)
+
+            (installed / adapter).parent.mkdir()
+            (installed / adapter).write_bytes(b"sdk")
+            with self.assertRaisesRegex(ValueError, "unexpected=.*DP8382x/esp_idf/Phy[.]h"):
+                package.check_installed_headers(source, installed)
+            (installed / adapter).unlink()
+            for contents in (b"Portable", b"portabl", b"portable!"):
+                (installed / portable).write_bytes(contents)
+                with self.subTest(contents=contents), self.assertRaisesRegex(ValueError, "header differs.*Register[.]h"):
+                    package.check_installed_headers(source, installed)
+            (installed / portable).unlink()
+            with self.assertRaisesRegex(ValueError, "missing=.*DP8382x/detail/Register[.]h"):
+                package.check_installed_headers(source, installed)
+
+    def test_relocated_include_cannot_link_back_to_exported_headers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            installed = Path(directory) / "installed"
+            headers = source / "DP8382x"
+            headers.mkdir(parents=True)
+            (headers / "Config.h").write_bytes(b"portable")
+            installed.mkdir()
+            link = installed / "DP8382x"
+            if os.name == "nt":
+                subprocess.run([os.environ["ComSpec"], "/d", "/c", "mklink", "/J", str(link), str(headers)],
+                               check=True, capture_output=True, timeout=10)
+            else:
+                link.symlink_to(headers, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "linked entry.*DP8382x"):
+                package.check_installed_headers(source, installed)
+
     def test_portable_receipt_requires_stdout_from_each_selected_tool(self):
         names = ["cmake", "ninja", "g++" if os.name == "nt" else "c++"]
         with tempfile.TemporaryDirectory() as directory:
