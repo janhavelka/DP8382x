@@ -15,8 +15,10 @@ scripts\idf.cmd -C examples/esp_idf/owner -B C:\esp\build\dp8382x-p47-owner set-
 The image starts with the same closed board gate as the [ordinary Ethernet
 example](../basic/README.md). Confirm the PHY supply path, address 0, reset,
 straps and PHY-provided 50 MHz RMII REF_CLK on the actual board before enabling
-the menuconfig board option. The owner reuses its checked GPIO mapping and
-build identity. With the gate off, the UART console provides identity, help
+the menuconfig board option. The owner reuses the basic example's older GPIO
+mapping. Check the assembled board and image against the
+[first-run pin and mirror requirements](../../../docs/hardware-validation.md#first-physical-run).
+With the gate off, the UART console provides identity, help
 and local status while PHY GPIO, MAC and MDIO stay inactive.
 
 ## Shared CLI

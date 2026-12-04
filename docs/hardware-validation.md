@@ -1,4 +1,105 @@
-# DP83826I and DP83826E hardware validation
+# DP8382x hardware validation
+
+## First physical run
+
+**BLOCKED, 5 December 2026.** The intended first DUT is the ESP32-P4 with
+DP83826IRHBR in ENHANCED RMII mode at expected address 0. No identified
+assembled unit, measured supply, qualified console or permission for an
+exact bench action is recorded. In the 16 November saved netlist U1 has
+REF_CLK/MDC/MDIO/RESET_N on GPIO50/54/0/39. Both examples select
+44/40/39/54. The net named `3V3` ends at L1.2 and L3.1. U5 also has mirrored
+MDI pairs. Match the fitted board revision, rail source, magnetics and pin
+map to an independently checked image. Establish how the board owner applies
+and verifies the two swap bits across reset. Keep the example board gate
+closed pending those checks. [Board snapshot](esp32p4-board.md)
+
+The first case after admission is **one cold boot**. Use the existing serial
+plan with `--suite campaign --case cold-boot --operating-mode enhanced
+--polling concurrent` for the running basic application. Take the prior boot
+cookie from a separately identified earlier boot. Record the approved power
+action under `--power-record` and supply the cookie with `--previous-boot`.
+In the linked serial plan replace the passive suite and run name. Set
+`--clock rmii-ext-50MHz` for the basic image and supply `--sdk` and `--tree`
+from its build. Verify UART0 baud, fitted address and firmware SHA. Record
+the image digest, runner revision, board and cable IDs, peer port and its
+independently read settings. Qualify exclusive, reset-silent attachment
+at a clean input line before the power trial. Reserve
+the new boot's first request for this case. Use a fresh run name and nonce.
+[Serial plan and limits](hil-runner.md#live-serial-attachment)
+
+1. Before power, document the initial power, reset, owner and partner states,
+   which actions the fixture owner authorizes, the time limit for each and the
+   return-to-entry procedure. Use the instrument capture to correlate rails,
+   stable XI and RMII clock, RESET_N at U5, strap levels and the first MDC/MDIO
+   access. Compare with the [exact-part readiness intervals](initialization.md#board-readiness-and-ownership).
+2. Require distinct boot, request 1, matching session and local-board identity,
+   raw ID1/ID2 `2000 A131` for the declared revision-1 ENHANCED unit,
+   observed mode/address, initialized health and verified desired/observed
+   configuration. Retain the strap words and reset readback through their
+   owners and correlate them to the trace. Record missing instrument or
+   readback evidence explicitly. An unexpected ID or mode stops admission.
+3. Keep the actual elapsed time and closure result. Restore externally changed
+   power, peer and cable conditions under their own grant. Run
+   `verify-artifacts` on the JSON, retain its matching TXT even on failure,
+   and associate the fixture owner's capture references with the run ID.
+   The console verdict covers its recorded assertions. Physical qualification
+   also requires the independent measurements and proved restoration.
+
+## Boot, link and recovery case inventory
+
+Every physical row below is **NOT RUN**. Set a finite observation window,
+attempt count and pass limits before stimulus. Record actual times and counts.
+A typical FLP interval gives no maximum time to resolve link. For each
+mutation preserve the primary outcome, possible effects, cleanup allowance
+and independently verified return to the entry profile, peer and owner state.
+The [case table](#case-table) gives the implemented runner selectors.
+Compare each target profile with the required wiring before running it.
+The stock `owned-apply` and `100-full-only` targets use flags 0 and clear
+pair/polarity mirroring. Use a compatible fixture for those selectors. A mirrored assembly requires
+a board-specific owned profile and readback after reset before link trials.
+
+| Case and scope | Required comparison and disposition |
+| --- | --- |
+| First-board startup and resets | After cold boot, verify the board-specific owned profile. Run `pcs`, `hard` and `restart` separately in qualified maintenance. Record issued/effective reset kind, acceptance, completion, replay and fresh readback. An external RESET_N trial needs its own grant and waveform. Recheck board-owned mirror settings, straps, link and peer after each applicable reset. |
+| Q5 hard reset | On an instrumented strap-change fixture, record entry straps and SOR words, the identified eligible strap and the changed level at sampling. Time PHYRCR bit 15 write completion to first allowed poll and first valid management read. Preserve failed reads, bit clear, ID and new SORs. Exclude all bus participants during the HARD quiet floor. Internal release time is unknown. ENHANCED Strap1/6 are excluded from relatch. Restore the strap and verify the corresponding reset/readback. |
+| Policy and recovery | Run `100-full-only`, `wrong-policy`, `absent-peer`, `no-common`, `unplug-replug`, `peer-reset` and `bounded-recovery` on compatible setups. A restricted 10/half peer tests rejection separately from the drive profile. For incomplete AN, record fresh samples showing AN incomplete inside the window and independently confirm peer behavior. A link-down sample alone leaves that case unproved. Use a bounded repeated `unplug-replug` soak for flaps. Record each intervention, observed down/up, recovery duration and iteration restoration. |
+| Generic copper | Use the separate 10BASE-Te, AN and matched forced 10/100 half/full rows on a peer supporting each setting. Record both ends' settings and actual line mode. The production board policy remains 100/full. |
+| Q10 next page | Require an NP-capable configurable peer. Capture both sides' base/next pages, toggles, acknowledgments, epoch end and local ANAR NP clear. Initiate a separately observed re-AN, verify ordinary base-page resolution with no stale payload, then restore both advertisements. A serial terminal alone cannot establish what the peer received. |
+| Q11 forced mode and mirror | In BASIC and ENHANCED with AN strapped off, compare BMCR[13,8] with independently observed line speed/duplex. Capture raw PHYSTS for each software-forced mode. Require CR1[5] = 1 throughout those forced trials, including manual MDI and MDIX, and compare the selected routing with actual line behavior. Separately test CR3 `0x0060` with automatic PHYCR crossover on identified straight/crossed wiring. Record partner and effective MDI/polarity. Use the typed configuration owner and verify restoration. |
+| Controlled MDIO fault | Requires an approved reversible management-path fault, an independent clock/trace, a bounded owner and a known recovery path. Record last good frame, injected and released fault, read/write uncertainty, transport status, link validity and recovery deadline. Verify owner reuse and actual configuration after release. Cable disconnection exercises a different case. |
+| Q13 P4 STOP and RX | Under bounded flaps/RX load, observe admission fence before MAC stop, MAC remains stopped, STOP delivery to the intended netif, and resource retention. Test repeated stop and a separately initialized never-started MAC. Record native result, possible SDK effects, callback/queue status, late RX and timeout separately. Retain driver, MAC, glue, mediator and callback context through boot. Reusable teardown under load requires prior software closure of `native_rx_quiescence`. Zero callbacks, repeated success or a stress run cannot authorize deletion or stub substitution. |
+| Q14 IF/HF FX | Use an identified IF or HF and optical partner, observing each grade separately. Compare BMSR and SD on loss and return, with SD active/inactive. Admit the disruptive PHYRCR `0x4000` refresh only in maintenance. Bound the wait and retain both collector BMSR reads and raw PHYSTS, plus independent endpoint evidence. Restore the initial optical conditions. The existing `fiber-refresh` selector admits simulation only. [Optical fixtures](#dp83822if-and-hf-optical-fixtures) |
+| Q15 DP83825I | Preserve both ID words and revision. SNLS638C specifies `2000 A140`; TI Linux labels A150 as I. Quarantine a mismatch. Correlate single-collector `0x000C` and MISR latch samples with repeatable external events. Independently measure pin 2 on a declared Leader across a separately admitted `0x0305` mux change with a clock-loss recovery route. For Secure-ON at `0x04A5..7`, check matching and nonmatching synthetic packets, indication and restoration on the same board. [Q15 fixture evidence](#dp83825i-q15-fixture-evidence) |
+
+### Packet and sustained traffic evidence
+
+Use the raw example only on a dedicated admitted segment. Compare the
+owner's RX handoff and opt-in TX DMA acceptance with independently captured
+frames. Record direction, EtherType, source, destination and payload from
+the wire capture. The stock RX owner counts EtherTypes by admission generation.
+A frame received before stop can enter a later generation. Matching an exact
+payload at application handoff needs an instrumented receiver or an identifier
+observed at both ends. Record application queue drops. Stop the sender,
+release the session, quiesce queues and verify the entry settings.
+[Raw owner](../examples/esp_idf/owner/README.md)
+
+For ordinary IP traffic use a local wired peer, the basic application, a
+verified 100/full link and its assigned address. Schedule the trial within
+one uninterrupted running interval. For example, admit ten 32-byte ICMP
+echoes, one per second, with a 500 ms reply limit and a 15 s overall limit,
+within the example's second 20 s interval. Start only after address and peer
+readiness with the full trial window left. Predeclare ten distinct matching
+requests/replies and zero lost or duplicate as the pass limits. Record actual duration,
+sent/received/lost/duplicate/error counts from the peer, capture and time
+both directions, and record available PHY error-counter deltas and their
+validity through the collector. Keep link, DHCP and IP outcomes separate.
+On expiry record the partial count. Stop the probe, verify owner phase,
+traffic cessation, profile, peer and cable restoration. Associate the peer
+and capture observations with the console run. The runner has no sustained-IP
+selector. This case needs an independently timed packet source and observer.
+[Ordinary Ethernet application](../examples/esp_idf/basic/README.md)
+
+## Device-specific admission
 
 DP83825I Q15 needs an identified board for each measured role. Record the
 actual package, ID words, SOR1[3], RCSR[7], XI and pin 2 rate and direction,

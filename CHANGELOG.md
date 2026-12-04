@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Document first-board admission and boot, link, traffic and recovery cases.
+  The saved board pin map differs from the examples and the PHY supply is
+  unresolved. Physical qualification remains blocked.
+
 - Add Linux CI for GCC Release, Clang sanitizers, documentation, package consumers
   and three board-disabled or fixture ESP32-P4 firmware links.
 

@@ -21,7 +21,9 @@ the selected PHY address **0 is an expected strap value**, not a readback.
 `BoardConfig.h` sets every relevant SDK field and validates them at startup.
 The `1000 ms` link poll is application policy, not a PHY timing guarantee.
 
-**Do not flash or enable the board gate yet.** The latest saved netlist's
+**The board gate is closed.** The November 16 netlist differs from the
+example on REF_CLK, MDC, MDIO and RESET_N, and uses mirrored MDI pairs.
+Match the image to the assembled revision before enabling it. The saved netlist's
 `3V3` net shows only L1.2 and L3.1, with no demonstrated supply source for the
 PHY input. Resolve and measure that rail, then recheck the final board netlist,
 address straps, 25/50 MHz clocks, R21/C24 reset pulse, all power rails and the

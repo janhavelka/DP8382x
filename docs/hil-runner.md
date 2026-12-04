@@ -243,6 +243,9 @@ separate open/close evidence. Both shipped P4 examples report `uart0`.
 For an authorized P4 basic image, set `$FixturePort`, `$BoardId`,
 `$AuthorizationId` and `$FirmwareRevision` from the fixture record. Confirm the
 firmware's address, bus interface and console values before running.
+For the first cold boot, use the case-specific options and preserve request 1
+on the new boot. The passive example below is a separate session.
+[Cold-boot admission and observations](hardware-validation.md#first-physical-run)
 
 ```powershell
 $serialPlan = @(

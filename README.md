@@ -47,10 +47,11 @@ readback and simulated tests are recorded separately from board measurements.
 See [DP83825I coverage and limits](docs/feature-coverage.md#dp83825i).
 
 **Status: prompts 1-35 complete for supported procedures; prompts 37-39 add native ESP-IDF lifecycle, SDK state arbitration and notification conformance. Prompt 40 adds a native P4 Ethernet/IP application with a default-closed board gate. Deep-power-down and full primary closure remain source-blocked; hardware qualification remains future work.**
-The [P4 basic example](examples/esp_idf/basic/README.md) builds against the
-pinned SDK, but its saved board netlist leaves PHY `3V3` without a demonstrated
-supply source. Resolve that physical gate before flashing or interpreting link,
-DHCP or reachability results.
+Physical boot, link and recovery qualification is **BLOCKED**. The saved
+board design has an unresolved PHY supply and a different clock, management
+and reset pin map from the linked examples. No identified unit has an
+authorized run. The first planned observation is an instrumented DP83826IRHBR
+cold boot. [Fixture gates and first case](docs/hardware-validation.md#first-physical-run)
 The [hardware validation guide](docs/hardware-validation.md) defines the
 observation, configuration/reset, link, diagnostic and opt-in control campaigns
 and their physical gates.
