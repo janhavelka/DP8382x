@@ -91,7 +91,7 @@ def check_discovery(result, expected_skips):
 
 
 def check_compiled(log, methods):
-    """Match each required method's terminal ok inside its own verbose CTest output."""
+    """Require the method outcomes, completed unittest suite and passing CTest registration."""
     summaries = re.findall(r"^100% tests passed, 0 tests failed out of (\d+)$", log, re.M)
     if summaries != [str(len(methods))]:
         raise ValueError(f"expected a successful CTest summary for {len(methods)} registrations")
@@ -105,19 +105,30 @@ def check_compiled(log, methods):
             raise ValueError(f"{name}: expected one passing CTest result, got {terminal}")
         passed = set()
         pending = None
+        summary = []
         for line in re.findall("^" + starts[0] + r": (.*)$", log, re.M):
+            if line.startswith(("Ran ", "OK (", "FAILED (")) or line in ("OK", "FAILED"):
+                summary.append(line)
+                continue
             method = re.fullmatch(r"test_\w+ \(__main__\.([\w.]+)\) \.\.\. (.*)", line)
             if method:
+                if summary:
+                    raise ValueError(f"{name}: method after unittest summary: {method[1]}")
                 if pending or method[1] in passed:
                     raise ValueError(f"{name}: incomplete or duplicate method {pending or method[1]}")
                 pending, line = method.groups()
             # Some interruption tests print progress before unittest writes 'ok'.
-            if line == "ok" and pending:
+            if line == "ok" and pending and not summary:
                 passed.add(pending)
                 pending = None
         missing = {case.split(".", 1)[1] for case in required} - passed
         if missing or pending:
             raise ValueError(f"{name}: missing passing method(s) {sorted(missing)}; pending {pending}")
+        # A child can exit zero during teardown after printing every method's ok.
+        # Count all completed methods, including those also run during discovery.
+        if (len(summary) != 2 or summary[1] != "OK"
+                or not passed or not re.fullmatch(rf"Ran {len(passed)} tests? in \d+(?:\.\d+)?s", summary[0])):
+            raise ValueError(f"{name}: incomplete unittest summary for {len(passed)} passing methods: {summary!r}")
 
 
 def main():
