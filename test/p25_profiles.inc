@@ -228,8 +228,9 @@ void p25OptionalAdmission() {
   CHECK(!driver.qualitySnapshot().desiredValid);
   CHECK(!driver.modifyInterruptEnables(0x0C, 1, 1, io).ok());
   CHECK(!driver.modifyWakeControl(0x40, 0x40, false, io).ok());
+  const PinSettings pinSettings{};
   PinResult pins;
-  CHECK(driver.configurePins({}, pins, io).is(Err::INVALID_CONFIG));
+  CHECK(driver.configurePins(pinSettings, pins, io).is(Err::INVALID_CONFIG));
   CHECK(bus.calls == calls && bus.clocks == clocks && token.value == 0xCAFE);
   CHECK(driver.operationSnapshot().state == OperationState::IDLE && driver.isInitialized());
   CHECK(!driver.powerSnapshot().desiredValid && !driver.eeeSnapshot().desiredValid);

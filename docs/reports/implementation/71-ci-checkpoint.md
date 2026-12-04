@@ -1538,3 +1538,16 @@ truncation result. Clang 18 TSan's static runtime defined global allocation
 functions that collided with the test executable's own allocation counter.
 The TSan job links the same instrumentation through Clang's shared runtime
 so the allocation test remains registered. [Second hosted run](https://github.com/janhavelka/DP8382x/actions/runs/47337060284)
+
+The second P4 job passed all three checkout links and the extracted package
+link at the pinned SDK. It verified the snapshotted constraints before and
+after installation and uploaded all six checkout image files.
+
+## Third hosted run findings
+
+At `c6d1dad4c3bf42779b838d13916a3a23e7dc129a`, the TSan job linked and
+passed. GCC 13 rejected an untyped empty initializer for a `PinSettings`
+reference in the DP83825I admission test. The test now passes an explicitly
+default-constructed `PinSettings` and retains its exact expected rejection
+and no-bus checks. The GCC build still fails on any compile error and lets
+Ninja finish reporting failures from independent targets. [Third hosted run](https://github.com/janhavelka/DP8382x/actions/runs/47337739312)
