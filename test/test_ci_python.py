@@ -3,30 +3,52 @@
 import io
 import unittest
 
-from check_ci_python import DiscoveryResult, PDF_METHODS, check_compiled, check_discovery
+from unittest.mock import patch
+
+from check_ci_python import DiscoveryResult, PDF_METHODS, check_compiled, check_discovery, package_methods
+import test_package_payload
 
 
 class CiPythonTests(unittest.TestCase):
     def test_equal_skip_counts_with_different_dispositions(self):
         result = DiscoveryResult(io.StringIO(), True, 0)
         expected = CiPythonTests("test_both_original_pdf_methods_must_pass")
-        result.passed_pdf.update(PDF_METHODS)
+        packages = package_methods()
+        result.passed.update(PDF_METHODS | packages)
         skips = {expected.id(): "requires fixture"}
         result.addSkip(expected, "requires fixture")
-        check_discovery(result, skips)
+        check_discovery(result, skips, packages)
         for case, reason in [(self, "requires fixture"), (expected, "missing dependency")]:
             with self.subTest(case=case.id(), reason=reason):
                 result.skipped = [(case, reason)]
                 with self.assertRaisesRegex(ValueError, "unexpected skips"):
-                    check_discovery(result, skips)
+                    check_discovery(result, skips, packages)
 
     def test_both_original_pdf_methods_must_pass(self):
         result = DiscoveryResult(io.StringIO(), True, 0)
         for omitted in PDF_METHODS:
             with self.subTest(omitted=omitted):
-                result.passed_pdf = PDF_METHODS - {omitted}
+                result.passed = PDF_METHODS - {omitted}
                 with self.assertRaisesRegex(ValueError, omitted):
-                    check_discovery(result, {})
+                    check_discovery(result, {}, package_methods())
+
+    def test_discovery_omitting_package_cases_fails(self):
+        loader = unittest.TestLoader()
+        single = test_package_payload.PackagePayloadTests("test_member_count_bound")
+        # A module can return a successful empty or partial suite from load_tests.
+        for selected in ([], [single]):
+            with self.subTest(selected=selected), patch.object(
+                test_package_payload, "load_tests", return_value=unittest.TestSuite(selected), create=True
+            ):
+                required = package_methods()
+                self.assertIn(single.id(), required)
+                self.assertIn("test_package_payload.PackageChildTests.test_child_combined_output_cap", required)
+                result = DiscoveryResult(io.StringIO(), True, 0)
+                result.passed.update(PDF_METHODS)
+                for case in loader.loadTestsFromModule(test_package_payload):
+                    result.addSuccess(case)
+                with self.assertRaisesRegex(ValueError, "missing passing package checks"):
+                    check_discovery(result, {}, required)
 
     def test_compiled_method_must_finish_in_its_own_registration(self):
         methods = {"first": {"mod.Suite.test_first"}, "second": {"mod.Suite.test_second"}}
