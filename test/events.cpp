@@ -300,6 +300,7 @@ void history() {
   CHECK(std::strcmp(first, second) == 0);
   char shortBuffer[2]{};
   CHECK(!formatCachedEvents(output, shortBuffer, sizeof(shortBuffer)));
+  CHECK(shortBuffer[0] == first[0] && shortBuffer[1] == '\0');
   CHECK(!formatCachedEvents(output, nullptr, 0));
   fixture.bus.words[18] |= 0x2000;
   CHECK(fixture.driver.clearEvidence().ok());

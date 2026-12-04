@@ -1523,3 +1523,18 @@ Doxygen 1.17.0 generated links to the missing destructor member-index anchor
 `functions_~.html#index_~` on hosted Linux. The documentation job now uses
 the pinned 1.13.2 release already exercised locally. The strict generated-link
 check and both negative fixtures remain enabled.
+
+## Second hosted run findings
+
+At `f86861178cd19195aab7bad552c58710f01180a1`, Clang 18 ASan/UBSan
+passed 454/454 selected tests and three standalone consumer cases. The
+package job and documentation job passed. The local Windows UBSan build
+also passed 77 focused tests after the portability changes.
+
+GCC 13 diagnosed a known short destination in the event formatting test.
+The formatter now builds the line in a fixed temporary buffer and copies the
+fitting prefix, preserving both the null-terminated short output and the
+truncation result. Clang 18 TSan's static runtime defined global allocation
+functions that collided with the test executable's own allocation counter.
+The TSan job links the same instrumentation through Clang's shared runtime
+so the allocation test remains registered. [Second hosted run](https://github.com/janhavelka/DP8382x/actions/runs/47337060284)

@@ -76,6 +76,13 @@ jobs:
       - name: Exercise optimized driver operations and application ownership
         run: |
           "$CXX" --version
+          if [[ '${{ matrix.sanitizer }}' == thread ]]; then
+            # The allocation-count fixture defines its own global new/delete.
+            runtime=$("$CXX" --print-runtime-dir)
+            test -f "$runtime/libclang_rt.tsan-x86_64.so"
+            export LDFLAGS="${LDFLAGS:+$LDFLAGS }-shared-libsan"
+            export LD_LIBRARY_PATH="$runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          fi
           python tools/package_process.py --timeout 360 cmake -S . -B build/sanitizer -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON
           python tools/package_process.py --timeout 720 cmake --build build/sanitizer --parallel 2
           python tools/package_process.py --timeout 1200 ctest --test-dir build/sanitizer -j 2 -R '^((transport|mmd|operation|negotiation|verify|link|health|reset|owner|e|ai|ae|p22|p25)_|frame_load$|cli_native_console_concurrent_logs$)' \
