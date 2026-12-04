@@ -65,9 +65,15 @@ PRIVATE_SUFFIXES = {
 }
 
 
-def git(*args: str) -> bytes:
-    """Read commit or tree data from the project checkout."""
-    return run_command("Git tree query", ["git", *args], ROOT, timeout=15)
+def git(*args: str, cwd: Path = ROOT, executable: str = "git",
+        env: dict[str, str] | None = None) -> bytes:
+    """Return Git metadata bytes and forward bounded diagnostics to stderr."""
+    diagnostics = bytearray()
+    data = run_command(f"Git {args[0]}", [executable, *args], cwd, env,
+                       timeout=15, stderr_output=diagnostics)
+    if diagnostics:
+        sys.stderr.buffer.write(diagnostics)
+    return data
 
 
 def validate_path(name: str) -> None:
@@ -562,9 +568,8 @@ def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | Non
     env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
     env["TEMP"] = env["TMP"] = str(root.parent)
     env["TMPDIR"] = str(root.parent)
-    checkout_identity = run_command("configured SDK revision", [
-        git_executable, "-C", str(sdk), "rev-parse", "--show-toplevel", "HEAD",
-    ], root, env, timeout=15).decode("utf-8").splitlines()
+    checkout_identity = git("rev-parse", "--show-toplevel", "HEAD", cwd=sdk,
+                            executable=git_executable, env=env).decode("utf-8").splitlines()
     if len(checkout_identity) != 2 or Path(checkout_identity[0]).resolve() != sdk:
         raise ValueError(f"selected SDK directory is not the Git checkout root: {sdk}")
     revision = checkout_identity[1]

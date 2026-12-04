@@ -44,6 +44,16 @@ PAX = member("pax_global_header", f"52 comment={REVISION}\n".encode(), tarfile.X
 
 
 class PackagePayloadTests(unittest.TestCase):
+    def test_git_diagnostics_stay_out_of_metadata(self):
+        # hash-object reads empty stdin and works outside a Git checkout.
+        with (tempfile.TemporaryDirectory() as directory,
+              patch.dict(os.environ, {"GIT_TRACE": "1"}),
+              patch.object(sys, "stderr") as stderr):
+            output = package.git("hash-object", "--stdin", cwd=Path(directory))
+        self.assertEqual(output.splitlines(), [object_id(b"")[0].encode("ascii")])
+        diagnostics, = stderr.buffer.write.call_args.args
+        self.assertIn(b"hash-object", diagnostics)
+
     def test_command_cli_bounds_build_logs_and_keeps_image_info_separate(self):
         script = Path(package.__file__).with_name("package_process.py")
         command = [sys.executable, "-B", str(script), "--timeout", "10",
@@ -482,7 +492,7 @@ class PackageChildTests(unittest.TestCase):
             archive = base / "cached-clangd.tar.xz"
 
             def child(label, *args, **kwargs):
-                if label == "configured SDK revision":
+                if label == "Git rev-parse":
                     return f"{sdk}\n{package.SDK_REVISION}\n".encode()
                 if label in ("pinned ESP-IDF activation", "extracted ESP32-P4 link"):
                     bindir, original_path = env["PATH"].split(os.pathsep)
@@ -545,8 +555,8 @@ class PackageChildTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, error):
                         package.sdk_consumer(root, {})
                     self.assertEqual(run.call_count, 1)
-                    self.assertEqual(run.call_args.args[1][1:],
-                                     ["-C", str(root), "rev-parse", "--show-toplevel", "HEAD"])
+                    self.assertEqual(run.call_args.args[1][1:], ["rev-parse", "--show-toplevel", "HEAD"])
+                    self.assertEqual(run.call_args.args[2], root)
 
     def test_sdk_tracked_changes_at_pinned_head_stop_before_activation(self):
         with tempfile.TemporaryDirectory() as directory:
