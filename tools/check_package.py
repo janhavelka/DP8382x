@@ -259,7 +259,7 @@ int main() {
 
 
 def portable_consumers(root: Path, work: Path) -> None:
-    """Run the example, install its library, then run a distinct relocated consumer."""
+    """Report the selected tools, run the archived example and exercise its relocated install."""
     cmake = shutil.which("cmake")
     ninja = shutil.which("ninja")
     compiler = shutil.which("g++" if os.name == "nt" else "c++")
@@ -275,6 +275,13 @@ def portable_consumers(root: Path, work: Path) -> None:
     home.mkdir()
     env.update(PATH=os.pathsep.join(tool_dirs), HOME=str(home), USERPROFILE=str(home),
                TEMP=str(home), TMP=str(home), TMPDIR=str(home))
+    for label, executable in (("CMake", cmake), ("Ninja", ninja), ("C++ compiler", compiler)):
+        output = run_command(f"{label} version", [executable, "--version"], work, env,
+                             timeout=10, output_limit=16384, stderr_output=bytearray())
+        first_line = output.decode("utf-8", errors="replace").strip().partition("\n")[0].strip()
+        if not first_line:
+            raise ValueError(f"{label} returned an empty version for {executable}")
+        print(f"portable {label}: {executable} ({first_line})", flush=True)
     configure = [
         cmake, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_MAKE_PROGRAM={ninja}",
         f"-DCMAKE_CXX_COMPILER={compiler}", "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=FALSE",

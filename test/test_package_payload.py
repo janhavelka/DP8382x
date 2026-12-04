@@ -2,6 +2,7 @@
 
 import gzip
 import hashlib
+import io
 import os
 from pathlib import Path
 import sqlite3
@@ -10,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from tools import check_package as package
@@ -212,6 +214,30 @@ class PackagePayloadTests(unittest.TestCase):
 
 
 class PackageChildTests(unittest.TestCase):
+    def test_portable_receipt_requires_stdout_from_each_selected_tool(self):
+        names = ["cmake", "ninja", "g++" if os.name == "nt" else "c++"]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            commands = []
+
+            def version(label, command, cwd, env, *, timeout, output_limit, stderr_output):
+                commands.append(command)
+                self.assertEqual((cwd, env["HOME"], timeout, output_limit),
+                                 (work, str(work / "home"), 10, 16384))
+                stderr_output.extend(b"tool diagnostic\n")
+                return [b"cmake version 4.0.1\n\nmore details\n", b"1.12.1\n", b""][len(commands) - 1]
+
+            receipt = io.StringIO()
+            with patch.object(package.shutil, "which", side_effect=lambda name: str(work / name)), \
+                    patch.object(package, "run_command", side_effect=version), redirect_stdout(receipt):
+                with self.assertRaisesRegex(ValueError, "C[+][+] compiler returned an empty version"):
+                    package.portable_consumers(work, work)
+            self.assertEqual(commands, [[str(work / name), "--version"] for name in names])
+            self.assertEqual(receipt.getvalue().splitlines(), [
+                f"portable CMake: {work / 'cmake'} (cmake version 4.0.1)",
+                f"portable Ninja: {work / 'ninja'} (1.12.1)",
+            ])
+
     def test_sdk_images_require_both_basic_application_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)

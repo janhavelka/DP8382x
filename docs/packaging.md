@@ -74,8 +74,11 @@ writes the validated snapshot into a new temporary directory under the given
 existing parent. It builds and runs the tests-OFF portable example from a
 renamed source root, installs and moves its library, and builds and runs a
 separate C++17 `find_package` consumer using the relocated prefix. It also checks
-the exported version and the firmware identity script with Git disabled. Child
-commands have time limits and a combined output cap of 2 MiB per command.
+the exported version and the firmware identity script with Git disabled. The
+receipt lists the CMake, Ninja and C++ compiler paths and their reported versions.
+Each version query runs in the consumer environment with a 10-second deadline
+and a 16 KiB cap per stream. Build and execution commands have time limits
+and a combined output cap of 2 MiB per command.
 The standalone `tools/package_process.py` command caps stdout and stderr
 separately. On an unexpected exit it reports the exit code and the last
 4 KiB from each stream, so CTest's assertion output accompanies its error summary.
