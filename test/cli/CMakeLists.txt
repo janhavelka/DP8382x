@@ -30,76 +30,73 @@ foreach(suite IN ITEMS grammar loss cached retention routes operation_edges run_
   set_tests_properties(cli_processor_${suite} PROPERTIES TIMEOUT 15)
 endforeach()
 
-find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
-  add_test(NAME cli_native_console_verdict COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../verify_check_exit.py" "$<TARGET_FILE:dp8382x_native_console_tests>" --empty-suite --incomplete-log)
-  if(DP8382X_BUILD_PINNED_IDF_TESTS)
-    add_test(NAME cli_matrix_registrations COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/../test_cli_coverage.py" --ctest "${CMAKE_CTEST_COMMAND}" "${CMAKE_BINARY_DIR}")
-  endif()
-  add_test(NAME cli_hil_runner COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_runner.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
-  set_tests_properties(cli_hil_runner PROPERTIES TIMEOUT 90)
-  add_test(NAME cli_hil_serial COMMAND "${Python3_EXECUTABLE}" -S
-    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_serial.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
-  # Eight stall probes have individual six-second child watchdogs.
-  set_tests_properties(cli_hil_serial PROPERTIES TIMEOUT 90)
-  add_test(NAME cli_hil_campaign COMMAND "${Python3_EXECUTABLE}" -S
-    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_campaign.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
-    --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
-  # Includes all compiled campaign cases and over 30,000 field mutations.
-  set_tests_properties(cli_hil_campaign PROPERTIES TIMEOUT 300)
-  set(feature_test_command "${Python3_EXECUTABLE}" -S
-    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_features.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
-    --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
-  add_test(NAME cli_hil_features COMMAND ${feature_test_command} FeaturePlanTests CompiledFeatureTests)
-  add_test(NAME cli_hil_features_p22_p25 COMMAND ${feature_test_command} Dp83822And25Tests)
-  add_test(NAME cli_hil_features_p26_grades COMMAND ${feature_test_command} Dp83826GradeTests)
-  set_tests_properties(cli_hil_features cli_hil_features_p22_p25 cli_hil_features_p26_grades
-    PROPERTIES TIMEOUT 300)
-  add_test(NAME cli_hil_soak COMMAND "${Python3_EXECUTABLE}" -S
-    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_soak.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
-    --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
-  set_tests_properties(cli_hil_soak PROPERTIES TIMEOUT 240)
-  set(interruption_test_command "${Python3_EXECUTABLE}" -S
-    "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_interruptions.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
-    --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
-  add_test(NAME cli_hil_interruptions COMMAND ${interruption_test_command}
-    Interruptions InterruptionMatrix.test_campaign_boundaries)
-  foreach(family IN ITEMS diagnostics controls)
-    add_test(NAME cli_hil_interruptions_${family} COMMAND ${interruption_test_command}
-      InterruptionMatrix.test_${family}_boundaries)
-  endforeach()
-  set_tests_properties(cli_hil_interruptions cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
-    PROPERTIES TIMEOUT 360)
-  if(CMAKE_HOST_WIN32)
-    # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
-    set_tests_properties(cli_hil_runner cli_hil_serial cli_hil_campaign cli_hil_features
-      cli_hil_features_p22_p25 cli_hil_features_p26_grades cli_hil_interruptions
-      cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
-      PROPERTIES RUN_SERIAL TRUE)
-  endif()
-  add_test(NAME cli_fiber_transcript COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/fiber_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
-  set_tests_properties(cli_fiber_transcript PROPERTIES TIMEOUT 30)
-  add_test(NAME cli_fixture_transcript COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/fixture_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
-  add_test(NAME cli_diagnostic_transcript COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
-  add_test(NAME cli_control_transcript COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/control_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
-  add_test(NAME cli_pin_transcript COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/pin_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
-  add_test(NAME cli_selftest_transcript COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/selftest_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
-  # The diagnostic matrix starts a separate bounded fixture for each scenario.
-  set_tests_properties(cli_diagnostic_transcript PROPERTIES TIMEOUT 120)
-  set_tests_properties(cli_fixture_transcript cli_control_transcript
-    cli_pin_transcript cli_selftest_transcript PROPERTIES TIMEOUT 30)
-else()
-  message(STATUS "Python unavailable: CLI subprocess transcript check not registered")
+add_test(NAME cli_native_console_verdict COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../verify_check_exit.py" "$<TARGET_FILE:dp8382x_native_console_tests>" --empty-suite --incomplete-log)
+set_tests_properties(cli_native_console_verdict PROPERTIES TIMEOUT 75)
+if(DP8382X_BUILD_PINNED_IDF_TESTS)
+  add_test(NAME cli_matrix_registrations COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../test_cli_coverage.py" --ctest "${CMAKE_CTEST_COMMAND}" "${CMAKE_BINARY_DIR}")
+  set_tests_properties(cli_matrix_registrations PROPERTIES TIMEOUT 90)
 endif()
+add_test(NAME cli_hil_runner COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_runner.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
+set_tests_properties(cli_hil_runner PROPERTIES TIMEOUT 90)
+add_test(NAME cli_hil_serial COMMAND "${Python3_EXECUTABLE}" -S
+  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_serial.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>")
+# Eight stall probes have individual six-second child watchdogs.
+set_tests_properties(cli_hil_serial PROPERTIES TIMEOUT 90)
+add_test(NAME cli_hil_campaign COMMAND "${Python3_EXECUTABLE}" -S
+  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_campaign.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
+  --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
+# Includes all compiled campaign cases and over 30,000 field mutations.
+set_tests_properties(cli_hil_campaign PROPERTIES TIMEOUT 300)
+set(feature_test_command "${Python3_EXECUTABLE}" -S
+  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_features.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
+  --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
+add_test(NAME cli_hil_features COMMAND ${feature_test_command} FeaturePlanTests CompiledFeatureTests)
+add_test(NAME cli_hil_features_p22_p25 COMMAND ${feature_test_command} Dp83822And25Tests)
+add_test(NAME cli_hil_features_p26_grades COMMAND ${feature_test_command} Dp83826GradeTests)
+set_tests_properties(cli_hil_features cli_hil_features_p22_p25 cli_hil_features_p26_grades
+  PROPERTIES TIMEOUT 300)
+add_test(NAME cli_hil_soak COMMAND "${Python3_EXECUTABLE}" -S
+  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_soak.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
+  --work-dir "${CMAKE_CURRENT_BINARY_DIR}")
+set_tests_properties(cli_hil_soak PROPERTIES TIMEOUT 240)
+set(interruption_test_command "${Python3_EXECUTABLE}" -S
+  "${CMAKE_CURRENT_SOURCE_DIR}/../test_hil_interruptions.py" --fixture "$<TARGET_FILE:dp8382x_cli_fixture>"
+  --work-dir "${CMAKE_CURRENT_BINARY_DIR}" -v)
+add_test(NAME cli_hil_interruptions COMMAND ${interruption_test_command}
+  Interruptions InterruptionMatrix.test_campaign_boundaries)
+foreach(family IN ITEMS diagnostics controls)
+  add_test(NAME cli_hil_interruptions_${family} COMMAND ${interruption_test_command}
+    InterruptionMatrix.test_${family}_boundaries)
+endforeach()
+set_tests_properties(cli_hil_interruptions cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
+  PROPERTIES TIMEOUT 360)
+if(CMAKE_HOST_WIN32)
+  # Concurrent fixture launches on Windows can exhaust the suites' wall-clock limits.
+  set_tests_properties(cli_hil_runner cli_hil_serial cli_hil_campaign cli_hil_features
+    cli_hil_features_p22_p25 cli_hil_features_p26_grades cli_hil_interruptions
+    cli_hil_interruptions_diagnostics cli_hil_interruptions_controls
+    PROPERTIES RUN_SERIAL TRUE)
+endif()
+add_test(NAME cli_fiber_transcript COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fiber_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
+set_tests_properties(cli_fiber_transcript PROPERTIES TIMEOUT 30)
+add_test(NAME cli_fixture_transcript COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/fixture_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
+add_test(NAME cli_diagnostic_transcript COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/diagnostic_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
+add_test(NAME cli_control_transcript COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/control_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
+add_test(NAME cli_pin_transcript COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/pin_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
+add_test(NAME cli_selftest_transcript COMMAND "${Python3_EXECUTABLE}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/selftest_transcript.py" "$<TARGET_FILE:dp8382x_cli_fixture>")
+# The diagnostic matrix starts a separate bounded fixture for each scenario.
+set_tests_properties(cli_diagnostic_transcript PROPERTIES TIMEOUT 120)
+set_tests_properties(cli_fixture_transcript cli_control_transcript
+  cli_pin_transcript cli_selftest_transcript PROPERTIES TIMEOUT 30)
 
 foreach(suite IN ITEMS line_boundaries atomic_records writer_backpressure)
   add_test(NAME cli_console_${suite} COMMAND dp8382x_console_tests ${suite})

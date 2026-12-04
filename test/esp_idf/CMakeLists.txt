@@ -110,6 +110,7 @@ add_test(NAME native_uart_error_latch COMMAND dp8382x_uart_host_tests error_latc
 add_test(NAME native_uart_verdict COMMAND "${Python3_EXECUTABLE}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../verify_check_exit.py" "$<TARGET_FILE:dp8382x_uart_host_tests>")
 set_tests_properties(native_uart_error_latch PROPERTIES TIMEOUT 15)
+set_tests_properties(native_uart_verdict PROPERTIES TIMEOUT 75)
 
 # The application lifecycle tests include the actual P4 example translation
 # unit with SDK boundary calls injected by the host test. No duplicate owner.

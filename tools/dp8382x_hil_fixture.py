@@ -280,12 +280,13 @@ class FixtureProcess:
             raise
 
     def finish(self, closure: float = 0.5,
-               on_trailing: Callable[[bytes], None] | None = None) -> bytes:
+               on_trailing: Callable[[bytes], None] | None = None, *, expected_exit: int = 0) -> bytes:
         """Close input, deliver trailing stdout, and reap before both deadlines.
 
         ``on_trailing`` receives each unread stdout chunk after ``on_stdout``.
-        The returned bytes are the bounded stderr prefix. A nonzero exit or an
-        incomplete closure raises ``FixtureError`` and preserves that prefix.
+        The returned bytes are the bounded stderr prefix. Incomplete closure or an
+        exit other than ``expected_exit`` raises ``FixtureError`` and preserves
+        that prefix. CLI sessions require exit zero by default.
         """
         process = self._require_live()
         if type(closure) not in (int, float) or not 0 < closure <= 5:
@@ -319,7 +320,7 @@ class FixtureProcess:
                 raise failure
             self.returncode = process.returncode
             self._finished = True
-            if self.returncode != 0:
+            if self.returncode != expected_exit:
                 raise FixtureError(f"fixture exited with status {self.returncode}")
             return self.stderr
         except FixtureError:

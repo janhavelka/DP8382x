@@ -328,8 +328,13 @@ class CliCoverageTests(unittest.TestCase):
         output = subprocess.check_output([ctest, "--test-dir", build, "--show-only=json-v1"],
                                          timeout=30, encoding="utf-8")
         tests = json.loads(output)["tests"]
-        names = {test["name"] for test in tests if test.get("command") and not any(
-            p["name"] == "DISABLED" and p["value"] for p in test["properties"])}
+        self.assertTrue(tests, "combined CTest inventory is empty")
+        for test in tests:
+            properties = {item["name"]: item["value"] for item in test["properties"]}
+            self.assertTrue(test.get("command"), test["name"])
+            self.assertFalse(properties.get("DISABLED"), test["name"])
+            self.assertGreater(properties.get("TIMEOUT", 0), 0, test["name"])
+        names = {test["name"] for test in tests}
         self.check_registrations(names)
         exact = self.matrix.split("### DP83825I procedures\n", 1)[1].split("\n### ", 1)[0]
         for line in exact.splitlines():

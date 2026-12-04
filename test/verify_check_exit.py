@@ -1,16 +1,27 @@
 """Verify the CHECK runner distinguishes a failed assertion from a usage error."""
 
 import argparse
-import subprocess
+from pathlib import Path
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from dp8382x_hil_fixture import FixtureError, FixtureProcess
 
 
 def verify(binary, argument, code, summary, diagnostic):
-    result = subprocess.run([binary, argument], capture_output=True, text=True, timeout=15)
-    if (result.returncode != code or result.stdout.strip() != summary
-            or diagnostic not in result.stderr):
-        sys.exit(f"{argument} exited {result.returncode}, stdout={result.stdout!r}, "
-                 f"stderr={result.stderr!r}")
+    """Give each Release probe 15 seconds and 4 KiB across both output pipes."""
+    stdout = bytearray()
+    process = FixtureProcess([binary, argument], timeout=15, limit=4096, on_stdout=stdout.extend)
+    try:
+        with process:
+            while process.read():
+                pass
+            stderr = process.finish(closure=5, expected_exit=code)
+    except FixtureError as error:
+        cleanup = f", cleanup={process.cleanup_issue!r}" if process.cleanup_issue else ""
+        sys.exit(f"{argument}: {error}; stdout={bytes(stdout)!r}, stderr={process.stderr!r}{cleanup}")
+    if stdout.strip() != summary.encode() or diagnostic.encode() not in stderr:
+        sys.exit(f"{argument} exited {code}, stdout={bytes(stdout)!r}, stderr={stderr!r}")
 
 
 if __name__ == "__main__":

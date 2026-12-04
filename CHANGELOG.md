@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Require Python for host test builds and verify that each portable Release
+  failure probe reports its intentional failed check and rejects an unknown suite.
+
 - Validate bounded Git source archives and check portable consumption directly
   from the export and from a relocated CMake installation.
 

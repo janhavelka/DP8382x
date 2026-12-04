@@ -17,5 +17,8 @@ revision, toolchain and result for each check you report.
 - Run the repository checks in [README](README.md) and review the
   [architecture](docs/architecture.md). For version or build changes, follow
   the [packaging guide](docs/packaging.md).
+- Configure host verification with `-DDP8382X_BUILD_TESTS=ON` and Python 3.10
+  or newer. Run `cmake --build build/host`, then `ctest --test-dir build/host --output-on-failure --no-tests=error`.
+  The [test guide](test/README.md) lists the compiled CLI and SDK-host suites.
 - Preserve the [MIT license](LICENSE) and the original terms for vendor
   references. See the [third-party notices](docs/reference/THIRD_PARTY_NOTICES.md).

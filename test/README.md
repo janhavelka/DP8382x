@@ -82,9 +82,11 @@ and pinned host builds to cover the byte stream and SDK owner.
 Prompt 43 registers CLI processor, console and subprocess transcript cases.
 Configure the portable Release build with `DP8382X_BUILD_TESTS=ON`,
 build it and run `ctest --test-dir build/host -R '^cli_' --output-on-failure
---no-tests=error`. Python 3.10 or newer enables the transcript case. The C++
-cases run independently of Python. See the [CLI fixture](cli/README.md) for
-simulated partner, error, reboot and output controls.
+--no-tests=error`. Configuring with tests enabled requires Python 3.10 or newer. The
+portable failure probes check the exit code, check count and diagnostic of an
+intentional failure, then verify the distinct exit code for an unknown suite.
+The [CLI fixture](cli/README.md) provides simulated partner, error, reboot and
+output controls.
 
 Use the pinned-host CTest filter `board_deadline_domains|board_reset_window|shared_quarantine`
 to rerun board deadline admission, release-on-failure and application-directed

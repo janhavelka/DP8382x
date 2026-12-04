@@ -252,10 +252,12 @@ The [tool guide](scripts/README.md) defines version syntax and failure behavior.
 
 The portable target needs CMake 3.16 or newer and a C++17 compiler. These
 verification commands use CTest 3.26 or newer so zero registered tests fail.
-The build-tree consumer needs no Python, Git, Doxygen, SDK or sibling sources:
+Enabling `DP8382X_BUILD_TESTS` requires Python 3.10 or newer for the CLI transcript
+and Release assertion checks. The build-tree consumer needs no Python, Git,
+Doxygen, SDK or sibling sources.
 
 ```sh
-cmake -S . -B build/host -DDP8382X_BUILD_TESTS=ON
+cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON
 cmake --build build/host
 ctest --test-dir build/host --output-on-failure --no-tests=error
 cmake -S test/consumer -B build/consumer
