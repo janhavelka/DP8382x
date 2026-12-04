@@ -2,6 +2,8 @@
 /// @brief Bounded owned analog profiles; SNLS647I tables 8-73/79..83/86.
 #include <DP8382x/DP8382x.h>
 
+#include <cstddef>
+
 namespace DP8382x {
 namespace {
 constexpr uint16_t addresses[]={0x030B,0x030C,0x030E,0x0461,0x0302,
@@ -20,7 +22,7 @@ constexpr uint8_t firstDspRow=5;
 // SNLS638C tables 7-62/65/66/68/72/69/71. Table 7-69 describes [5:1]
 // as wake, despite its flush name. Its semantics are confined to the TI recipe.
 constexpr uint16_t dspAllowed[]={0xFCF0,0x00FF,0xE000,0xC07F,0x00E0,0xFFC0,0x0060};
-constexpr size_t group(DspControl control) noexcept { return static_cast<size_t>(control); }
+constexpr std::size_t group(DspControl control) noexcept { return static_cast<std::size_t>(control); }
 bool ownsDsp(const AnalogSettings& settings) noexcept {
   for (const auto mask:settings.dspMasks) { if (mask!=0U) { return true; } }
   return false;
@@ -62,7 +64,7 @@ Status DP8382x::_validateAnalog(const AnalogSettings& s) const noexcept {
   if (isDp83822(_config.variant)) { return _dp83822FeatureGate(); }
   const auto syntax=analogSyntax(s); if (!syntax.ok()) { return syntax; }
   const bool p25 = _config.variant==Variant::DP83825I;
-  for (size_t i=0;i<std::size(dspAllowed);++i) {
+  for (std::size_t i=0;i<std::size(dspAllowed);++i) {
     const auto mask=s.dspMasks[i], value=s.dspValues[i];
     if ((!p25 && mask!=0U) || (mask & ~dspAllowed[i])!=0U || (value & ~mask)!=0U) {
       return invalidAnalog("DSP controls require an exact DP83825I group and owned encoding");
@@ -71,7 +73,7 @@ Status DP8382x::_validateAnalog(const AnalogSettings& s) const noexcept {
       return invalidAnalog("Retain all previously owned DSP controls");
     }
   }
-  const size_t cagc=group(DspControl::CAGC_MAPPING), current=group(DspControl::LINE_DRIVER_CURRENT);
+  const std::size_t cagc=group(DspControl::CAGC_MAPPING), current=group(DspControl::LINE_DRIVER_CURRENT);
   const uint16_t gainMask=s.dspMasks[cagc]&0xC000U;
   if ((gainMask!=0U && gainMask!=0xC000U) || (s.dspValues[cagc]&0xC000U)==0xC000U ||
       (s.dspMasks[current]!=0U && s.dspMasks[current]!=0xE0U) ||
@@ -183,8 +185,8 @@ uint16_t DP8382x::_analogVod3() const noexcept {
   if (_config.variant==Variant::DP83825I) { return _vodTrimWord; }
   if (!_analog.desiredValid || !_analog.desired.terminationOwned) { return 0x4A40; }
   const auto& s=_analog.desired;
-  return static_cast<uint16_t>((uint16_t{s.mdiTermination}<<12U)|(s.mdiTerminationEnable?0x0800U:0U)|
-      (uint16_t{s.mdixTermination}<<7U)|(s.mdixTerminationEnable?0x0040U:0U));
+  return static_cast<uint16_t>((uint32_t{s.mdiTermination}<<12U)|(s.mdiTerminationEnable?0x0800U:0U)|
+      (uint32_t{s.mdixTermination}<<7U)|(s.mdixTerminationEnable?0x0040U:0U));
 }
 bool DP8382x::_analogRowValue(uint8_t row,uint16_t& address,uint16_t& mask,uint16_t& value) const noexcept {
   if (row>=analogRows) { return false; }

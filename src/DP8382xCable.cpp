@@ -306,7 +306,7 @@ uint16_t DP8382x::_cableValue(uint8_t field) const noexcept {
   }
 }
 MdioBatch DP8382x::_cableBatch() const noexcept {
-  const auto modify = [this](uint16_t address, uint16_t mask, uint16_t value) {
+  const auto modify = [](uint16_t address, uint16_t mask, uint16_t value) {
     auto batch = _mmdBatch(address, FrameKind::READ, 0);
     batch.frameCount = 5;
     batch.frames[4] = {FrameKind::WRITE,0x0E,value,static_cast<uint16_t>(~mask),3}; return batch;

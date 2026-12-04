@@ -110,7 +110,7 @@ MdioBatch DP8382x::_p22ModeBatch() const noexcept {
       auto batch = _mmdBatch(0x17, FrameKind::READ, 0);
       const auto mask = modeMask(_config.interface);
       batch.frames[4] = {FrameKind::WRITE, 0x0E, requestedMode(_config),
-                         static_cast<uint16_t>(0x1FF3U & ~mask), 3, MODE_BITS | CLOCK_ROLE,
+                         static_cast<uint16_t>(0x1FF3U & ~uint32_t{mask}), 3, MODE_BITS | CLOCK_ROLE,
                          static_cast<uint16_t>(_p22PriorMode & (MODE_BITS | CLOCK_ROLE))};
       batch.frameCount = 5;
       return batch;

@@ -169,7 +169,7 @@ bool DP8382x::_qualityRowValue(uint8_t row,uint16_t& address,uint16_t& mask,uint
     case 3:
       address=0x0011;
       if (settings.tx100.owned) {
-        mask=0x0B00; value=static_cast<uint16_t>((settings.tx100.scramblerBypass?0x0800U:0U)|(uint16_t{settings.tx100.fifoDepthCode}<<8U));
+        mask=0x0B00; value=static_cast<uint16_t>((settings.tx100.scramblerBypass?0x0800U:0U)|(uint32_t{settings.tx100.fifoDepthCode}<<8U));
       }
       break;
     case 4: address=0x000A; if (settings.tx100.owned) { mask=4; value=settings.tx100.rxErrorDuringIdle?4:0; } break;
@@ -177,7 +177,7 @@ bool DP8382x::_qualityRowValue(uint8_t row,uint16_t& address,uint16_t& mask,uint
       address=0x001A;
       if (settings.tx10.owned) {
         mask=0x3E81;
-        value=static_cast<uint16_t>((settings.tx10.lowerThreshold?0x2000U:0U)|(uint16_t{settings.tx10.squelchCode}<<9U)|
+        value=static_cast<uint16_t>((settings.tx10.lowerThreshold?0x2000U:0U)|(uint32_t{settings.tx10.squelchCode}<<9U)|
             (settings.tx10.nlpDisable?0x0080U:0U)|(settings.tx10.jabberDisable?1U:0U));
       }
       break;

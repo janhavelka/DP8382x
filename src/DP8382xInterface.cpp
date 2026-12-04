@@ -389,7 +389,7 @@ MdioBatch DP8382x::_interfaceBatch() const noexcept {
     // Emit zero for the reserved read-only bits and read-clear FIFO flags.
     batch = _mmdBatch(address, FrameKind::READ, 0);
     batch.frames[4] = {FrameKind::WRITE, 0x0E, value,
-                       static_cast<uint16_t>(0x1FF3U & ~mask), 3, modeMask(_interface.desired.interface), modeBits(_interface.desired)};
+                       static_cast<uint16_t>(0x1FF3U & ~uint32_t{mask}), 3, modeMask(_interface.desired.interface), modeBits(_interface.desired)};
     batch.frameCount = 5;
     return batch;
   }

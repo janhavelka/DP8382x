@@ -320,7 +320,7 @@ bool DP8382x::_pinRowValue(uint8_t row,uint16_t& address,uint16_t& mask,uint16_t
   switch (row) {
     case 0:
       address=0x0025;
-      if (led0) { mask=0x0079; value=static_cast<uint16_t>((static_cast<uint16_t>(s.pins[0].source)<<3U)|1U); }
+      if (led0) { mask=0x0079; value=static_cast<uint16_t>((static_cast<uint32_t>(s.pins[0].source)<<3U)|1U); }
       if (s.led0SwapOwned) { mask|=0x0200; if (s.led0Swap) { value|=0x0200; } }
       break;
     case 1:

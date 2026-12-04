@@ -5,6 +5,7 @@
 # Preserve exact archived payloads and derived-text hashes.
 docs/reference/source/** -text -whitespace
 docs/reference/text/** -text -whitespace
+.github/ci/espidf.constraints.v6.1.txt -text
 
 # Keep research payloads and development checks out of the source archive.
 .github export-ignore

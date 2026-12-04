@@ -2,6 +2,7 @@
 #include <DP8382x/DP8382x.h>
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <vector>
 
 namespace {
@@ -222,12 +223,13 @@ void bist() {
     Bus b; Driver d; ready(d,b,Variant::DP83822I);
     auto o = settings(procedure); OperationToken t;
     CHECK(d.startBist(o,budget(),t).inProgress()); const auto setup = finish(d,b,t); CHECK(setup.status.ok());
-    const auto after = [&](size_t start,unsigned reg,unsigned word) {
+    const auto after = [&](std::size_t start,unsigned reg,unsigned word) {
       const auto first = b.trace.begin() + static_cast<std::ptrdiff_t>(start);
       const auto found = std::find_if(first,b.trace.end(),[&](const Frame& f) { return effect(f,reg,word); });
-      CHECK(found != b.trace.end()); return found == b.trace.end() ? b.trace.size() : size_t(found-b.trace.begin())+1;
+      CHECK(found != b.trace.end());
+      return found == b.trace.end() ? b.trace.size() : static_cast<std::size_t>(found - b.trace.begin()) + 1U;
     };
-    size_t index = after(0,31,0x8000); index = after(index,0,0x2100);
+    std::size_t index = after(0,31,0x8000); index = after(index,0,0x2100);
     if (procedure == BistProcedure::ANALOG_GUIDE) {
       index = after(index,22,0x0108); index = after(index,0x030B,0x3380); index = after(index,22,0x3108);
     } else index = after(index,22,procedure == BistProcedure::PARTNER_GUIDE ? 0x7100 : 0x0110);
@@ -371,7 +373,7 @@ void sweep(const Scenario& s, Stage stage) {
   const auto normal = finish(initial,base,t);
   CHECK(normal.status.ok() || (s.guide == BistProcedure::ANALOG_GUIDE && stage == Stage::STOP));
   CHECK(!base.trace.empty());
-  for (size_t cut = 0; cut < base.trace.size(); ++cut) for (const bool possible : {false,true}) {
+  for (std::size_t cut = 0; cut < base.trace.size(); ++cut) for (const bool possible : {false,true}) {
     Driver d; Bus b; beginStage(d,b,s,stage,t); b.fail = int(cut); b.uncertain = possible;
     const auto r = finish(d,b,t);
     CHECK(r.status.is(Err::MDIO_TIMEOUT) && !r.persistentRestored && b.trace.size() == cut + 1U);

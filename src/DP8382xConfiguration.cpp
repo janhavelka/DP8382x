@@ -39,7 +39,7 @@ Status configTimeout(TimeoutDetail detail) noexcept {
 
 uint16_t advertisementWord(const LinkSettings& settings) noexcept {
   // SNLS647I table 8-23: API abilities occupy bits 0..3; wire abilities 5..8.
-  return static_cast<uint16_t>(0x0001U | (uint16_t{settings.advertisement.technologyMask} << 5U) |
+  return static_cast<uint16_t>(0x0001U | (uint32_t{settings.advertisement.technologyMask} << 5U) |
       (settings.advertisement.symmetricPause ? cmd::MASK_ANAR_SYMMETRIC_PAUSE : 0U) |
       (settings.advertisement.asymmetricPause ? cmd::MASK_ANAR_ASYM_PAUSE : 0U) |
       (settings.advertisement.remoteFault ? cmd::MASK_ANAR_REMOTE_FAULT : 0U));
@@ -53,7 +53,7 @@ uint16_t cr1Word(const LinkSettings& settings) noexcept {
   // SNLS505H table 8-10. The timer codes are encodings, not durations in us.
   return static_cast<uint16_t>((settings.crossover.robust ? cmd::MASK_CR1_ROBUST_MDIX : 0U) |
       (settings.crossover.fast ? 0x0040U : 0U) | (settings.fastAutoNegotiation ? 0x0010U : 0U) |
-      (uint16_t{settings.fastAutoNegotiationCode} << 2U));
+      (uint32_t{settings.fastAutoNegotiationCode} << 2U));
 }
 
 uint16_t swapWord(const CrossoverSettings& crossover) noexcept {

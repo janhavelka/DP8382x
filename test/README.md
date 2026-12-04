@@ -10,7 +10,7 @@ The two Clang configurations run independently. The six required jobs use Ubuntu
 | GCC 13 Release | Portable and variant suites, compiled CLI, pinned SDK host tests, the C11 register encoding probe and both separate tests-OFF link consumers. |
 | Clang 18, address and undefined behavior | The e_, ai_, ae_, p22_ and p25_ CTest groups, selected driver and owner tests, concurrent frame reception and console output, both link consumers and the two-instance application. Leak detection is enabled. |
 | Clang 18, thread | The same tests and applications with the thread sanitizer. |
-| Documentation | Reference and ledger checks, original DP83822 and DP83825I PDF tables with PyMuPDF 1.27.2.2, version drift, Python discovery and Doxygen 1.17.0 with its negative fixtures. |
+| Documentation | Reference and ledger checks, original DP83822 and DP83825I PDF tables with PyMuPDF 1.27.2.2, version drift, Python discovery and Doxygen 1.13.2 with its negative fixtures. |
 | Package | A Git archive of the tested commit, the extracted portable application and the relocated installed consumer. The checker records the actual compiler, CMake and Ninja paths and versions. |
 | ESP32-P4 firmware | ESP-IDF v6.1 with the esp-15.2.0_20251204 RISC-V toolchain, CMake 4.0.3 and Ninja 1.12.1 builds the basic and owner examples with their board gates closed, the adapter-link fixture, and a separate basic example from the export. |
 

@@ -3,6 +3,8 @@
 #include <DP8382x/DP8382x.h>
 #include <DP8382x/CommandTable.h>
 
+#include <cstddef>
+
 namespace DP8382x {
 namespace {
 struct RecipeWord { uint16_t address; uint16_t value; };
@@ -43,7 +45,7 @@ constexpr RecipeWord MODE_EEE[] = {
 };
 constexpr RecipeWord MODE_END[] = {{0x033D,0x8110},{0x031B,0x0048},{0x001F,0x4000}};
 
-RecipeWord modeRow(FunctionalMode mode, size_t index) noexcept {
+RecipeWord modeRow(FunctionalMode mode, std::size_t index) noexcept {
   if (index < std::size(MODE_PREFIX)) {
     auto row = MODE_PREFIX[index];
     if (row.address == 0x0404 && mode == FunctionalMode::POWER_OPTIMIZED) { row.value = 0; }

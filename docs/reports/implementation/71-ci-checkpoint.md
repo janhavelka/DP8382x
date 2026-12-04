@@ -1498,3 +1498,28 @@ The earlier Windows receipt recorded 655/655 CTests on the retained host
 inputs. Two new local build attempts stopped in the SDK dependency scan at
 its 15-second per-process limit. The current workflow records its own host
 and SDK verification separately.
+
+## First hosted run findings
+
+The first push run for `23c567bd327a02992e7562a8485fd9cdf857b53b` exposed
+nonportable size-type names and signed integer promotions in the register-word
+construction. The size types are now explicit and unsigned shifts are done at
+the intended width before narrowing to the wire word. The test warnings remain
+enabled. [First hosted run](https://github.com/janhavelka/DP8382x/actions/runs/47335699744)
+
+The P4 job also found a changed response at Espressif's rolling v6.1 Python
+constraints URL. It expected SHA-256
+`192e8c82a7890164a4e8fe6fafe8423a47f6042c84b5f6a500a003640ae4d32b`
+and the 2026-12-04 download measured
+`32fd032374e9a926fbfc633962b021f46f4702ce1aea860e94953e2879328f65`.
+CI now copies the original 16,253-byte constraints file from the 2026-11-13
+side-by-side installation cache. Its metadata names Espressif release/v6.1
+at `baf4889fa2488afeff5210a53e16e7e3277b8b10`. This input stays under
+`.github/ci/`, outside source archives. The workflow verifies its original
+digest before and after the pinned SDK installer uses it. An installer refresh
+resolves the exact constraints base URL to that local snapshot. [Espressif constraints endpoint](https://dl.espressif.com/dl/esp-idf/espidf.constraints.v6.1.txt)
+
+Doxygen 1.17.0 generated links to the missing destructor member-index anchor
+`functions_~.html#index_~` on hosted Linux. The documentation job now uses
+the pinned 1.13.2 release already exercised locally. The strict generated-link
+check and both negative fixtures remain enabled.

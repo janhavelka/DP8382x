@@ -2,6 +2,7 @@
 #include <DP8382x/DP8382x.h>
 
 #include <array>
+#include <cstddef>
 #include <vector>
 
 namespace {
@@ -22,7 +23,7 @@ struct Bus {
   int failFrame{-1}, deniedCall{-1}, releaseCall{-1}, corruptFrame{-1};
   bool ambiguous{}, invalidReceipt{}, bootFiber{true};
   uint16_t corruptMask{0x2041};
-  std::vector<size_t> callStarts;
+  std::vector<std::size_t> callStarts;
   void reset() {
     c22.fill(0); vendor.fill(0);
     c22[0] = 0x2100;
@@ -169,7 +170,7 @@ void vectors() {
       CHECK(d.startVerify(budget(), t).inProgress());
       const auto verified = finish(d, b, t);
       CHECK(verified.status.ok() && !verified.mutationAttempted);
-      for (size_t i = first; i < b.trace.size(); ++i) {
+      for (std::size_t i = first; i < b.trace.size(); ++i) {
         CHECK(b.trace[i].kind == FrameKind::READ || b.trace[i].reg == 13 ||
               (b.trace[i].reg == 14 && b.trace[i].target == 14));
       }
@@ -262,7 +263,7 @@ void opticalInterfaceOwnership() {
       const auto first = b.trace.size();
       CHECK(!initialize(d, b, ResetKind::HARD) && !d.isInitialized());
       CHECK(b.vendor[0x0462] == 0);
-      for (size_t i = first; i < b.trace.size(); ++i) {
+      for (std::size_t i = first; i < b.trace.size(); ++i) {
         CHECK(b.trace[i].kind != FrameKind::WRITE || b.trace[i].target != 0x0462);
       }
     }

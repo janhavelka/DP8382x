@@ -2,6 +2,7 @@
 #include "support/FakeController.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -704,7 +705,7 @@ void testScan() {
     const auto receipt = observed.transportSnapshot();
     CHECK(receipt.totalBatches == 1U && receipt.attemptedFrames == static_cast<uint32_t>(phase + 1));
     CHECK(receipt.completedFrames == static_cast<uint32_t>(phase));
-    CHECK(receipt.lastBatch.frames[static_cast<size_t>(phase)].effectPossible);
+    CHECK(receipt.lastBatch.frames[static_cast<std::size_t>(phase)].effectPossible);
     CHECK(observed.healthSnapshot().totalFailures == 0U);
     CHECK(!failed.locked && failed.releases == 1U);
   }

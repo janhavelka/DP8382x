@@ -164,7 +164,7 @@ void vectors() {
       const bool high=polarity==LedPolarity::ACTIVE_HIGH,force=drive!=LedDrive::NORMAL,value=drive==LedDrive::HIGH;
       if(pin==0)CHECK(b.words[24]==static_cast<uint16_t>((0xF96DU&0xFF6DU)|(high?0x80U:0U)|(force?0x10U:0U)|(value?2U:0U)));
       else { const unsigned shift=pin==1?0U:4U;const uint16_t bits=static_cast<uint16_t>((high?4U:0U)|(force?1U:0U)|(value?2U:0U));
-        CHECK(b.ext[0x469]==static_cast<uint16_t>(0xFF88U|(uint16_t{bits}<<shift))); }
+        CHECK(b.ext[0x469]==static_cast<uint16_t>(0xFF88U|(uint32_t{bits}<<shift))); }
       CHECK((b.ext[0x469]&0xFF88U)==0xFF88U);
     }
   // Source/value preparation precedes clock release and mux reassignment;

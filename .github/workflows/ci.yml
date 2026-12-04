@@ -114,17 +114,17 @@ jobs:
           python tools/package_process.py --timeout 120 --output-limit 65536 python -m pip --isolated install --disable-pip-version-check --no-index --no-deps --force-reinstall "$RUNNER_TEMP/$wheel"
           python -c "import pymupdf; print('PyMuPDF', pymupdf.VersionBind); raise SystemExit(pymupdf.VersionBind != '1.27.2.2')"
           python tools/package_process.py --timeout 600 python -B test/check_ci_python.py
-      - name: Verify Doxygen 1.17.0 and run the documentation checker
+      - name: Verify Doxygen 1.13.2 and run the documentation checker
         run: |
           curl --fail --location --silent --show-error --max-time 120 --max-filesize 134217728 \
-            https://github.com/doxygen/doxygen/releases/download/Release_1_17_0/doxygen-1.17.0.linux.bin.tar.gz \
+            https://github.com/doxygen/doxygen/releases/download/Release_1_13_2/doxygen-1.13.2.linux.bin.tar.gz \
             --output "$RUNNER_TEMP/doxygen.tar.gz"
-          echo "75419ef4f446fc1c24ef12514b574e66e898ee6f527c6ae2ad84f91a905823c2  $RUNNER_TEMP/doxygen.tar.gz" | sha256sum --check --strict
+          echo "f2c0a349403bc5b5ade3f501301e32b49ea31b3182666954bc398452fbc0dd1c  $RUNNER_TEMP/doxygen.tar.gz" | sha256sum --check --strict
           mkdir "$RUNNER_TEMP/doxygen"
           python tools/package_process.py --timeout 120 --output-limit 65536 tar -xzf "$RUNNER_TEMP/doxygen.tar.gz" -C "$RUNNER_TEMP/doxygen" --strip-components=1
           version=$("$RUNNER_TEMP/doxygen/bin/doxygen" --version)
           echo "Doxygen $version"
-          test "${version%% *}" = 1.17.0
+          test "${version%% *}" = 1.13.2
           PATH="$RUNNER_TEMP/doxygen/bin:$PATH" python tools/package_process.py --timeout 480 --output-limit 65536 python tools/check_doxygen.py --supervised
 
   package:
@@ -175,12 +175,14 @@ jobs:
           python tools/package_process.py --timeout 30 --output-limit 65536 git --no-optional-locks -C "$sdk" diff --exit-code --name-status --ignore-submodules=untracked HEAD --
           mkdir -p "$IDF_TOOLS_PATH"
           constraints="$IDF_TOOLS_PATH/espidf.constraints.v6.1.txt"
-          curl --fail --location --silent --show-error --max-time 120 --max-filesize 16253 \
-            https://dl.espressif.com/dl/esp-idf/espidf.constraints.v6.1.txt --output "$constraints"
+          # A fresh copy selects the SDK installer's normal one-day cache path.
+          install -m 0644 .github/ci/espidf.constraints.v6.1.txt "$constraints"
           checksum="192e8c82a7890164a4e8fe6fafe8423a47f6042c84b5f6a500a003640ae4d32b  $constraints"
           echo "$checksum" | sha256sum --check --strict
           echo 'esptool==5.6.0' > "$RUNNER_TEMP/esptool-constraint.txt"
-          PIP_CONSTRAINT="$RUNNER_TEMP/esptool-constraint.txt" PIP_PROGRESS_BAR=off python tools/package_process.py --timeout 900 bash "$sdk/install.sh" esp32p4
+          IDF_MIRROR_PREFIX_MAP="^https://dl[.]espressif[.]com/dl/esp-idf$,file://$GITHUB_WORKSPACE/source/.github/ci" \
+            PIP_CONSTRAINT="$RUNNER_TEMP/esptool-constraint.txt" PIP_PROGRESS_BAR=off \
+            python tools/package_process.py --timeout 900 bash "$sdk/install.sh" esp32p4
           echo "$checksum" | sha256sum --check --strict
           python tools/package_process.py --timeout 240 python "$sdk/tools/idf_tools.py" --non-interactive install cmake@4.0.3 ninja@1.12.1
           source "$sdk/export.sh"
