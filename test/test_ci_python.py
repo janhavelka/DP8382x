@@ -5,7 +5,8 @@ import unittest
 
 from unittest.mock import patch
 
-from check_ci_python import DiscoveryResult, PDF_METHODS, check_compiled, check_discovery, package_methods
+from check_ci_python import DiscoveryResult, PDF_METHODS, check_compiled, check_discovery, discovery_requirements
+import test_hil_artifacts
 import test_package_payload
 
 
@@ -13,16 +14,16 @@ class CiPythonTests(unittest.TestCase):
     def test_equal_skip_counts_with_different_dispositions(self):
         result = DiscoveryResult(io.StringIO(), True, 0)
         expected = CiPythonTests("test_both_original_pdf_methods_must_pass")
-        packages = package_methods()
-        result.passed.update(PDF_METHODS | packages)
+        requirements = discovery_requirements()
+        result.passed.update(*requirements.values())
         skips = {expected.id(): "requires fixture"}
         result.addSkip(expected, "requires fixture")
-        check_discovery(result, skips, packages)
+        check_discovery(result, skips, requirements)
         for case, reason in [(self, "requires fixture"), (expected, "missing dependency")]:
             with self.subTest(case=case.id(), reason=reason):
                 result.skipped = [(case, reason)]
                 with self.assertRaisesRegex(ValueError, "unexpected skips"):
-                    check_discovery(result, skips, packages)
+                    check_discovery(result, skips, requirements)
 
     def test_both_original_pdf_methods_must_pass(self):
         result = DiscoveryResult(io.StringIO(), True, 0)
@@ -30,25 +31,36 @@ class CiPythonTests(unittest.TestCase):
             with self.subTest(omitted=omitted):
                 result.passed = PDF_METHODS - {omitted}
                 with self.assertRaisesRegex(ValueError, omitted):
-                    check_discovery(result, {}, package_methods())
+                    check_discovery(result, {}, discovery_requirements())
 
     def test_discovery_omitting_package_cases_fails(self):
+        self.check_filtered_discovery(test_package_payload, "package checks", [
+            test_package_payload.PackagePayloadTests("test_member_count_bound"),
+            test_package_payload.PackageChildTests("test_child_combined_output_cap"),
+        ])
+
+    def test_discovery_omitting_artifact_cases_fails(self):
+        self.check_filtered_discovery(test_hil_artifacts, "HIL artifact checks", [
+            test_hil_artifacts.EvidenceTests("test_failure_dominates_and_incomplete_cannot_pass"),
+        ])
+
+    def check_filtered_discovery(self, module, group, omitted):
         loader = unittest.TestLoader()
-        single = test_package_payload.PackagePayloadTests("test_member_count_bound")
-        # A module can return a successful empty or partial suite from load_tests.
-        for selected in ([], [single]):
-            with self.subTest(selected=selected), patch.object(
-                test_package_payload, "load_tests", return_value=unittest.TestSuite(selected), create=True
+        cases = [case for suite in loader.loadTestsFromModule(module) for case in suite]
+        # A load_tests hook can return an empty suite or silently omit just one method.
+        selections = [[]] + [[case for case in cases if case.id() != missing.id()] for missing in omitted]
+        for selected in selections:
+            with self.subTest(group=group, selected=len(selected)), patch.object(
+                module, "load_tests", return_value=unittest.TestSuite(selected), create=True
             ):
-                required = package_methods()
-                self.assertIn(single.id(), required)
-                self.assertIn("test_package_payload.PackageChildTests.test_child_combined_output_cap", required)
+                requirements = discovery_requirements()
+                self.assertEqual(requirements[group], {case.id() for case in cases})
                 result = DiscoveryResult(io.StringIO(), True, 0)
-                result.passed.update(PDF_METHODS)
-                for case in loader.loadTestsFromModule(test_package_payload):
+                result.passed.update(*(ids for name, ids in requirements.items() if name != group))
+                for case in loader.loadTestsFromModule(module):
                     result.addSuccess(case)
-                with self.assertRaisesRegex(ValueError, "missing passing package checks"):
-                    check_discovery(result, {}, required)
+                with self.assertRaisesRegex(ValueError, f"missing passing {group}"):
+                    check_discovery(result, {}, requirements)
 
     def test_compiled_method_must_finish_in_its_own_registration(self):
         methods = {"first": {"mod.Suite.test_first"}, "second": {"mod.Suite.test_second"}}

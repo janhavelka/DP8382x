@@ -65,18 +65,28 @@ def fixture_methods():
     return methods
 
 
-def package_methods():
-    """List package checks directly from both classes, independently of module discovery."""
-    from test_package_payload import PackageChildTests, PackagePayloadTests
-
+def declared_methods(*case_types):
+    """Collect test IDs from each required class before module discovery can filter them."""
     methods = set()
     loader = unittest.TestLoader()
-    for case_type in (PackagePayloadTests, PackageChildTests):
+    for case_type in case_types:
         names = loader.getTestCaseNames(case_type)
         if not names:
-            raise ValueError(f"empty package test class: {case_type.__name__}")
+            raise ValueError(f"empty test class: {case_type.__module__}.{case_type.__name__}")
         methods.update(case_type(name).id() for name in names)
     return methods
+
+
+def discovery_requirements():
+    """Identify the PDF comparisons, package checks and runner artifact checks CI must execute."""
+    from test_hil_artifacts import EvidenceTests
+    from test_package_payload import PackageChildTests, PackagePayloadTests
+
+    return {
+        "PDF comparisons": PDF_METHODS,
+        "package checks": declared_methods(PackagePayloadTests, PackageChildTests),
+        "HIL artifact checks": declared_methods(EvidenceTests),
+    }
 
 
 class DiscoveryResult(unittest.TextTestResult):
@@ -91,14 +101,13 @@ class DiscoveryResult(unittest.TextTestResult):
         self.passed.add(test.id())
 
 
-def check_discovery(result, expected_skips, required_package):
-    """Require passing PDF and package checks and exactly the independently routed skips."""
+def check_discovery(result, expected_skips, requirements):
+    """Require a passing outcome for each named check and account for every skip."""
     if not result.wasSuccessful() or result.expectedFailures:
         raise ValueError("unbuilt discovery contained failing tests")
-    if missing := PDF_METHODS - result.passed:
-        raise ValueError(f"missing passing PDF comparisons: {sorted(missing)}")
-    if missing := required_package - result.passed:
-        raise ValueError(f"missing passing package checks: {sorted(missing)}")
+    for group, methods in requirements.items():
+        if missing := methods - result.passed:
+            raise ValueError(f"missing passing {group}: {sorted(missing)}")
     skips = {test.id(): reason for test, reason in result.skipped}
     if skips != expected_skips or len(skips) != len(result.skipped):
         raise ValueError(f"unexpected skips: {sorted(skips.items() - expected_skips.items())}; "
@@ -167,12 +176,12 @@ def main():
         skips = {case: REGISTRATIONS[name][0] for name, cases in methods.items() for case in cases}
         if sys.platform != "win32" or sys.implementation.name != "cpython":
             skips[WINDOWS_PIPE] = "exercises CPython's Windows child pipe handles"
-        required_package = package_methods()
+        requirements = discovery_requirements()
         suite = unittest.defaultTestLoader.discover(str(test_dir))
         result = unittest.TextTestRunner(verbosity=2, resultclass=DiscoveryResult).run(suite)
-        check_discovery(result, skips, required_package)
-        print(f"Verified both PDF comparisons, {len(required_package)} package checks "
-              f"and {len(skips)} expected discovery skips.")
+        check_discovery(result, skips, requirements)
+        coverage = ", ".join(f"{len(methods)} {group}" for group, methods in requirements.items())
+        print(f"Verified {coverage} and {len(skips)} expected discovery skips.")
 
 
 if __name__ == "__main__":

@@ -93,9 +93,11 @@ The checker stops the Windows job or the POSIX process group on exit. On POSIX
 the build tools and their children must stay in the group started by the checker.
 
 From the development checkout, `python -B test/check_ci_python.py` runs the
-Python discovery checks. It requires a passing result for each archive and
-child-process test declared in `test/test_package_payload.py`. A discovery
-filter that omits either suite or an individual method fails the check.
+Python discovery checks. It requires a passing result for every archive and
+child-process test in `test/test_package_payload.py` and every runner artifact
+test in `test/test_hil_artifacts.py`. The latter exercise transcript integrity,
+manifest writes and verdicts using temporary files. If discovery omits a suite
+or an individual method, the checker names the missing tests and exits with an error.
 
 On Windows, link the archive's board-disabled ESP32-P4 example using the same
 checker and the pinned side-by-side SDK. Choose an existing short work parent.
