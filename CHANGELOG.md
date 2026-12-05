@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Document thirteen physical decision cases for PHY features and timing,
+  including the two EEE trials, cable references and independent instrument
+  evidence. Physical cases executed to date: zero.
+
 - Document first-board admission and boot, link, traffic and recovery cases.
   The saved board pin map differs from the examples and the PHY supply is
   unresolved. Physical qualification remains blocked.

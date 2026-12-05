@@ -90,6 +90,13 @@ They cannot qualify the cable, signals, timing, packet generator, power or
 wake behavior of a real board. Stock native feature cases are BLOCKED
 before stimulus. Their instrument requirements and controlled procedures
 are in the [feature fixture guide](hardware-validation.md#feature-fixtures).
+Q1–Q19 labels identify qualification decisions. Use the actual registered
+case name for runner execution. For example, `wol-magic` in the compiled
+fixture can prove the replay and restoration checks, while Q3 also needs
+a known packet and a measured wake level. Q4 has CLI access to LEDCR but
+still needs a replayable case and a correlated physical MDIO trace.
+[Physical decision cases](hardware-validation.md#exact-part-decision-cases)
+
 The runner blocks an incompatible operating mode or interface before sending
 the fixture prelude. A feature case samples the ordinary link before stimulus
 and verifies the same link state, including partner ability when valid, after

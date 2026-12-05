@@ -286,6 +286,139 @@ The firmware fixture also services a held TDR through a stalled output queue
 and stops watch/stress with the actual partial count.
 [Finite soak commands and limits](hil-runner.md#finite-soak)
 
+## Feature, medium and timing qualification
+
+**BLOCKED. Physical cases executed: 0.** The following inventory and the
+[diagnostic and control case tables](#feature-fixtures) define the campaign.
+The first candidate after [board admission and cold boot](#first-physical-run)
+is Q4 on one identified DP83826IRHBR, revision 1 ENHANCED, copper RMII.
+It needs a released LED route, maintenance owner and decoded MDC/MDIO trace.
+The CLI has both Q4 commands. A registered plan that can replay their
+requests, observations and restoration is still needed for a Q4 runner pair.
+Other independently admitted fixtures can run their own rows. Record the
+ordering grade, package, revision, interface, medium and clock role for
+each result. The original I/E, revision-4 AI/AE, 825I and each 822 suffix
+have separate profiles. The stock native feature runner stops at admission.
+An independent bench case needs an owner and acquisition route qualified
+for its exact operations. The simulated selectors specify software coverage.
+
+### Case envelope
+
+Before each trial, bind one case and attempt to the runner revision, exact
+firmware Git/tree and image digest, SDK, console transport **and baud**
+(including applicability), boot cookie, nonce, request IDs and operation
+tokens where issued. Identify DUT/peer, ports, cables/terminations, probes,
+instrument model, calibration, bandwidth, sampling rate, thresholds, trigger,
+timebase and measurement uncertainty. Record the trace storage ID and the
+common trigger or timed bus edge that aligns it to the request.
+
+Start with the MAC fenced, conflicting pin users released, entry link and
+owned settings read back, one destructive collector and a saved peer/fixture
+configuration. Use one attempt per listed stimulus, termination, direction
+or strap combination. Unless the row needs a separately budgeted procedure,
+plan a 30 s session with at most 20 s active, 3 s cleanup and 2 s finalization.
+For long acquisitions, freeze a sufficient finite bound and sample count
+for each trial, including stop and restoration, **before** admission.
+These are session budgets. Apply the exact-part electrical limits separately.
+Retain timeouts, partial raw words and any uncertain writes. Stop the
+stimulus, execute the authorized recovery under its own budget and verify
+entry profile (including mirror bits), clocks, route, observer, link,
+peer and cable before releasing the MAC. Record primary and restoration
+verdicts independently. Failed or unproved restoration precludes PASS.
+
+Keep exactly the runner's `<run>.txt` and `<run>.json` per attempt, with a
+fresh name for each retry. Replay the JSON with `verify-artifacts` to check
+schema, transcript length/SHA-256, correlations and worst-case verdict.
+Keep calibrated raw traces and independent measurements in the instrument
+record referenced by the run, including failed and interrupted attempts.
+The physical verdict also requires the measurements specified below.
+[Runner artifact contract](hil-runner.md#files-and-exit-status)
+
+### Exact-part decision cases
+
+Each row is **NOT RUN**. Register literals such as 04D1, 108B, 1981 and
+1181 are hexadecimal. The literals apply to the original DP83826
+unless a different exact part is named. The source and interpretation are
+in the [TI feature tables](reference/library-ti-features.md) and
+[section 8 decision record](prompts/REMAINING_PROMPTS_AUDIT.md#8-physical-qualification-cases-to-add).
+
+| Case | Fixture, stimulus and deciding evidence |
+| --- | --- |
+| Q1, EEE wire offsets and peer | Run the [two separate Q1 trials](#q1-wire-probe-and-peer-trial). The no-partner probe has a restricted read set. The partner trial needs an EEE-capable peer and sole destructive collector. |
+| Q2, forced TX LPI | With a resolved 100/full EEE peer, drain/fence TX and pre-arm a line or peer LPI observer. Confirm the request at 04D1 (expected 108B for the selected profile), independently observe TX LPI and exit after the typed stop. Measure first permitted traffic and peer receipt after wake. At 100 Mbit/s the datasheet gives nominal sleep 210 µs, quiet 20 ms, wake 36 µs and refresh 200 µs. A guaranteed wake deadline needs its own bound. |
+| Q3, WoL level and reset | With an admitted level output and captured matching Magic Packet for 11:22:33:44:55:66, verify assertion. Compare RXFCFG1 neutral 1981 then acknowledge 1181 while probing the level. If neutral clears it, stimulate again before testing acknowledgement. Record bit 0 separately across identified resets. Use a nonmatching control, a known packet source and the single RXFS/MISR collector. In pulse mode measure each selected width at the loaded pin (8/16/32/64 cycles at 125 MHz). Record raw RXFS[7] on a known SFD error. Programming an SFD detection control is BLOCKED pending exact-part TI clarification of the RXFCFG1[13] reference. Keep reserved bit 13 untouched. |
+| Q4, LEDCR alias | Capture the initial direct word and blink field. Select a different legal blink code under maintenance. Capture the complete locked `modifyMmd(31,0x0018,...)` and the distinct direct `readClause22(0x18)`. Compare selected and preserved stable fields, restore the saved code and repeat the direct read. Record frame order and values. Reapply and verify any previously owned pin profile and its trust before releasing maintenance. A matching alias read alone leaves the direct comparison open. |
+| Q6, power pin | On an ENHANCED fixture with separately drivable pin 21, exclude an IRQ output conflict and keep independent management/console available. Verify the software power-down request is clear at entry. Capture pin assertion/release, current, clocks and BMCR[11] before, during and after release. Record software power intent and observed state separately. Verify signal release, original power state and working link. Deep-power entry on the original part remains gated by its unresolved exit. |
+| Q7, cable | On the same measured cables run SNLA428 table 2-1 transmit-A and the SNLS647I datasheet raw tuning as separate trials for known opens and shorts, plus a matched termination. Isolate or prove the far end quiet. Record length, pair, propagation delay and uncertainty independently, exact tuning, busy/done/fail freshness, peak words and polarity. Compare only a valid selected-recipe distance with the measured length and declared tolerance. Require link down before manual TDR. Keep the link observation separate from cable distance. Record stale, failed and inconclusive captures without assigning metres. For a live-peer preflight rejection verify zero trigger writes. Use the documented HARD exit and separately verified replay for each admitted capture. [Cable fixture and two recipes](cable.md) |
+| Q8, loopback | Use a known/captured frame train, MAC-side return and 100 Ω termination for analog, then an identified 100/full peer supplying and observing reverse traffic. Compare each mode with and without the digital restart from identical restored entry states. Record exact sequence, frame count, payload/CRC, loss and MDIO evidence. The stock original-part procedure includes restart. The comparison arm needs its own source-reviewed maintenance route. [Loopback restrictions](loopback.md) |
+| Q9, IRQ and wake selector | Probe the admitted INT pad and raw pin level from event assertion through service/clear to distinguish level from pulse. Induce the same identified cause with its enable clear, then enable and service, recording when any destructive configuration reads occur. Compare latched MISR event, mask and pin before/after. Record whether RXFS[12]=0 is retained with RXFCFG1[7]=1, using the single collector and a known independent stimulus. Restore masks, selector and pin ownership. |
+| Q12, LED0 | Hold other LED source, drive, strap and load conditions fixed. Record PHYCR[5] and probe LED0 (pin 30) under known link/activity stimulus for each obtainable setting. Compare actual source and polarity. MLEDCR[6:3] selects LED0. On original I/E, LEDCFG[7:4], [11:8], [15:12] select LED1/2/3 respectively. Record BASIC fixed-low and ENHANCED observations separately. PHYCR[5] has no admitted production setter. Unavailable settings leave the dependency unresolved. [Pin assignments](led-gpio.md) |
+| Q16, receive error count | Establish a fresh counter baseline and quiet control per trial. Use valid carrier with RXDV asserted, outside MII loopback. Inject one invalid-symbol event per independently counted receive interval at each boundary in hex (7F/80, FF/100, 7FFF/8000). Suppress competing consumers. Capture RECR and associated half-full evidence in the single collector, then read again without injection to test read-clear. Keep raw values, saturation/threshold ambiguity and exact injected counts. |
+| Q17, RMII FIFO | With a controlled clock offset in both directions, capture actual reference frequency/offset and traffic length/rate. Record RCSR[3:2] after reset, before and after the induced overflow/underflow and on a second collector read without stimulus. Repeat the event to show rearm. Establish polarity against the independently observed fault. Restore the nominal clock and verify the link. |
+| Q18, FLD straps | Use a strap-selectable board and identified PORs in BASIC and ENHANCED. Capture the levels in the sampling window, SORs and first CR3 low nibble **before configuration writes** for each identified strap setting. Restore straps and power sequence and verify the baseline POR. [FLD policy](quality.md) |
+| Q19, compliance | With the MAC stopped, the selected MDI/MDIX load, calibrated differential scope and compliance fixture, capture the named 10/100 stimulus and verify CR1[5]=1 through forced operation. SNLA266B scripts omit that setting. Compare waveform and timing with the selected test's load, template and limits. Retain instrument setup and raw traces. A 100 Ω informative TP_IDL measurement alone cannot qualify required load/template cases. End stimulus, HARD/reapply as prescribed and verify ordinary traffic. COUNT100 remains source-gated. [Electrical sessions](electrical.md) |
+
+### Q1 wire probe and peer trial
+
+Use an exclusive, separately granted literal-probe fixture. The generic raw
+API rejects EEE writes. Start with a hard reset and no partner. Keep all
+background consumers fenced. **Never read 3.1 or 3.22 during the probe**
+(DEVAD 3 offsets 0x0001 and 0x0016).
+Record every raw word, frame completion and error. The tuples below give
+decimal DEVAD and hexadecimal offset.
+
+1. Read (3,0014), (3,1014), (7,003C) and (7,203C). Write (7,003C)=0002
+   and read both advertisement offsets. Only if the completed low readback
+   differs from 0002, write (7,203C)=0002 and read both again.
+2. If low capability and low advertisement both equal 0002, low works. If
+   both low checks fail and the full capability and advertisement checks
+   succeed, retain the evidence for a constant-table correction. If only
+   one low check passes, write (31,04D1)=008B, repeat the low reads and
+   stay blocked. The enable check tests the possibility raised by DP83822
+   table 8-133 that the fields are ignored while EEE is disabled. If
+   neither mapping works, stay blocked for TI. An incomplete
+   transfer leaves the comparison inconclusive.
+3. End the probe with a hard reset and separately verify restoration. Close
+   only the observed capability and advertisement offsets for this part.
+4. In a separate configured 100/full AN trial, require (7,003D)[1], peer
+   evidence that the DUT advertised EEE, and collector (3,0001)[10] while
+   the peer sends LPI. (3,0016) wake-fault behavior remains source-implied
+   until a known wake fault is produced. Stop the peer stimulus and verify
+   restored DUT and partner settings.
+
+### Medium, clocks and frame evidence
+
+For each supported BIST/generator/checker/loopback selection in the tables
+below, use a known external frame count or known error injection and capture
+at the claimed observation point. Record lock, counter mode, interval,
+wrap/saturation and payload observations. Include working, disconnected and
+indeterminate diagnostic outcomes where supported. For WoL filters capture
+positive and negative packets independently, including bad CRC, wrong address
+and synthetic wrong password as applicable. Measure wake indication and
+acknowledgement on the routed pin. For PHY power/sleep, monitor current,
+reference, management availability and peer energy through entry and wake.
+Board power delivery and PoE are outside these claims.
+
+For reset, straps, clock and management timing, probe rails, XI/REF_CLK,
+RESET_N, MDC and MDIO at the PHY. Measure strap setup/hold, reset pulse,
+release to first valid access, MDC period/high/low and MDIO setup/hold at
+the applicable edges. On the original I/E, also measure MDC to PHY-driven
+MDIO on reads (0 to 13 ns). The PHY input setup and hold minima are 10 ns each
+under SNLS647I section 7.6. Compare against the exact grade's limits with
+uncertainty. For MII/RMII and supported DP83822 RGMII, capture clock and
+data in **both** directions with the configured phase and actual board load.
+Record rate, skew, setup/hold and delay for each claimed setting. An
+IF/HF optical trial requires its own identified optics, SD polarity,
+supported MAC-side interface and peer capture on loss and return.
+[Optical fixture gates](#dp83822if-and-hf-optical-fixtures)
+
+The P4 examples supply RMII software images. RGMII needs another suitable
+MAC fixture. Packet delivery and visible LEDs establish no fixed delay,
+electrical compliance or EtherCAT cycle/servo bound. Any deterministic
+latency claim needs a defined traffic profile, endpoints, calibrated common
+timebase, measured distribution and applicable limits. Keep these timing
+claims open for every unmeasured interface, board, temperature and grade.
+
 ## Feature fixtures
 
 Select a single diagnostic or control case using `--suite campaign --case ID`.

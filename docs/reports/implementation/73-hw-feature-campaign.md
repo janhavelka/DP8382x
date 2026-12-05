@@ -1,0 +1,136 @@
+# Prompt 73 — Feature, medium and timing qualification
+
+## Phase b, 5 December 2026
+
+**BLOCKED. Physical cases executed: 0.** No identified fixture meets the
+part, wiring, instrument, firmware and exact-operation grant for a physical
+row. The execution set remains PARTIAL. The lead retained fixture admission
+and interpretation on clean `main` at
+`a38b6bba3708ca3fb27625f32b43c7c332ecb668`, verified equal to
+`origin/main` by the wrapper. No ledger procedure has implementation stage 73.
+
+The [decision matrix](../../hardware-validation.md#exact-part-decision-cases)
+covers Q1/Q2/Q3/Q4/Q6/Q7/Q8/Q9/Q12/Q16/Q17/Q18/Q19. It uses the existing
+per-selector diagnostic, control, optical and grade-specific tables. Each
+physical trial requires a bounded stimulus, an independently observed
+quantity and a restoration verdict. Raw RXFS SFD-error acquisition remains
+available. Configuring an SFD detection control still needs exact-part TI
+clarification of the reserved RXFCFG1[13] reference.
+
+The first candidate after [prompt 72 board admission](72-hw-link-campaign.md#fixture-decision-5-december-2026)
+is Q4 on the original revision-1 DP83826IRHBR in ENHANCED copper RMII mode.
+Match the as-built board and flashed image, qualify a reset-silent console
+and decode MDC/MDIO at the PHY. Obtain a grant covering the maintenance
+write and restoration. The CLI has `registers modify 31 0x18 <mask> <value>`
+and `registers read c22 0x18`. Save the initial LEDCR word and managed pin
+profile. Use blink mask 0x0600 and a legal code different from entry.
+Verify both stable readbacks and restore the managed profile's trust.
+Before a runner trial, qualify a replayable Q4 plan for the exact route.
+The stock runner has no Q4 selector.
+
+## Current sources and fixture decision
+
+- The saved board checkout `EasyEDA/ESP32P4X-EasyEDA-PCB` was clean on
+  `main` at `d2b19f6722ae3a1e9674b69b083766db884926da`, 46 behind the
+  local `origin/main` at `dfd37301c39bc69a58be155048b843f150c6cdf4`.
+  Reopened that ref's `current/2026-11-16f-mcu-gnd-dsi-usb/final/erc-and-netlist.json`
+  and `docs/ethernet-mcu.md`. U5.30 is LED0/Strap2 on PHY_GREEN. U5.21
+  shares R19.1, with R19.2 on PHY_VDDIO_3V3. U1's REF_CLK/MDC/MDIO/reset
+  pins map to GPIO50/54/0/39. The examples' shared `BoardConfig.h` selects
+  44/40/39/54. The 3V3 feed, mirror configuration, actual LED/strap
+  loading and IRQ access still need independent electrical evidence.
+- The [accepted predecessor](72-hw-link-campaign.md#phase-d-acceptance-5-december-2026)
+  supplies two board-disabled P4 image pairs built from clean `414a038`
+  with ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`.
+  Both example entry points use UART0 and CONFIG_ESP_CONSOLE_UART_BAUDRATE,
+  115200 in both accepted sdkconfig files. Verify the actual transport and
+  baud for every firmware case. The simulated trial below uses host-stdio
+  with baud 0. No image was flashed or matched to an as-built assembly.
+- Checked the local original SNLS647I §7.6, table 8-39 and the LED and
+  wake field descriptions against [the feature source record](../../reference/library-ti-features.md).
+  SNLA428 table 2-1 and the datasheet raw tuning are separate Q7 trials.
+  SNLA423A's original-part reverse/analog procedures include digital restart.
+  SNLA266B requires the selected scope, fixture, loads and template for a
+  compliance result. Its 100 Ω informative TP_IDL test does not close Q19.
+  No exact-part clarification resolving the reserved SFD reference is recorded.
+- Reopened `examples/common/Dp8382xCli.cpp` and the command tables,
+  both P4 `main.cpp` entry points, `tools/dp8382x_hil_campaign.py`
+  (`feature_gate`), its diagnostics and controls modules, the artifact
+  verifier, `test/test_hil_features.py` and `test/cli/CMakeLists.txt`.
+  A native feature session stops before stimulus. A stock case ID, host
+  fixture grant or operator-supplied label cannot supply the physical route.
+  Reviewed the SDK launcher and CI definition. Prompt 71 retains the sole
+  remote run for this execution.
+
+Both sibling I2C worktrees were clean on `main`. Reopened each `AGENTS.md`,
+`include/<library>/<library>.h`, `src/<library>.cpp` and
+`examples/01_basic_bringup_cli/main.cpp` for ownership and cached health.
+
+| Sibling and revision | Runner evidence applied |
+| --- | --- |
+| TCA9548A `63b356afd6cb90642628e407548cacea3851aa96` | `tools/test_hil_artifacts.py` and `tools/tca9548a_hil.py` retain host provenance, distinguish a dry run and detect incomplete evidence. Use the PHY runner's paired transcript and replay schema. |
+| MB85RC `a9a83cafd6cd84cd41e7233332e854d9c32cde47` | `tools/hil_runner.py::payload_failure_reason/strict_failure_reasons` and `tools/test_hil_runner.py` require complete acquisition and explicit restoration. Apply those requirements to the PHY and the independently changed peer/fixture. The memory scratch-write procedure is specific to the FRAM. |
+
+Two fresh read-only reviewers used the current model for independent silicon
+and fixture/runner review. The lead checked their findings against SNLS647I
+§7.6 and table 8-39, the cable preflight, pin trust contract, CLI grammar
+and runner admission. The matrix now distinguishes valid link-down TDR from
+inconclusive captures, specifies controlled RXDV/error intervals and MDIO
+read delay, and records the Q4 replay and pin trust gates.
+
+## Focused offline checks
+
+On Windows with Python 3.12.10, the wrapper's existing Release fixture
+completed `wol-magic` and its required restoration. Fresh TXT/JSON replay
+passed in `host_protocol` scope. The pair contains 39 commands and 17,814
+transcript bytes, SHA-256
+`f5271563c012e234723db2f65600c5c0bbf7400790081f39fc4eec852dedd97b`.
+The declared compiled fixture uses synthetic firmware prefix `abcdef0`,
+unknown SDK/tree, DP83826I, RMII, address 1 and boot 1713212956.
+
+```powershell
+$fixture = 'C:/esp/build/dp8382x-loop/local-verification/host/test/cli/dp8382x_cli_fixture.exe'
+$case = @('--suite','campaign','--case','wol-magic','--target','host','--backend','sim-mdio',
+  '--variant','DP83826I','--interface','RMII','--address','1','--clock','simulated',
+  '--console','host-stdio','--baud','0','--firmware-prefix','abcdef0','--fixture-identity','abcdef0',
+  '--operating-mode','enhanced','--polling','exclusive','--board','compiled-fixture',
+  '--authorization','offline-simulation','--reinitialize')
+python -B -S tools/dp8382x_hil_runner.py run-fixture $fixture @case --out-dir build/p73-b --run simulated-wol
+python -B -S tools/dp8382x_hil_runner.py verify-artifacts build/p73-b/simulated-wol.json
+$groups = @('FeaturePlanTests','CompiledFeatureTests.test_primary_partial_capture_and_separate_stop',
+  'CompiledFeatureTests.test_retained_irq_prefix_and_failed_stop',
+  'CompiledFeatureTests.test_successful_typed_stop_does_not_cover_failed_link_readback',
+  'CompiledFeatureTests.test_timeout_with_output_pressure_keeps_primary_and_releases_cable')
+python -B -S test/test_hil_features.py --fixture $fixture --work-dir build/p73-b/checks @groups -v
+```
+
+Use a fresh run basename when repeating the first command. All eight
+focused tests passed. They check selector inventory, dispatch, native
+admission, partial acquisition, failed stop, readback and timeout handling.
+The inventory check accounted for all 19 decisions in audit section 8,
+with six in prompt 72 and thirteen here. `python -B tools/verify_references.py`
+passed for 29 payloads, 27 extracts and 2,760 local links in 296 Markdown
+files. All 14 newly added heading links resolved in a separate check.
+`python -B tools/verify_ledger.py` and `git diff --check` passed.
+`python -B -m unittest discover -s test -p test_p22_ledger.py -q` passed
+17/17 with original-PDF comparison. The analogous `test_cli_coverage.py`
+discovery passed nine tests and skipped the registered CTest comparison
+which requires the combined portable and pinned-driver build.
+
+| Evidence layer | Phase b result |
+| --- | --- |
+| Host | **PASS** for the focused offline tests and artifact replay. Current native acceptance belongs to the wrapper. |
+| Portable/package consumers | **NOT RUN** here. Previous accepted results belong to `414a038`. |
+| Pinned driver on host and SDK link | **NOT RUN** here. Prompt 72 passed 409/409 driver tests and both P4 links at `414a038`. Repeat both layers on the prompt 73 phase d acceptance revision. |
+| Remote CI | **NOT RUN** here. Six jobs passed at `9dbea9972dc41058bcfbad81177cd6cb1544c27b` in run 47338367682, attempt 1. |
+| Physical | **BLOCKED / NOT RUN** for every row. No port, power, packet, instrument or firmware operation. No physical artifacts. |
+
+README, CHANGELOG, the feature matrix, hardware/runner guides and progress
+row carry this disposition. The example guides, library code, Doxygen,
+public API and CI workflow need no edits because their behavior and board
+admission are unchanged. Phase c reviews the checked diff. For phase d,
+use the wrapper's exact-revision native acceptance receipt, repeat the
+offline checks above and the [pinned-driver, consumer and checkout SDK checks](72-hw-link-campaign.md#phase-d-acceptance-5-december-2026)
+with new prompt 73 build directories. Use `scripts\idf.cmd` and short
+owned directories under `C:\esp\build\dp8382x-loop` for both P4 images.
+Keep the physical gate open until an identified fixture yields measurements.

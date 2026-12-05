@@ -63,6 +63,14 @@ the same owner and verifies per-iteration evidence after interruption.
 The feature procedure rows below name their executable
 [diagnostic and control cases](hardware-validation.md#feature-fixtures).
 Raw collector and independent instrument requirements remain in that guide.
+The [physical decision cases](hardware-validation.md#exact-part-decision-cases)
+specify the outstanding measurements for EEE and forced LPI (Q1/Q2), wake
+configuration and acknowledgement (Q3), the LEDCR alias (Q4), PHY power
+(Q6), cable diagnostics and loopback (Q7/Q8), interrupt configuration
+(Q9), LED0 (Q12), the destructive counter and RMII collector (Q16/Q17),
+FLD straps (Q18) and compliance sessions (Q19). Each is **BLOCKED / NOT RUN**
+on hardware. The separate [fixture tables](hardware-validation.md#feature-fixtures)
+retain each implemented selector's applicable part, equipment and limits.
 
 This matrix summarizes the [authoritative ledger](registers/dp83826i.json),
 without duplicating its numeric map. All 35 families have complete source
@@ -199,7 +207,7 @@ In the owner column, each command points to the ledger field, write action or pr
 | `absent` / Unsupported exact-part interfaces and features | BASIC/ENHANCED | Research 3 / COMPLETE. Core 14 (ABSENT). Related 14. Gates None named. | Exact-part capability validation; Explicit source-backed rejection | No invented operation | `capabilities` | `result` | cli_processor_cached. Core: identity_policy, foundation_link | N/A. Exact part excludes these functions |
 | `identify` | BASIC/ENHANCED | Core 14. Gates none named. | readIdentity / identitySnapshot / capabilities | `identity` | `connection identity`, `connection probe`, `connection discover`, `capabilities` | `result`, `sample` (address and validity) | cli_fixture_transcript, cli_processor_routes, native_cli_discovery, native_cli_shared_silence. Core: identity_scan, identity_policy | 72 cold boot: identify both modes and strapped address. Case `cold-boot` |
 | `direct_access` | BASIC/ENHANCED | Core 11. Gates none named. | readClause22 / writeClause22 / readMmd / writeMmd | `access` | `registers read`, `registers write`, `registers dump`, `registers bmcr` | `result`, `sample` (readback and partial evidence) | example_cli_network, cli_fixture_transcript, cli_processor_routes, native_cli_raw_access, native_cli_admission, native_cli_reconciliation. Core: transport_direct, access_admission | 72 ordinary C22 readback and guarded maintenance writes. Case `cable-autorun`, `observe`. CR1 readback in cable autorun and rejected write in observe. Qualify maintenance writes separately. |
-| `mmd_access` | BASIC/ENHANCED | Core 12. Gates eee_wire. | readClause22 / writeClause22 / readMmd / writeMmd / modifyMmd | `access` | `registers read`, `registers write`, `registers modify`, `registers dump` | `result`, `sample` (readback and partial evidence) | cli_fixture_transcript, cli_processor_routes, native_cli_raw_access, native_cli_admission. Core: mmd_traces, mmd_ownership | Q4 and 73: C22/MMD alias readback. Case `10base-te`. Compare direct/alias frames separately for Q4. |
+| `mmd_access` | BASIC/ENHANCED | Core 12. Gates eee_wire. | readClause22 / writeClause22 / readMmd / writeMmd / modifyMmd | `access` | `registers read`, `registers write`, `registers modify`, `registers dump` | `result`, `sample` (readback and partial evidence) | cli_fixture_transcript, cli_processor_routes, native_cli_raw_access, native_cli_admission. Core: mmd_traces, mmd_ownership | Q4 BLOCKED. Case `10base-te` exercises other access. Q4 requires the LEDCR MMD update, direct readback, restored pin ownership and decoded bus trace on an admitted unit. |
 | `pcs_reset` | BASIC/ENHANCED | Core 15. Gates pcs_reset_extent. | startInitialize({PCS}) | `reset` | `recovery reset` (PCS) | `result` (admission, terminal and effects) | cli_fixture_transcript, native_cli_lifecycle (PCS). Core: operation_initialization, operation_timing | 72 PCS reset effects and readiness. Case `pcs` |
 | `hard_reset` | BASIC/ENHANCED | Core 16. Gates hard_reset_straps. | startInitialize({HARD}) | `reset` | `recovery reset` (hard) | `result` (admission, terminal, clock validity and effects) | cli_fixture_transcript. Core: reset_traces, reset_floor, reset_external | Q5 and 72: reset, strap and SMI readiness traces. Case `hard` |
 | `restart` | BASIC/ENHANCED | Core 16. Gates none named. | startInitialize({RESTART}) | `reset` | `recovery restart` | `result` (admission, terminal and effects) | cli_fixture_transcript. Core: reset_traces, native_restart_vectors | 72 separate restart from PCS and hard reset. Case `restart` |

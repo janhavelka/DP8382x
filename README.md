@@ -52,6 +52,12 @@ board design has an unresolved PHY supply and a different clock, management
 and reset pin map from the linked examples. No identified unit has an
 authorized run. The first planned observation is an instrumented DP83826IRHBR
 cold boot. [Fixture gates and first case](docs/hardware-validation.md#first-physical-run)
+
+Physical feature, medium and timing qualification is also **BLOCKED**.
+The first planned feature trial compares an indirect LEDCR update with a
+direct read on the same PHY. All thirteen decision cases still need physical
+observations. [Feature qualification matrix](docs/hardware-validation.md#exact-part-decision-cases)
+
 The [hardware validation guide](docs/hardware-validation.md) defines the
 observation, configuration/reset, link, diagnostic and opt-in control campaigns
 and their physical gates.
