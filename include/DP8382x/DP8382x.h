@@ -2214,13 +2214,15 @@ public:
   /// or binding, initialization, owner, clock, budget or exact transport error/detail.
   /// @pre Serialize all instance access and all bus participants; initialized accepted identity required.
   /// @note SNLS647I tables 8-19/20/23..25/29/34/43 and IEEE 802.3 Table 28B-3.
-  /// Reads BMSR twice, PHYSTS, BMCR, ANAR, ALNPAR, ANER, PHYCR, BMSR, PHYSTS.
+  /// Copper checks BMSR and PHYSTS at both bookends. DP83826AI/AE, DP83825I
+  /// and DP83822 read PHYSTS before BMSR at each bookend to retain the fault mirror.
   /// Destructive words belong to the existing collector, even on partial failure.
   /// FX returns raw indication words with changeTracked false and withholds resolved
   /// link, partner and pause evidence. Only startFiberRefresh issues an optical restart.
   /// No retry or implicit configuration. OP-14 reset waits/quiet floors and an
   /// active next-page consumer deny this read; semantic writes in a running
-  /// operation suppress resolved mode/pause. Raw forced PHYSTS remains unqualified.
+  /// operation suppress resolved mode/pause. On DP83822 copper, PHYSTS[2:1]
+  /// supplies forced mode (SNLS505H table 8-16). Other copper parts use BMCR.
   /// Failed refresh, including zero-I/O budget or controller-quarantine rejection, retains old values/time
   /// as stale with the returned error. Local owner/lifecycle rejection is not a refresh.
   /// Use observedSinceUs and an owner-supplied current upper time for maximum age.
@@ -2433,8 +2435,10 @@ public:
   /// @param[out] invoked Optional flag set true when this call invokes the transport.
   /// @return Same admission/errors as acquireEvidence; partial receipts remain immediately cached.
   /// @pre Serialized exact-part diagnostic owner, including all other controller users.
-  /// @note Tables 8-33..39. No implicit RXFS read, drain, retry or counter reset.
-  /// FCSCR FF and DP83822 RECR FFFF indicate saturation. Other maps retain RECR under Q16. No MDIO-health accounting claim.
+  /// @note SNLS647I tables 8-33..39 and SNLS505H table 8-21.
+  /// No implicit RXFS read, drain, retry or counter reset.
+  /// FCSCR FF and DP83822 RECR FFFF indicate saturation. Other parts retain raw RECR.
+  /// Managed MDIO health accounting is separate.
   Status collectEvents(CounterSnapshot& snapshot, const IoBudget& budget,
                        bool* invoked = nullptr) noexcept;
   /// @brief Copy last complete event/counter aggregate without bus/clock callbacks.

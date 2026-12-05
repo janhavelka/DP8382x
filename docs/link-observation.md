@@ -17,10 +17,11 @@ the application's optional 100/full and maximum-age policy.
 
 ## Admission and acquisition
 
-Link acquisition rechecks the ten-frame, two-callback reserve at the first
-submission. If the first DP83825I or DP83826AI/AE batch observes BMCR reset, the collector retains the
-completed reads, the cached link becomes stale and the caller's output stays
-unchanged. Reinitialize before acquiring a fresh link.
+Copper link acquisition rechecks the ten-frame, two-callback reserve at the
+first submission. On the PHYSTS-first copper profiles below, an observed
+BMCR reset stales the cached link and leaves the caller's output untouched
+while the collector retains completed reads. Reinitialize before acquiring
+a fresh link.
 
 Initialization and accepted identity are required; verified settings are not
 required merely to observe link. OP-14 admits the call between operation polls
@@ -34,16 +35,16 @@ A link read can update per-source partial history and stale a previously complet
 counter aggregate; cached link/counter readers consume neither. Chip error counts
 remain separate from MDIO activity and [passive managed health](health.md).
 
-Each successful observation uses ten Clause 22 reads. Addresses are hexadecimal.
+Each successful copper observation uses ten Clause 22 reads. Addresses are hexadecimal.
 
 | Declared PHY | First batch | Second batch |
 | --- | --- | --- |
 | DP83826I/E | `01 01 10 00 04 05 06 19` | `01 10` |
-| DP83825I, DP83826AI/AE | `10 01 01 00 04 05 06 19` | `10 01` |
+| DP83825I, DP83826AI/AE, DP83822I/H/IF/HF | `10 01 01 00 04 05 06 19` | `10 01` |
 
 In the PHYSTS-first sequence, reading BMSR clears the remote fault in BMSR[4]
 and its PHYSTS[6] mirror. The collector retains fault bits from completed reads
-even if a later read or the controller release fails. [DP83825I tables 7-4 and 7-19](reference/source/TI-DP83825I-SNLS638C.pdf)
+even if a later read or the controller release fails. [SNLS638C tables 7-4 and 7-19](reference/source/TI-DP83825I-SNLS638C.pdf), [SNLS783A tables 8-21 and 8-35](reference/source/TI-DP83826AI-AE-SNLS783A.pdf), [SNLS505H table 8-16](reference/source/TI-DP83822-SNLS505H.pdf)
 
 Admission reserves ten frames and both callback bounds under one absolute
 deadline. Each batch rechecks its remaining allowance. The lock is released
@@ -61,11 +62,16 @@ The independent [literal vectors](register-vectors.md#prompt-19-link-observation
 give exact masks. This checks consistency, not simultaneous sampling: a change
 which returns to the same state between observations can remain unseen.
 
+On DP83822IF/HF in 100BASE-FX, ordinary observation uses a single four-read
+batch (`0A 00 10 01`). It returns raw indications with `changeTracked=false`.
+For an explicit, disruptive optical sample, use the [maintenance refresh](api-contracts.md#dp83822if-and-hf-optical-profiles).
+
 ## Meaning and validity
 
 | Evidence | Meaning | Separate concern |
 | --- | --- | --- |
-| `valid && !stale`, `linkUp=false` | Successful current DOWN observation | Cable down is not MDIO failure |
+| `valid && !stale && changeTracked`, `linkUp=false` | Successful current DOWN observation | The completed batches count as successful managed MDIO traffic. |
+| `valid && !stale`, `changeTracked=false` | Current raw FX indications | The observation withholds resolved link and mode. |
 | UP, negotiation IN_PROGRESS | Link bit observed; mode may be unresolved | No implicit negotiation wait |
 | `resolvedModeValid` | Applicable local speed and duplex | Forced mode does not prove partner duplex |
 | `pauseValid` | Qualified IEEE pause result agrees with PHYCR | MAC flow-control policy is application-owned |
@@ -73,11 +79,12 @@ which returns to the same state between observations can remain unseen.
 | `lastRefreshStatus` and transport receipt | Acquisition/error evidence | Managed health counts each batch separately; see [health](health.md) |
 | Application 100/full/age policy | Owner decides whether the value is usable | DHCP, IP, EtherCAT and machine readiness are not PHY fields |
 
-With AN disabled, speed and duplex come from BMCR; PHYSTS mode bits remain raw.
-Forced 100/half is unresolved unless prior whole-profile VERIFIED evidence proves
-CR2 extension zero and extension is not desired. Forced full and forced 10 use
-their BMCR values. Forced mode never establishes pause. Strap-forced BMCR
-readback remains source-implied pending Q11 measurements.
+With AN disabled on DP83822 copper, speed and duplex come from PHYSTS[2:1].
+On the other copper profiles, forced speed and duplex come from BMCR and
+PHYSTS mode bits remain raw. On those profiles, forced 100/half is unresolved
+unless prior whole-profile VERIFIED evidence proves CR2 extension zero and
+extension is not desired. Strap-forced BMCR readback remains source-implied
+pending Q11 measurements. Forced mode never establishes pause.
 
 With completed AN, PHYSTS supplies mode unless ANER reports parallel-detection
 fault. Parallel full duplex requires verified CR2 extension and a 100 Mbit/s

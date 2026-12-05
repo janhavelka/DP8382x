@@ -4,6 +4,10 @@
 
 The CI workflow runs on pushes to every branch, pull requests and manual dispatch.
 The two Clang configurations run independently. The six required jobs use Ubuntu 24.04.
+For historical job results and the exact tested commit, see the
+[CI checkpoint record](../docs/reports/implementation/71-ci-checkpoint.md#phase-d-final-verification).
+Use the [hardware validation guide](../docs/hardware-validation.md) for
+board bring-up and instrumented measurements.
 
 | Job | Evidence |
 | --- | --- |

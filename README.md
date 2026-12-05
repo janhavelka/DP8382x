@@ -4,20 +4,13 @@ DP8382x is a C++17 library for selected Texas Instruments 10/100 Ethernet PHYs.
 The portable core uses an application-supplied MDIO controller. The native
 adapter integrates that same core with the ESP32-P4 Ethernet MAC on ESP-IDF.
 
-| Board-declared PHY | Accepted revision | Portable interface and medium |
-| --- | --- | --- |
-| DP83826I, DP83826E | 1 | MII or RMII, copper |
-| DP83826AI, DP83826AE | 4 | MII or RMII, copper |
-| DP83825I | 0 | RMII, copper, with a declared clock role |
-| DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper |
-| DP83822IF, DP83822HF | 0 | MII, RMII or RGMII, copper. Forced 100BASE-FX on MII or RMII. |
-
-The P4 adapter accepts the supported MII and RMII profiles. Select the exact
-part, interface, medium and address from the board design. Shared ID words
-cannot resolve an ordering suffix. The [identity guide](docs/identity.md) and
-[feature matrix](docs/feature-coverage.md) describe device admission, typed
-reset and link configuration, diagnostics and optional controls, with
-exact-part restrictions and unresolved source decisions.
+The portable core admits board-declared DP83826I/E, DP83826AI/AE, DP83825I
+and DP83822I/H/IF/HF at specific revisions and interfaces. The P4 adapter
+accepts the admitted MII and RMII profiles. Select the exact part, interface,
+medium and address from the board design. Shared ID words cannot resolve an
+ordering suffix. Check the [device admission table](docs/variants.md#software-admission)
+and [feature matrix](docs/feature-coverage.md) for the applicable profiles,
+typed procedures and open source gates.
 
 Copper profiles include supported 10 and 100 Mbit/s half and full duplex
 modes. The starting DP83826I board examples advertise only 100 Mbit/s full

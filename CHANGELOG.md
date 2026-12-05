@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Consolidate exact-part software admission in the device guide and document
+  the copper and optical link observations, destructive counter ownership
+  and variant-specific power limits.
+
 - Document thirteen physical decision cases for PHY features and timing,
   including the two EEE trials, cable references and independent instrument
   evidence. Physical cases executed to date: zero.

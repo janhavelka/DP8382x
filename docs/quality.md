@@ -24,7 +24,8 @@ Use `strapSnapshot()` for the sampled Strap11 level. RX-error with MLT3
 (option 4) and energy alone (option 5) are distinct board choices. TI recommends
 disabling energy detection when baseline wander is expected. The rollover
 guide recommends Strap11 HIGH for its EMC result. Each board needs its own
-timing and EMC measurements. A profiles selecting TX controls are gated.
+timing and EMC measurements. AI and AE admit the documented TX100 and TX10
+controls through the same quality owner and CLI.
 
 The [typed control CLI](cli.md#typed-controls) applies quality and link-loss settings and exposes raw or cached MSE through the existing owner.
 
@@ -92,8 +93,8 @@ datasheet/app-note address discrepancy, scaling and update-time questions remain
 under `mse_address`; no speculative alternate-address probe is made.
 
 The [portable example](../examples/portable/Quality.h) shows explicit MII policy
-and one acquisition rendered through multiple cached views. CLI implementation
-later uses these same owners; formatting must not add live destructive reads.
+and one acquisition rendered through multiple cached views. The shared CLI
+uses the same owners and formats cached evidence without live reads.
 
 Physical qualification requires an identified MII fixture, controlled energy,
 symbol/error/descrambler stimuli, a partner and oscilloscope timing correlated

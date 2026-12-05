@@ -566,10 +566,10 @@ controller acquisition, execution and release. `clockLagUs` bounds timestamp
 uncertainty at sampling and is added by admission; it is not a scheduler budget.
 The backend checks the whole batch before locking, checks again before each
 frame, and releases on every return. C22 is B(1), MMD read/write B(4), MMD RMW
-B(5), BMCR maintenance B(2), and AN restart B(3). Link acquisition has two batches
-B(8)+B(2), so its bound includes two acquisitions/releases, not one ten-frame
-lock. The shared mutex excludes every other PHY from each complete indirect or
-RMW sequence. A lock failure issues no frame: zero-tick contention returns BUSY; a positive
+B(5), BMCR maintenance B(2), and AN restart B(3). Copper link acquisition
+uses two acquisitions and releases, B(8)+B(2). Ordinary FX observation uses
+B(4) and returns untracked indications. The shared mutex excludes every other
+PHY from each complete indirect or RMW sequence. A lock failure issues no frame: zero-tick contention returns BUSY; a positive
 requested wait that expires returns MDIO_TIMEOUT with native detail and counts
 as a managed transport failure when issued by managed traffic; uncertain controller completion or
 release quarantines the shared domain. The pinned P4's busy-at-entry INVALID_STATE
@@ -798,4 +798,4 @@ and [interface prerequisites](interface-clock.md)
 
 ### DP83822 optional controls
 
-Run power, EEE and MAC TX_ER, wake filters, LED/GPIO and MII SFD through the serialized application owner during the maintenance window. Keep `esp_eth` stopped during an admitted reset or pad change. The board supplies clock continuity, pin release and traffic drain. The P4 adapter supports the qualified MII/RMII configurations and rejects RGMII. SDK power control stays under the existing owner fence. A linked board-disabled image does not measure electrical effects. [Variant and medium scope](variants.md)
+Run power, EEE and MAC TX_ER, wake filters, LED/GPIO and MII SFD through the serialized application owner during the maintenance window. Keep `esp_eth` stopped during an admitted reset or pad change. The board supplies clock continuity, pin release and traffic drain. The P4 adapter accepts the admitted MII/RMII configurations and rejects RGMII. SDK power control stays under the existing owner fence. Electrical qualification requires the corresponding physical cases. [Variant and medium scope](variants.md)

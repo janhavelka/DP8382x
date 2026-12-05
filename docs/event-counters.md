@@ -33,7 +33,7 @@ read. The typed six-source pass adds no implicit RXFS or ANER acquisition.
 | MISR1/MISR2 | High-byte events; low-byte enables | Reading consumes events. Retained event union excludes enables; distinct events use their register's named masks. |
 | FLDS | Read-clear fast-link-drop causes | Raw word and cause union; not a resolved link result or safe-dump read. |
 | FCSCR | Low-byte saturating false-carrier counter | Reading clears it. A saturated sample is a lower bound, not a wrap delta. |
-| RECR | Full raw read-clear word | Printed field width and saturation disagree. No qualified numeric sum, width, modulo delta or rate. Q16 remains open. |
+| RECR | Full raw read-clear word | DP83822 accumulates the count with a lower bound at FFFFh, per SNLS505H table 8-21. Original DP83826 has conflicting width and saturation descriptions and Q16 remains open. Keep raw samples on the other parts without a derived sum. |
 | PHYSTS/BMSR | Current bits mixed with latched history/mirrors | Preserve raw/one/zero evidence; event collection alone does not resolve current link. |
 | ANER/10BTSCR | Page/polarity history with clearing dependencies | Captured during all admitted reads and future source-specific RMW/readback. |
 | RCSR | Raw RMII word including conflicting RC fields | No fault-polarity/rearm interpretation; Q17 remains open. |
@@ -86,8 +86,9 @@ with separate `counterSaturated` (hardware), `sumSaturated` (host arithmetic),
 and sticky `counterLowerBound` flags. Ambiguous lost reads and history
 discontinuity also force the lower-bound flag. A later zero cannot repair them.
 Without those flags the sum is exact for returned samples, not automatically
-the PHY lifetime or any wall-time interval. RECR `sampledSum` stays zero because
-arithmetic is gated, not because the device had no receive errors.
+the PHY lifetime or any wall-time interval. The DP83822 RECR accumulation
+uses the same retained lower-bound mechanism with its 16-bit limit. For
+other parts, RECR `sampledSum` stays zero because arithmetic is gated.
 
 Reset/restart does not discard host history. `discontinuous` records that the
 retained unions/sums cross uncertain hardware history. New latest words can be

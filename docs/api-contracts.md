@@ -444,31 +444,34 @@ verified desired configuration merely to observe. Local lifecycle/owner rejectio
 is not an acquisition and does not change a snapshot; ordinary acquisition-budget
 failure or controller-quarantine rejection does mark prior history stale, retaining
 the old sample/time and exact error without I/O on quarantine. An active typed next-page exchange rejects
-link acquisition to preserve its sole ANER consumer. It always collects two BMSR
-samples in order through the collector, including when the first link bit is
-low. Do not copy TI `GenericPhy_isLinkUp`'s first-low success with untouched
-output. A successful query assigns all fields from a staged snapshot; a valid
-down result has valid=true, stale=false, linkUp=false, UNKNOWN speed/duplex,
+link acquisition to preserve its sole ANER consumer. The copper path
+collects the historical and current BMSR words through the collector, even
+when the first link bit is low. A successful copper query assigns all fields
+from a staged snapshot. A valid down result has
+valid=true, stale=false, linkUp=false, UNKNOWN speed/duplex,
 resolvedModeValid=false, pauseValid=false, and meaningful time/refresh status.
 
-A current-link pass uses exactly **10 physical C22 reads on success**. First
-batch: BMSR(first), BMSR(current), PHYSTS(first), BMCR, ANAR, ALNPAR, ANER,
-PHYCR. Second batch: BMSR(final), PHYSTS(final). Reserve all ten frames and the
-sum of both callback bounds before the first callback, while retaining one
-deadline; stop at any failure. Every destructive sample belongs to the collector.
+A successful copper pass uses exactly **10 physical C22 reads**. Use the
+[per-part ordering](link-observation.md#admission-and-acquisition), including
+PHYSTS before BMSR on the parts that clear the mirrored fault on a BMSR read.
+Reserve all ten frames and the sum of both callback bounds before the first
+callback under one deadline. Stop at any failure. Every destructive sample
+belongs to the collector.
 The final reads check current link/AN against the prior current BMSR/PHYSTS,
 and qualified resolved mode against prior PHYSTS when used. This is a bounded
 consistency check, not an atomic hardware snapshot. ANAR/ALNPAR/PHYCR pause
 evidence is usable only with a coherent full-duplex AN result and the ledger's
 exact interpretation. A detected change returns BUSY/OBSERVATION_CHANGED,
 keeps ordinary output unchanged and marks cached history stale; there is **no
-automatic retry**. The owner may request a new bounded observation. The [implemented guide](link-observation.md)
-defines the detailed masks and source gates; new evidence changing this order
-or cap requires a coordinated contract/caller update, not a silent extra loop.
+automatic retry**. The owner may request a new bounded observation. The
+[FX path](#dp83822if-and-hf-optical-profiles) uses four reads and reports
+untracked optical indications.
 
-Valid UP with pending negotiation may have unresolved mode/pause. With AN disabled, use observed BMCR bits 13/8 for forced speed/duplex; retain
-PHYSTS low bits raw. Forced 100/half with extended full duplex requested or
-unverified remains unresolved because the result depends on its partner.
+Valid UP with pending negotiation may have unresolved mode/pause. With AN
+disabled, DP83822 copper resolves speed and duplex from PHYSTS[2:1]. The
+other copper parts use BMCR[13,8] for forced settings and retain PHYSTS
+mode bits raw. On those parts, forced 100/half with extended full duplex
+requested or unverified remains unresolved because the result depends on its partner.
 Complete AN resolution requires current link, AN complete and sufficient coherent
 source evidence. Pause RX/TX are independently resolved only for full-duplex AN;
 half duplex, forced mode and pending AN leave pauseValid=false. Pause also

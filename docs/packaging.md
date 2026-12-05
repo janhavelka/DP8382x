@@ -42,24 +42,14 @@ public headers. The library component builds the portable and native sources
 with `esp_eth`, `esp_timer`, FreeRTOS and private `esp_event` dependencies.
 
 ```powershell
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-package -D IDF_TARGET=esp32p4 build
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-package -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-package/sdkconfig build
 ```
 
-The basic example keeps the board disabled by default. An application supplies
-the MAC, board wiring, clock and PHY declaration. The P4 adapter supports MII
-and RMII and rejects RGMII. For exact admission and board requirements, see
-the [ESP-IDF guide](esp-idf.md) and [identity decisions](identity.md).
-
-| Application-declared part | Revision | Portable interface and medium |
-| --- | --- | --- |
-| DP83826I, DP83826E | 1 | MII or RMII, copper |
-| DP83826AI, DP83826AE | 4 | MII or RMII, copper |
-| DP83825I | 0 | RMII, copper, with declared clock role |
-| DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper |
-| DP83822IF, DP83822HF | 0 | MII, RMII or RGMII, copper. Forced 100BASE-FX on MII or RMII. |
-
-This table describes software admission. Physical qualification is tracked per
-grade, interface and board. See [device coverage](variants.md).
+Start with an empty build directory. The basic example keeps the board
+disabled with the shipped defaults. An application supplies the MAC, board
+wiring, clock and PHY declaration. See [software admission](variants.md#software-admission)
+for exact profiles and the [ESP-IDF guide](esp-idf.md) for board requirements
+and adapter limits.
 
 ## Source archive and version
 

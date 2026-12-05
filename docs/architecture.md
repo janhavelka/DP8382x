@@ -1,15 +1,14 @@
 # Scope and architecture
 
-Stages 15-16 implement one initialization phase switch in the existing facade and
-transport implementation. [Initialization](initialization.md) documents NONE/PCS/HARD/RESTART,
-retained operation evidence and separately admitted restoration. There is no
-generic job engine or desired profile inferred from raw maintenance writes.
-
 The framework-independent C++17 core serves portable applications and the
 native ESP32-P4 ESP-IDF adapter. The [variant guide](variants.md) lists the
 admitted board declarations, interfaces and media. The
 [feature matrix](feature-coverage.md) describes the procedures implemented for
 each part and their evidence limits.
+
+Initialization uses the shared operation slot and phase switch.
+[Initialization](initialization.md) documents reset choices, retained
+operation evidence and separately admitted restoration.
 
 A private part table binds the application declaration to its register map,
 reviewed model and revision set, interface mask and forced crossover policy.
@@ -29,7 +28,7 @@ Read [API contracts](api-contracts.md) for transport, values and OP-1 through OP
 [ledger](registers/dp83826i.json) for silicon access/evidence. Those documents own
 the rules; this guide does not duplicate operation declarations or state tables.
 
-## Initial component
+## Layer responsibilities
 
 For the DP83822 portable identity probe, observed ID and board declaration
 are separate inputs. Prompt 63 owns copper identity, resets and the evidence
@@ -65,8 +64,8 @@ obligation, including after a forbidden raw uninstall closes normal admission.
 
 The first board advertises 100 Mbit/s full duplex, but the reusable driver supports
 all source-qualified 10/100 modes. Configured policy, resolved link and application
-readiness are separate. BMCR readback supplies forced speed/duplex when AN is
-disabled; PHYSTS low bits remain raw evidence under the named source uncertainty.
+readiness are separate. The [link guide](link-observation.md#meaning-and-validity)
+specifies forced mode evidence per part and the raw optical observations.
 
 Core has no SDK/RTOS/clock/logging/allocation owner. Borrowed terminal batches
 serialize each complete indirect or RMW transaction across all controller users.

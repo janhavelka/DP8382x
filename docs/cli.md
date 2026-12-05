@@ -73,9 +73,9 @@ An argument or token failure rejects the entire line before dispatch.
 | `configuration invalidate` | | Attest external mutation under maintenance, without MDIO. Leaves history and cleanup obligations intact. |
 | `registers read c22 <reg>` | | Read one policy-approved Clause 22 register, 0–31. |
 | `registers read mmd <devad> <reg>` | | Read one admitted DEVAD/offset in a complete four-frame transaction. |
-| `registers write c22 <reg> <value>` | | Write LEDCR at 0x18 under maintenance. |
-| `registers write mmd <devad> <reg> <value>` | | Write vendor LEDCR alias 31:0x0018 under maintenance. |
-| `registers modify <devad> <reg> <mask> <value>` | | Update selected LEDCR alias bits in one five-frame transaction under maintenance. |
+| `registers write c22 <reg> <value>` | | Write DP83826I/E LEDCR at 0x18 under maintenance. |
+| `registers write mmd <devad> <reg> <value>` | | Write DP83826I/E vendor LEDCR alias 31:0x0018 under maintenance. |
+| `registers modify <devad> <reg> <mask> <value>` | | Update selected DP83826I/E LEDCR alias bits in one five-frame transaction under maintenance. |
 | `registers bmcr <mask> <value>` | | Update only mask 0x3100 bits in one stopped two-frame operation under maintenance. |
 | `registers dump c22 <first> <last>` | | Inspect up to 32 consecutive addresses through safe read policy. |
 | `registers dump mmd <devad> <first> <last>` | | Inspect up to 32 offsets in one explicit MMD space through safe read policy. |
@@ -222,18 +222,23 @@ is replaced when the next terminal operation result is delivered.
 
 An `allowed-modes` value is a nonzero 1–15 bit mask with the same mode bits as
 the AN profile. It checks a resolved current link against caller policy and
-does not change settings or application readiness. A live link command uses
-the core's complete 8-frame plus 2-frame consistency check with a shared 2 s
+does not change settings or application readiness. On copper, a live link
+command uses the core's 8-frame plus 2-frame consistency check with a shared 2 s
 deadline. The first BMSR word is historical latch-low evidence. The second
 and final BMSR/PHYSTS reads establish current consistency. Partner evidence
 comes from the same acquisition, and is usable only for a qualified AN base
 page. Forced and incomplete negotiation withhold unproved mode or pause data.
+The [link guide](link-observation.md#admission-and-acquisition) lists each part's
+read order. See [optical profiles](#dp83822if-and-dp83822hf-optical-profiles)
+for the separate four-read FX observation.
 
 The six-word collector reads PHYSTS, FLDS, MISR1, MISR2, FCSCR and RECR in one
 batch. The first failed word ends the batch. Valid returned words, including a
 consumed MISR1 before a failed MISR2, remain in retained history. Cached views
-never consume the hardware again. FCSCR contributes to the host sum. RECR
-remains a raw word under its documented interpretation gate.
+never consume the hardware again. FCSCR contributes to the host sum.
+DP83822 accumulates RECR in retained per-source history under its own
+16-bit saturation rule. See [counter evidence](event-counters.md#sources-and-ordering)
+for the remaining interpretation gates.
 
 Watch and stress allow 1–32 rounds and durations from `count` to 5000 ms. They
 start on a service tick and space subsequent rounds by the duration divided
@@ -315,10 +320,10 @@ retained observations with independent validity and staleness.
 | `controls pins-status`, `controls interface-status`, `controls quality-status`, `controls analog-status` | Copy the matching retained settings and raw readback. |
 | `irq configure misr1 misr2 polarity\|wake intr\|led1\|led2\|led0\|led3 flags` | Separate 0–255 event enables. Flags 1 active-high, 2 global delivery, 4 enhanced output disable. LED0/3 require AI or AE. The board owner must release the selected pin and any shared clock, COL or CRS consumer. |
 | `irq service [transactions samples frames]`, `irq cached-service`, `irq status`, `irq test-start`, `irq test-stop` | Defaults 2/5/5. Explicit service consumes each MISR once and conditionally reads requested counters. Use cached event history for partial evidence. Test start requires an explicit stimulus grant. Test stop and replay preserve independent outcomes. |
-| `power configure normal\|down\|deep sleep pll-off`, `power read`, `power status` | Active sleep and PLL request are 0/1. PLL-off requires IEEE down. Entry/exit requires management and clock-loss evidence as applicable. Deep-power controls remain source-gated. |
-| `eee configure off\|on advertisement bypass-mask`, `eee read`, `eee status` | Advertisement 0 or 2 for 100BASE-TX. Bypass-mask bits 0 and 1 request bypass of control bits 0 and 3. Configuration uses shared HARD reset and replay, with a compatible owned AN profile for enable. Read acquires local, partner and status evidence, including consuming EEE event words. |
+| `power configure normal\|down\|deep sleep pll-off [100\|50]`, `power read`, `power status` | Sleep is 0 for disabled, 1 for active, or 2 for DP83822 passive sleep. PLL-off is 0/1 and requires IEEE down. The optional DP83822 exit interval is in milliseconds. Deep entry is admitted on DP83825I with independent recovery, management clock and clock-loss grants. See the [power guide](power.md) for gates on other parts and for physical recovery evidence. |
+| `eee configure off\|on advertisement bypass-mask`, `eee read`, `eee status` | Advertisement 0 or 2 for 100BASE-TX. Bypass-mask bits 0 and 1 request bypass of control bits 0 and 3. Enable requires a compatible owned AN profile. The exact part determines the recipe, reset and read effects. DP83825I and DP83822 accept additional operands below. [EEE procedures](eee.md) |
 | `lpi start`, `lpi stop`, `lpi status` | Legacy MAC LPI entry needs application-owned TX drain and current qualified 100/full EEE evidence. Readback of request/stop preserves observed and uncertain effects and carries no packet-readiness proof. |
-| `wol configure off\|magic\|secure status\|irq\|led0\|led1\|led2\|led3 crc level\|pulse width mac [password]`, `wol read`, `wol status`, `wol acknowledge` | CRC 0/1. Width codes 0–3 denote 8/16/32/64 cycles of 125 MHz. MAC and secure password use six colon-separated hex octets. Secure mode requires the password. RX quiescence and admitted pin routes are application responsibilities. LED0/LED3 wake routing requires AI or AE. Acknowledge harvests RXFS/MISR2, then writes zero to RXFCFG1 bit 11. Ordinary control writes put one there and preserve bit 6. Records omit address and password bytes. Raw CLI read/dump rejects the vendor password words prior to any I/O. |
+| `wol configure off\|magic\|secure status\|irq\|led0\|led1\|led2\|led3 crc level\|pulse width mac [password]`, `wol read`, `wol status`, `wol acknowledge` | CRC 0/1. On original DP83826I/E, width codes 0–3 denote 8/16/32/64 cycles of 125 MHz. MAC and secure password use six colon-separated hex octets. Secure mode requires the password. RX quiescence and admitted pin routes are application responsibilities. Within the DP83826 grades, LED0/LED3 wake routing requires AI or AE. Acknowledge harvests RXFS/MISR2 and applies the exact-part action at RXFCFG1[11]. The DP83826 and DP83825I clear action writes zero. DP83822 writes one. Records omit address and password bytes. Raw CLI read/dump rejects the vendor password words prior to any I/O. [Wake procedures](wake-on-lan.md) |
 
 Additional exact-part field limits and semantics are documented with the
 procedures. [Interrupts](interrupts.md), [interface and clock](interface-clock.md),
@@ -879,4 +884,4 @@ mode flag 16 selects an admitted crossed RMII repeater side.
 - `power configure normal 2 0 50` requests passive sleep and selects the 50 ms deep-exit setting. Sleep codes 0/1/2 mean off/active/passive. Use `power read` for current indications.
 - `eee configure on 2 0 2 int` selects copper EEE and the MAC TX_ER input on INT/PWDN_N. The last argument accepts keep, none, int, col or none-alt. The MAC drives the signal after negotiation.
 - `wol filter FLAGS OFFSET MASK FIRST SECOND` accepts four concatenated hexadecimal ignore-mask words and two 64-character hexadecimal strings. The first pair of hex digits is wire byte zero. Flag bits 0 and 1 enable Magic and pattern matching, respectively, [3:2] select byte/nibble order and [4] selects 5D SFD. Credentials, indication mode and CRC come from the owned wake policy. `wol filter-status` reports valid-word masks and comparisons without printing match bytes.
-- `controls sfd gpio2 led0 2 6 0` routes TX/RX pulses with 16/48 ns phase selections and no accuracy aid. Routes are off, led0, crs, col, int, gpio1 and gpio2. `controls sfd-status` reports desired routes, observed register mask and trust. Use an admitted MII fixture for physical timing.
+- `controls sfd gpio2 led0 2 6 0` routes TX/RX pulses with 16/48 ns phase selections and no accuracy aid. Routes are off, led0, crs, col, int, gpio1 and gpio2. MII uses RX_D3/GPIO3 for data. `controls sfd-status` reports desired routes, observed register mask and trust. Use an admitted MII fixture for physical timing.

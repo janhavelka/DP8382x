@@ -1,4 +1,28 @@
-# DP83826 feature coverage
+# DP8382x feature coverage
+
+The [software admission table](variants.md#software-admission) identifies
+the exact grades, revisions, interfaces and media. The procedure rows give
+the implemented routes, executing tests and remaining gates. Follow the
+[hardware validation guide](hardware-validation.md) for controlled stimulus
+and measurement. The reports preserve dated results for specific revisions.
+
+- **Implemented.** Typed procedures own programming, readback and partial
+  effects. For example, the original DP83826I/E EEE procedure owns the
+  initialization recipe and collector. Q1 still requires a wire decode and
+  a separate partner trial. [Q1 procedure](hardware-validation.md#q1-wire-probe-and-peer-trial)
+- **Inapplicable to the silicon or medium.** SNLS505H section 4 limits FX to
+  DP83822IF/HF. Section 7.4.6 excludes autonegotiation on FX.
+  [Optical profiles](#dp83822if-and-dp83822hf-optical-operation)
+- **Hardware-only.** Strap states are sampled from board inputs and retained
+  for identity and policy checks. A-generation FLD programming has its own
+  verified register path. Strap11 and the register setting require separate
+  measurement for the unresolved EMC guidance. [A-generation scope](variants.md#a-generation-software-scope)
+- **Source-blocked.** DP83825I has implemented RMII copper procedures and
+  open interrupt/calibration/DSP requirements. For DP83822, FX on RGMII
+  remains an open applicability question. [DP83825I procedure map](#dp83825i-procedures),
+  [DP83822 source decisions](#dp83822-reset-and-source-dispositions)
+- **Outside the PHY.** MAC and DMA, IP and EtherCAT protocol readiness, servo
+  timing and board power delivery belong to their owners. [Layer responsibilities](architecture.md#layer-responsibilities)
 
 Twelve `p22_identity_*` tests cover each DP83822I/H/IF/HF declaration on
 copper MII, RMII and RGMII. The portable identity probe accepts revision 0
@@ -468,10 +492,15 @@ Both grades need identified boards for Strap11 and the FLD/EMC measurements.
 
 The named gates carry the exact evidence limits in the [A procedure ledger](registers/dp83826a-procedures.json). Deep-power exit and the 100M pattern session that touches 0428 remain blocked. The TX100 compliance script has a distinct admitted path. IRQ and wake use the single destructive collector. Pin 31 has a POR observation and gated mux codes. The two original reserved-field writers have no A route.
 
+Use A-specific register sequences and fixtures for the measurements below.
+The original DP83826IRHBR Q4 mutation and restoration trial applies to that
+board. AI and AE allow stable LEDCR alias reads and use typed pin control
+for LEDCR changes.
+
 | Feature | Procedures | Gates | Fixture cases or application boundary |
 | --- | --- | --- | --- |
 | `identity` | `identify` | None | 72 cold boot: identify both modes and strapped address. Case `cold-boot` |
-| `access` | `direct_access`, `mmd_access` | `eee_wire` | Q4 and 73: C22/MMD alias readback. Case `cable-autorun`, `observe`, `10base-te` |
+| `access` | `direct_access`, `mmd_access` | `eee_wire` | Confirm stable C22/MMD LEDCR readback and typed pin-profile restoration on each A grade. Observe exact DEVAD and offset in the board's MDIO trace. |
 | `reset` | `pcs_reset`, `hard_reset`, `restart`, `external_reset` | `hard_reset_straps`, `pcs_reset_extent` | Q5 and 72: reset, strap and SMI readiness traces. Case `pcs`, `hard`, `restart`, `cold-boot` |
 | `initialization` | `initialize_10base` | None | 72 cold boot and mandatory VOD readback. Case `10base-te`, `cold-boot` |
 | `negotiation` | `configure_an` | None | 72 advertisement readback and compatible link partner. Case `owned-apply`, `100-full-only` |
@@ -900,7 +929,7 @@ SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows app
 | `lpi` | startConfigureEee / startInitialize | `eee configure` / `connection initialize` | `p22_eee` | Copper external MAC TX_ER and PCS RX clock, respectively. No vendor software TX force on these grades. |
 | `wol` | startConfigureDp83822Wake | `wol filter` | `p22_wol` | Quiesced RX on copper or supported FX. One selector/event owner. Confirm match and wake pin on a real peer. |
 | `led-gpio` | configurePins | `controls pins` | `p22_power_pins_sfd` | Mux and indication ownership depend on interface, SD, clocks and board loading. |
-| `sfd` | startConfigureDp83822Sfd | `controls sfd` | `p22_power_pins_sfd` | MII, 120 ns IPG and released pins. Verify TX/RX delay and optional accuracy aid on a scope. |
+| `sfd` | startConfigureDp83822Sfd | `controls sfd` | `p22_power_pins_sfd` | MII, 120 ns IPG and released pins. RX_D3/GPIO3 is occupied by MII data. Verify TX/RX delay and optional accuracy aid on a scope. |
 
 ### DP83822 field assignments
 
@@ -1117,7 +1146,7 @@ These literal writes are valid only within the cited procedure and sequence. The
 | harmonics | compliance | Keep repetitive one as a documented lab test pattern. Block the proposed harmonic compliance verdict. | Obtain a corrected DP83822 harmonic procedure with the applicable test fixture. |
 | power-exit | power | Require IEEE down before deep entry; separate the selection, elapsed wait, positive readiness and recovery capabilities. | Confirm the exit path and timing from a known power state with the wired pin/MDIO and TI. |
 | wol-bit-mask | wol | Preserve [6], leave setter gated. Track [12], MISR2[1] enable and [9] event; use 0800 only for an admitted wake-clear action. | Seek TI definition of [6] and capture wake-source and level-clear behavior for each wiring. |
-| ptp-default | sfd | Keep default routing unassigned. Scope 0456=000A to MII because bit 3 selects a 120 ns minimum IPG. Optional WoL affects RXFS[12]. | Confirm routing after reset and qualify SFD timing/restore with both WoL choices. Obtain a source-backed SFD setup for RMII/RGMII. |
+| ptp-default | sfd | Keep default routing unassigned. SNLS505H section 7.3.3 and table 8-81 describe SFD routes, including GPIO3. The 0456=000A sequence selects the MII-only 120 ns IPG. MII uses RX_D3/GPIO3 for data, so its SFD routes omit that pad. Optional WoL affects RXFS[12]. | Confirm routing after reset and qualify SFD timing/restore with both WoL choices. Obtain a source-backed SFD setup for RMII/RGMII. |
 | source-gaps | management | Keep gaps explicit and omit all three from ordinary writes; retain whole-word exceptions only in their cited recipe. | Seek corrected authoritative cells before admitting any general access. |
 | eee-control | eee | Keep exact vendor and MMD observations with bypass state, constrain advertising to copper AN and use the documented MAC TX_ER route. No legacy 04D1[12] grant. | Verify both strap paths, AN advertisement and negotiated LPI on a capable partner. |
 | wol-mac-order | wol | Use the DP83822 input octets and literal words in wireExamples. Apply password and pattern mappings independently. | Request TI clarification of MAC byte labels and check recognition and rejection with asymmetric octets on each qualified medium. |

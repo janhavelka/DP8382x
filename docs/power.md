@@ -10,7 +10,7 @@ management/reference clocks remain available. IEEE power-down and PLL disable
 also require explicit approval of generated-clock loss. The core changes no pins,
 rails, MAC state, IRQ route or scheduling policy.
 
-The four stage-28 ledger procedures are `power_active_sleep`, `power_ieee`,
+On the original DP83826I/E, the four ledger procedures are `power_active_sleep`, `power_ieee`,
 `power_pll_control` and `power_deep`. The first three have executing control
 procedures and host tests. **Deep-power-down remains source-blocked**: SNLS647I
 8.3.6.3 specifies entry but no complete exit, opaque-register composition or
@@ -18,6 +18,13 @@ clock-readiness contract. `DEEP_POWER_DOWN` returns `UNSUPPORTED/SOURCE_GATE`
 before callbacks or desired-state changes. The `deep_power_exit` gate requires
 exact-part TI clarification or admitted evidence establishing the complete
 procedure. No entry-only implementation is exposed.
+
+DP83825I admits the documented DPDWN[2] control after verified IEEE
+power-down. The owner supplies a management clock and an independent
+recovery route and approves the generated-clock loss. The sequence verifies
+the control before returning. On exit it clears and verifies DPDWN[2] before
+releasing IEEE power-down. Actual clock, link and electrical recovery remain
+open under [Q15](hardware-validation.md#dp83825i-q15-fixture-evidence).
 
 ## Policy, indication and physical state
 

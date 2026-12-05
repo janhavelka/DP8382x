@@ -19,13 +19,22 @@ decision; shared model values do not establish A-generation support. PHYSTS
 forced-mode interpretation and software-hard-reset strap resampling retain named
 gates. Later variants must qualify these independently.
 
-| Device | Role here | Specification | Boundaries to preserve |
+## Software admission
+
+| Board-declared part | Accepted revision | Portable interface and medium | Specification |
 | --- | --- | --- | --- |
-| DP83826I, including DP83826IRHBR | First implementation target | [SNLS647I, Aug 2025](reference/source/TI-DP83826I-E-SNLS647I.pdf) | Verify selected mode, PHY identity, straps, reset and 10BASE-Te setup |
-| DP83826E | Declared original extended-temperature grade | SNLS647I above | Same core procedures as I. Declared-E host, SDK and physical evidence are recorded separately in the [qualification report](reports/implementation/56-e-support.md) |
-| DP83826AI / DP83826AE | Revision-4 core/link, diagnostics and optional controls | [SNLS783A, Oct 2025](reference/source/TI-DP83826AI-AE-SNLS783A.pdf) | Shared revision-4 policy and procedures. AI is rated −40 to +85 °C, AE −40 to +105 °C. Each grade needs its own qualification. |
-| DP83825I | Revision-0 RMII, copper link and exact-part features | [SNLS638C, Apr 2026](reference/source/TI-DP83825I-SNLS638C.pdf) | Declare the 25 MHz leader or 50 MHz follower. The [feature matrix](feature-coverage.md#dp83825i-procedures) maps register ownership, tested operations and open source decisions |
-| DP83822I / H / IF / HF | Revision-0 copper startup, reset, link, interrupts and clocks. IF/HF additionally support forced 100BASE-FX on MII/RMII | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) | One register map, four board-declared grades, separate copper and optical qualification. [Exact-part ledger](registers/dp83822.json) |
+| DP83826I, DP83826E | 1 | MII or RMII, copper | [SNLS647I, Aug 2025](reference/source/TI-DP83826I-E-SNLS647I.pdf) |
+| DP83826AI, DP83826AE | 4 | MII or RMII, copper | [SNLS783A, Oct 2025](reference/source/TI-DP83826AI-AE-SNLS783A.pdf) |
+| DP83825I | 0 | RMII copper. Declare the 25 MHz leader or 50 MHz follower. | [SNLS638C, Apr 2026](reference/source/TI-DP83825I-SNLS638C.pdf) |
+| DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) |
+| DP83822IF, DP83822HF | 0 | MII, RMII or RGMII on copper. Forced 100BASE-FX half/full on MII or RMII. | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) |
+
+The native adapter accepts the admitted MII and RMII profiles on the pinned
+ESP32-P4 SDK. The first board target is DP83826IRHBR. AI is rated −40 to +85 °C,
+and AE −40 to +105 °C. Each grade needs its own physical qualification.
+The [feature matrix](feature-coverage.md) records enabled procedure routes,
+source gates and physical cases. The original TI PDFs and qualification
+reports are available in the development checkout.
 
 The DP8382x name follows the family grouping used in TI's
 [compliance/debug guide](reference/source/TI-DP8382x-Compliance-SNLA266B.pdf).
@@ -63,9 +72,8 @@ which transitions and GPIO clock outputs the application can admit.
 The IF/HF straps can encode FX and RGMII together. That combination remains
 outside the admitted optical profiles pending exact-part evidence. Each copper declaration has executing
 startup, link and configuration tests on all three interfaces. Physical
-qualification is pending for every grade and medium. Prompts 66 and 67 own
-diagnostics and power, wake and pin controls respectively.
-[Source decisions and test cases](registers/dp83822.json)
+qualification is pending for every grade and medium. See the [procedure
+matrix](feature-coverage.md#dp83822-procedures) and [source decisions](registers/dp83822.json).
 
 ## Identifiers appearing in software
 
