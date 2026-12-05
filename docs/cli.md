@@ -16,6 +16,13 @@ all use this processor, grammar and record format.
 
 ## Input and commands
 
+On a qualified console, start with `help`, `help configuration`,
+`session <nonce>`, `application status` and `cached link`. Replace
+`<nonce>` with a fresh protocol token such as `bringup-01`. Compare the
+session's firmware and hardware declarations with the fixture record before
+admitting live work. Use the
+[host fixture](../test/cli/README.md) to try the same grammar offline.
+
 Use case-sensitive `<group> <verb> [args]` for grouped commands. The general
 commands and listed aliases are single tokens. Spaces and tabs separate
 tokens, including at the ends of a line. There is no quoting, escaping,

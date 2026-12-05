@@ -138,6 +138,13 @@ and verifies SOR1[3] and RCSR[7] against the declared RMII clock role.
 
 ## Borrowed transport and direct-call budgets
 
+For a complete C++ caller that can be compiled and run, follow the
+[portable owner example](../examples/portable/basic/README.md). Its endpoint
+contexts outlive both bindings. Its controller releases the entire batch
+before the scheduler waits or the application renders output. Bind with
+measured allowances for a real backend, then use an absolute monotonic
+deadline and a frame budget for each request.
+
 [Config.h](../include/DP8382x/Config.h) is the declaration authority for Config,
 Transport, IoBudget, MdioBatch, MdioFrame and frame/batch results. The terminal
 callback and detailed frame-report invariants are documented there and in
@@ -762,6 +769,15 @@ Reset-bearing EEE or compliance procedures reuse the same finite order once
 their exact source gates are admitted, with no recursive recipe invocation.
 
 ## Operation acceptance scenarios and examples
+
+The [simulated owner](../examples/portable/basic/main.cpp) exercises
+`bind`, `startInitialize`, `startConfigure`, `pollOperation` and
+`takeResult` through the public header. Preserve both the status of result
+delivery and the operation status inside the delivered result. The example
+checks a failed write's effect and controller reuse before admitting a second
+bounded configuration with its own token. Use the
+[recovery guide](firmware-integration.md#recovery-after-an-uncertain-configuration-write)
+to map the two results to application state.
 
 | Scenario | Required |
 | --- | --- |

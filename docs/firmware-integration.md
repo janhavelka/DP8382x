@@ -23,6 +23,26 @@ Give each physical PHY one application owner, one `DP8382x::DP8382x` instance an
 
 The structure follows the ownership pattern in FieldCore-node's `Ina228Module`. Its `mapLibraryStatus` translates a typed error in operation context. Its `mapJobEffect` adds write-effect information. For MDIO, retain the signed backend detail and the effect in distinct fields so both survive a failed write. Its `snapshot` and `copyStatus` illustrate copying cached values for other consumers. Firmware may use its own status and request types. [Source paths and audited revision](reports/implementation/68-portable-owner-consumer.md#source-audit)
 
+### Recovery after an uncertain configuration write
+
+The [portable owner](../examples/portable/basic/main.cpp) simulates an
+advertisement write that takes effect before `MDIO_TIMEOUT`. It copies the
+terminal result with `takeResult` and checks the current operation and
+transport snapshots. The configuration barrier permits a new
+`startConfigure` after the owner has established controller reuse, a valid
+clock and absence of an active temporary mode. The example uses a fresh
+100,000 microsecond deadline and 128-frame budget, schedules bounded
+`pollOperation` turns, and takes the second result. The application requires
+`persistentRestored` and a cleared barrier before detach. Keep the primary
+failure with its original token even after restoration passes.
+
+On P4, stop and fence the application before maintenance. If the controller was
+quarantined, first establish external idle and re-arm its admission under the
+[native recovery contract](esp-idf.md#recovering-a-quarantined-shared-controller).
+Use the restoration route permitted by the current cleanup obligation. Once
+settings are verified, reconcile the stopped SDK state before starting, then
+require fresh resolved link and application readiness before admitting traffic.
+
 ### Bus and resource lifetime
 
 The instance owner serializes calls to the driver. The controller owner separately serializes an entire terminal MDIO batch across every participant. The indirect selector, address, data and dependent write share one acquisition. Keep the original deadline, stop on the first failure, and report release even if the primary operation failed. Release the controller before a hardware wait, another scheduler turn or output. A lost release or uncertain controller idle state requires shared quarantine. [Transport contract](direct-access.md)

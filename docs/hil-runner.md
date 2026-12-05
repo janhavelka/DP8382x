@@ -9,7 +9,8 @@ its own fixture cases and evidence.
 ## Commands
 
 - `dry-run` prints the selected plan and expected target. It starts no
-  process and writes no evidence files. Successful plan printing exits 0.
+  process and writes no evidence files. Successful plan printing exits 0
+  with `executed: false`. Treat the plan as NOT RUN evidence.
 - `run-fixture` starts the explicitly supplied compiled CLI fixture for
   `host` and `sim-mdio`. It sends one complete command at a time and writes
   a new evidence pair. The default nonce is generated for this run.
@@ -25,7 +26,13 @@ its own fixture cases and evidence.
 
 All plan modes require `--suite`, `--target`, `--backend`, `--variant`,
 `--interface` and `--address`. Use `--help` on the runner or a subcommand
-for its options. `--out-dir` and a unique `--run` basename are required
+for its options. For a first offline plan, run from the development checkout.
+
+```sh
+python tools/dp8382x_hil_runner.py dry-run --suite fixture-operations --target host --backend sim-mdio --variant DP83826I --interface RMII --address 1
+```
+
+`--out-dir` and a unique `--run` basename are required
 when creating evidence. Names start with an ASCII letter or digit followed
 by up to 95 letters, digits, dots, underscores or hyphens.
 

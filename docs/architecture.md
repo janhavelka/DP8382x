@@ -5,10 +5,11 @@ transport implementation. [Initialization](initialization.md) documents NONE/PCS
 retained operation evidence and separately admitted restoration. There is no
 generic job engine or desired profile inferred from raw maintenance writes.
 
-The framework-independent C++17 DP8382x core supports declared DP83826I/E and the revision-4 DP83826AI/AE procedures in the [coverage matrix](feature-coverage.md#dp83826ai-and-dp83826ae). It is
-shared by portable applications and a native ESP-IDF adapter. Shipped behavior
-is recorded in [implementation progress](implementation-progress.md); design
-contracts are not placeholder APIs or claims of physical support.
+The framework-independent C++17 core serves portable applications and the
+native ESP32-P4 ESP-IDF adapter. The [variant guide](variants.md) lists the
+admitted board declarations, interfaces and media. The
+[feature matrix](feature-coverage.md) describes the procedures implemented for
+each part and their evidence limits.
 
 A private part table binds the application declaration to its register map,
 reviewed model and revision set, interface mask and forced crossover policy.
@@ -46,8 +47,8 @@ adapter checks its MAC independently of generic PHY interface capability.
 | Portable core | Identity, source-backed access, chip procedures, desired/observed/trust, operations and one destructive-evidence collector |
 | Native PHY adapter | Owned esp_eth_phy_t wrapper, same core, SDK cache reconciliation and retained publication/lifecycle record |
 | ESP-IDF MAC/framework | DMA, Ethernet frame I/O, public framework integration and actual MDIO frame transport |
-| Application/board | Pins/address/clocks/reset, supplies, controller setup, serialization, scheduling, budgets and retry/recovery policy |
-| Network/EtherCAT stack | Protocol behavior, application readiness and timing |
+| Application/board | Pins, PHY address, interface, clocks, reset, supplies and power delivery. Set up the controller and its locks, supply monotonic time and schedule finite operations and recovery. |
+| Network/EtherCAT stack | Protocol behavior for ordinary Ethernet networking and EtherCAT, application readiness, master cycle scheduling and servo timing |
 
 The [native owner](esp-idf.md) implements factory/install, explicit board readiness,
 typed AN/forced configuration, all reset choices under shared logical silence,

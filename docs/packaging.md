@@ -14,7 +14,10 @@ cmake --build build/package
 cmake --install build/package --prefix build/package-prefix
 ```
 
-Point the consumer's `CMAKE_PREFIX_PATH` at the absolute install prefix.
+Configure a separate application with
+`-DCMAKE_PREFIX_PATH=<absolute-install-prefix>`. Replace the placeholder with
+the directory passed to `cmake --install --prefix`. A downstream application
+can consume that prefix after relocation.
 
 ```cmake
 find_package(DP8382x CONFIG REQUIRED)
@@ -29,10 +32,14 @@ If the consumer requests a version, the config requires an exact match.
 ## Native ESP-IDF component
 
 Use the source tree as an ESP-IDF component. The component manifest specifies
-ESP-IDF 6.1 and `esp32p4`. The local SDK baseline is v6.1 at
-`fff9895c82d744c7237be8847347bdd1b07c6643`. The component builds the portable
-sources and both native adapter sources with `esp_eth`, `esp_timer`, FreeRTOS
-and private `esp_event` dependencies from that SDK.
+`idf: "==6.1"` and target `esp32p4`. Build evidence uses v6.1 at
+`fff9895c82d744c7237be8847347bdd1b07c6643`. The
+[basic project](../examples/esp_idf/basic/CMakeLists.txt) puts the library root in
+`EXTRA_COMPONENT_DIRS` before including the SDK project file. Its
+[main component](../examples/esp_idf/basic/main/CMakeLists.txt) lists the
+library directory's basename in `REQUIRES` and builds against the native
+public headers. The library component builds the portable and native sources
+with `esp_eth`, `esp_timer`, FreeRTOS and private `esp_event` dependencies.
 
 ```powershell
 scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-package -D IDF_TARGET=esp32p4 build
