@@ -177,3 +177,62 @@ registration check in standalone discovery. Native acceptance,
 portable/package consumers, pinned-driver host tests and both P4 links
 await phase d on the corrected revision. Remote CI remains at the prompt 71
 SHA. **Physical BLOCKED / NOT RUN, zero cases.**
+
+## Phase d acceptance, 5 December 2026
+
+The feature, medium and timing campaign inventory and software readiness
+are accepted at `3e6ccfbb55471338a0f4f4f26145f59c273be6b0`. The wrapper
+verified that clean `main` matched `origin/main`. **Prompt 73 remains
+BLOCKED. Physical cases executed: 0.** All thirteen decisions still need
+measurements, and the execution set remains PARTIAL.
+
+| Layer | Result on the accepted revision |
+| --- | --- |
+| Native host | **PASS**, 656/656 CTests. The Windows wrapper receipt `local-checks/20261205-023527-acceptance-97332/receipt.json` records clean source and successful whitespace, configure, build and test checks. |
+| Pinned driver on host | **PASS**, 409/409 CTests. The standalone Ninja Release build used GCC 15.1.0, the pinned ESP-IDF sources and host fakes. |
+| Simulated WoL | **PASS** for the primary and required restoration in `wol-magic`, the fresh two-file replay and all eight focused runner checks. The saved phase b pair also replayed successfully. |
+| Portable/package consumers | **PASS**, 2/2 tests-OFF consumer CTests. The archive matched all 174 expected files at the accepted revision. The extracted application and relocated installed consumer both built and ran. |
+| SDK link | **PASS** for basic and raw owner on ESP32-P4, ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`, RISC-V GCC 15.2.0. Both images contain the accepted revision. Both identity headers record a clean tree. Both configurations select UART0 at 115200 baud and keep the board gate closed. |
+| Remote CI | **NOT RUN** for prompt 73. The six passing jobs belong to `9dbea9972dc41058bcfbad81177cd6cb1544c27b`, run 47338367682, attempt 1. [Prompt 71 receipt](71-ci-checkpoint.md#phase-d-final-verification) |
+| Physical | **BLOCKED / NOT RUN** across all parts, media and timing cases. No instrument or bench operations or physical artifacts. |
+
+The [focused offline commands](#focused-offline-checks) used
+`build/p73-d`, run name `accepted-wol` and work directory
+`build/p73-d/checks`. The JSON records the clean runner revision above,
+boot 1701724654, and synthetic host firmware `abcdef0` with unknown SDK
+and tree. It reports DP83826I, RMII, address 1, simulated MDIO and
+host-stdio with baud 0. The independent replay verified all 39 commands
+and the 17,814-byte transcript, SHA-256
+`7f53d468eb35f6a4f55c21b7f7bbddc2bd7b23ef81600e876647c3e0a1217d74`.
+Ledger validation and all 17 DP83822 ledger checks passed. Standalone CLI
+coverage passed nine tests and skipped its combined-build registration check.
+
+The [pinned-driver, consumer and packaging commands](72-hw-link-campaign.md#phase-d-acceptance-5-december-2026)
+used fresh `build/p73-d/pinned-host` and `build/p73-d/consumer`
+directories and `build/p73-d/DP8382x.tar.gz`. The host toolchain was
+CMake 4.0.1, Ninja 1.12.1 and Python 3.12.10. The archive SHA-256 was
+`aee486ce7433d217066010dec73d400b741c4b87d409799d21857a5a0b729f6c`.
+
+The initial SDK revision checks stopped at Git's ownership check for the
+side-by-side checkout. The retries used process-local `safe.directory`
+entries for the pinned SDK and its OpenThread submodule and the
+[verified cached clangd archive](../../../scripts/README.md#windows-activation-with-an-unreadable-esp-clangd-installation).
+Each link used `scripts\idf.cmd -C examples/esp_idf/<app> -B <dir> --no-ccache -D IDF_TARGET=esp32p4 -D SDKCONFIG=<dir>/sdkconfig reconfigure build`.
+The build logs and offline esptool image reports are in `build/p73-d/sdk/`.
+Both checksums and image validation hashes passed. Each embedded ELF digest
+matched the separately hashed ELF file.
+
+| Application | Build directory | BIN bytes | BIN SHA-256 |
+| --- | --- | ---: | --- |
+| Basic | `C:/esp/build/dp8382x-loop/73db` | 799280 | `fb803af2c73d88ba68a307a06b13343b7fa039abfcf559d0f48aded5a6372b43` |
+| Raw owner | `C:/esp/build/dp8382x-loop/73do` | 677712 | `80a5778401bb2b0fb502c055739719f4a88d6b34de864aa945acc9a43d5dc294` |
+
+Two fresh read-only reviewers checked the campaign artifacts and build
+receipts independently. The lead verified the final images and both owner
+gates. The first proposed feature trial remains [Q4](../../hardware-validation.md#q4-ledcr-comparison-and-restoration)
+after an instrumented cold boot. It requires an identified electrically
+verified DP83826IRHBR assembly, matched image and console, released LED
+routes, a qualified replayable acquisition plan, decoded MDIO and an exact
+grant covering the common blink setting and restoration. Programming an
+SFD detection control still needs exact-part TI clarification of the
+reserved RXFCFG1[13] reference.
