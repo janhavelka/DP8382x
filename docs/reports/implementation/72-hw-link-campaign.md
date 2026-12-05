@@ -154,3 +154,57 @@ passed with 326 HTML pages and two rejected negative fixtures.
 Physical runs: **0**. Phase d requires the wrapper acceptance receipt for
 the corrected revision. SDK link, portable/package consumers and remote CI
 were **NOT RUN** in this review.
+
+## Phase d acceptance, 5 December 2026
+
+Readiness and the boot, link and recovery case inventory are accepted at
+`414a0380f563d2ff6288aad46b919bbb39ecb4fa`. The wrapper verified that
+clean `main` and `origin/main` matched. **Prompt 72 remains BLOCKED.
+Physical cases executed: 0.** The first candidate is one instrumented
+DP83826IRHBR/P4 cold boot. It needs an identified assembly with verified
+power, straps, clocks, reset, pin map and mirror settings, a matched image,
+a qualified console and peer, and authorization for the image's automatic
+actions and restoration. The [first-run procedure](../../hardware-validation.md#first-physical-run)
+specifies the prior boot cookie, request 1 and independent measurements.
+
+| Layer | Result on the accepted revision |
+| --- | --- |
+| Native host | **PASS**, 656/656 CTests on Windows, Ninja Release. Wrapper receipt `local-checks/20261205-011609-acceptance-53096/receipt.json` records clean source, whitespace, configure, build and test exits of zero. |
+| Pinned driver on host | **PASS**, 409/409 standalone CTests using the pinned ESP-IDF sources with host fakes, GCC 15.1.0 and Python 3.12.10. |
+| Simulated cold boot | **PASS** for a fresh compiled-fixture run and artifact replay. The 4,490-byte transcript has SHA-256 `3c0a77487cacbdb784377779d4c3fe9fb071eab95e9f7cb69a46e013ab4c4bc6`. The saved phase b pair also replayed successfully. |
+| Portable and package consumers | **PASS**, 2/2 tests-OFF build-tree consumers. The archive contained all 174 expected files. The extracted application and relocated installed consumer both built and ran. |
+| SDK link | **PASS** for the basic and raw owner checkout examples on ESP32-P4, ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`, RISC-V GCC 15.2.0. Both report the full accepted SHA and a clean tree. Both board gates are closed. |
+| Remote CI | **NOT RUN** for prompt 72. The six passing hosted jobs belong to `9dbea9972dc41058bcfbad81177cd6cb1544c27b`, run 47338367682 attempt 1. [Prompt 71 receipt](71-ci-checkpoint.md#phase-d-final-verification) |
+| Physical | **BLOCKED / NOT RUN** for PHY observations, raw MAC handoff and local IP traffic. No serial attachment, flash, bench operation or physical run artifacts. |
+
+Focused checks ran from the repository root. The host and consumer builds
+used `-G Ninja -DCMAKE_BUILD_TYPE=Release` with these source, build and
+configuration arguments:
+
+```text
+-S test/esp_idf -B build/p72-d/pinned-host -DDP8382X_PINNED_IDF_PATH=C:/esp/v6.1/esp-idf
+-S test/consumer -B build/p72-d/consumer -DDP8382X_BUILD_TESTS=OFF
+```
+
+Each ran `cmake --build <build-dir>` and
+`ctest --test-dir <build-dir> --output-on-failure --no-tests=error`.
+The phase b fixture command above used `--out-dir build/p72-d --run accepted-cold-boot`
+and `verify-artifacts build/p72-d/accepted-cold-boot.json`.
+`git archive --format=tar.gz -o build/p72-d/DP8382x.tar.gz HEAD` and
+`python -B tools/check_package.py build/p72-d/DP8382x.tar.gz --consumers --work-dir build/p72-d`
+produced the package receipt in `build/p72-d/package.log`.
+
+The target builds used the verified cached clangd archive described in
+[the Windows launcher guide](../../../scripts/README.md#windows-activation-with-an-unreadable-esp-clangd-installation).
+For each application the command was
+`scripts\idf.cmd -C examples/esp_idf/<app> -B <dir> --no-ccache -D IDF_TARGET=esp32p4 -D SDKCONFIG=<dir>/sdkconfig reconfigure build`.
+The first configure reported a Git ownership warning for the SDK's OpenThread
+submodule. Reconfigure and build passed with a process-local exception for
+that checkout. The final logs and esptool image reports are in `build/p72-d/sdk/`.
+Esptool verified the application checksum and embedded ELF digest for each
+image. Both binaries contain the accepted Git revision.
+
+| Image | Build directory | BIN bytes | BIN SHA-256 |
+| --- | --- | ---: | --- |
+| Basic | `C:/esp/build/dp8382x-loop/72db` | 799280 | `fc302645acf3923c5d3d732b04b6c350e2cb002ebc476f54922d00770025e82f` |
+| Raw owner | `C:/esp/build/dp8382x-loop/72do` | 677712 | `0bbd6d9e58eebc236b76a015626223f74662c13c9338d1892ada5aa4a20d1286` |
