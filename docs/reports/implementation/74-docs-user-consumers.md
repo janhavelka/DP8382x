@@ -111,8 +111,30 @@ files). A local heading check resolved all 58 fragment links across the 11
 prompt documents, and `git diff --check f046513 --` passed. Online
 freshness was outside this local check.
 
-Phase d needs the wrapper acceptance receipt for the synchronized review
-checkpoint and a fresh package check for its exported guides. Keep remote CI
-at the recorded prompt 71 SHA. Physical NOT RUN (0 cases). The prompt 72
-cold-boot gate, all thirteen prompt 73 measurements and the exact-part SFD
-clarification remain open.
+## Phase d acceptance
+
+Accepted on Windows x64 on 5 December 2026 at
+`8f521bccc3ae038a36f0d771f10371d8cf127113`. The wrapper verified `main`
+equal to `origin/main` at 03:55:39 Prague time. Its clean-source acceptance
+receipt `local-checks/20261205-040204-acceptance-36092/receipt.json` identifies
+this exact revision. Two fresh read-only reviewers using the current model
+checked the accepted diff in parallel. One traced portable API, ownership and
+recovery against shipped source. The other traced SDK setup, package wiring,
+CLI correlation and runner input. Both found the documented journeys usable.
+The standalone package build command uses the example-local SDK configuration.
+The root and native example quick starts give an explicit build-local
+`SDKCONFIG` for repeated checkout builds.
+
+| Layer | Acceptance |
+| --- | --- |
+| Native host | **PASS.** Wrapper Git whitespace, Release configure, build and CTest all exited 0. CMake used Ninja with `DP8382X_BUILD_TESTS=ON` under `C:/esp/build/dp8382x-loop/local-verification/host`. CTest passed **656/656** in 252.61 seconds. |
+| Portable and package consumers | **PASS.** `git archive --format=tar.gz -o build/p74-d/DP8382x.tar.gz HEAD` and `python -B tools/check_package.py build/p74-d/DP8382x.tar.gz --consumers --work-dir build/p74-d` checked 174 files and built and ran both the extracted and relocated consumers. Archive SHA-256 `57bee34ec54672849e8126f056c4d748f2ff676e57661c5511bc19976f483385`. The documented tests-OFF Release quick start also passed **1/1** from the separate `build/p74-d/portable-extracted` tree. It retained the simulated timeout and restored the profile. CMake 4.0.1, Ninja 1.12.1 and GCC 15.1.0. See `consumers.log` and `portable-quickstart.log` under `build/p74-d`. |
+| Archived SDK component | **PASS.** Ran `python -B tools/check_package.py build/p74-d/DP8382x.tar.gz --sdk --windows-clangd-archive <pinned-archive> --work-dir C:/esp/build/dp8382x-loop` with the same pinned Win64 clangd archive used in phase b, process-local Git ownership and a temporary directory at `build/p74-d/sdk-temp`. The archived `scripts/idf.cmd` linked the basic project and 20 component units on ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. The board gate was closed and firmware Git identity was `unknown / unknown`. The checker verified the 799,216-byte image and ELF linkage. BIN SHA-256 `7f09821303756ddb17cc9e5cc31e91ec0c5543bf5a49318901ddc6fbfd5dce55`. ELF SHA-256 `4a9f53ad576512bcf780fb31b95abf6ff6decfbbd179e7953ff47a4e33b0e9ad`. See `build/p74-d/sdk.log`. Checkout basic and owner links retain their phase b identities. |
+| Console and runner | **PASS for offline checks.** Runner `--help` and the documented host `fixture-operations` dry plan exited 0. The dry plan reported `executed: false`. `verify-artifacts` replayed the phase b CLI fixture and prompt 73 simulated WoL evidence, both PASS for host protocol. See `build/p74-d/runner.log` and the phase c session and variant matrix above. |
+| Documentation | **PASS.** `python -B tools/check_doxygen.py` checked 326 generated pages and two negative fixtures. `python -B tools/verify_references.py` checked 29 payloads, 27 extracts and 2,723 local links. `python -B tools/verify_ledger.py`, `python -B scripts/generate_version.py check` and `git diff --check f046513 HEAD` passed. The phase b generated-page inspection and phase c fragment review also apply. Online freshness was outside the local checks. |
+| Remote CI | **NOT RUN for prompt 74.** Prompt 71 recorded six passing jobs at `9dbea9972dc41058bcfbad81177cd6cb1544c27b`, run `47338367682` attempt 1. |
+| Physical | **NOT RUN (0 cases).** Prompt 72 still needs an identified, electrically verified DP83826IRHBR assembly, matched image and console, and an exact cold-boot grant. Prompt 73 Q4 follows that boot and also requires released LED outputs, a qualified replayable acquisition plan, decoded MDIO and restoration authorization. All thirteen measurements remain open. SFD detection configuration needs exact-part TI clarification. |
+
+Phase d closes the user-guide and consumer acceptance. The closeout changes
+this report and the progress row. The wrapper owns the closeout commit and
+remote equality check.
