@@ -4,8 +4,11 @@ AI and AE share the revision-4 identity, initialization, link, interface,
 fast-drop and recovery APIs. The ordering grade stays in `DeviceIdentity` and the accepted `Capabilities`.
 `strapSnapshot()` performs no I/O and exposes each current SOR word's
 validity. `InterfaceSnapshot::validMask` includes bit 8 for A pin 30 control.
-Diagnostic and optional A feature procedures remain gated before feature I/O.
-[Source and procedure assignments](registers/dp83826a-procedures.json)
+Both grades implement typed loopback and built-in self-test (BIST). The
+owner explicitly starts and stops each session and checks restoration. The
+[A-grade coverage matrix](feature-coverage.md#dp83826ai-and-dp83826ae) maps
+the [exact-part procedures](registers/dp83826a-procedures.json) to their
+typed calls, tests and remaining qualification.
 
 Public headers own the shipped API. This contract specifies future behavior
 introduced with its owning implementation stage. The OP-1 through OP-17 rules

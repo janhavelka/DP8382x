@@ -16,12 +16,13 @@ all use this processor, grammar and record format.
 
 ## Input and commands
 
-On a qualified console, start with `help`, `help configuration`,
-`session <nonce>`, `application status` and `cached link`. Replace
-`<nonce>` with a fresh protocol token such as `bringup-01`. Compare the
-session's firmware and hardware declarations with the fixture record before
-admitting live work. Use the
-[host fixture](../test/cli/README.md) to try the same grammar offline.
+On a qualified console, first send `session <nonce>` with a fresh protocol
+token such as `bringup-01`. Verify the echoed nonce, schema and expected
+firmware and board declarations as described in the [session handshake](#session-handshake).
+Then send `help`, `help configuration`, `application status` and `cached link`
+one at a time. The development checkout includes a
+[host fixture](../test/cli/README.md) for trying the same grammar offline.
+The host fixture returns `UNSUPPORTED` for the P4-specific application status.
 
 Use case-sensitive `<group> <verb> [args]` for grouped commands. The general
 commands and listed aliases are single tokens. Spaces and tabs separate

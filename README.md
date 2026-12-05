@@ -48,16 +48,18 @@ See [packaging and consumption](docs/packaging.md#portable-cmake).
 
 ## Native ESP-IDF quick start
 
-From the checkout or extracted source archive on Windows with the pinned v6.1
-SDK installed, build the board-disabled ordinary Ethernet example.
+From the checkout or extracted source archive on Windows, use the
+[side-by-side SDK setup](scripts/README.md#esp-idf-builds). The wrapper requires
+`C:\esp\idf.ps1` and the pinned v6.1 Git checkout at `C:\esp\v6.1\esp-idf`.
+Start with an empty build directory so the example uses the shipped board-disabled configuration.
 
 ```bat
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 build
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-basic/sdkconfig build
 ```
 
 The [native examples](examples/esp_idf/README.md) link the actual P4 MAC and
-PHY component. The basic application handles Ethernet frames and obtains
-an IP address via DHCP. The owner
+PHY component. On an enabled board, the basic application requests an IP
+address via DHCP and reports the outcome separately from PHY link. The owner
 application demonstrates admission and bounded raw frame handoff for an
 EtherCAT application. An application supplies its protocol stack, cycle and
 servo timing policy, and any power delivery. A fresh build with shipped settings leaves
@@ -77,10 +79,11 @@ before enabling either application on a fixture.
 - [Shared CLI](docs/cli.md) and [runner](docs/hil-runner.md) document firmware
   identity, read-only views, explicit maintenance and offline replay. Run optional
   diagnostics only under the exact-part and fixture grants described there.
-- [Verification](test/README.md), [implementation progress](docs/implementation-progress.md)
-  and the [reference archive](docs/reference/README.md) record checks, evidence
-  limits and provenance. The ordered [implementation plan](docs/prompts/README.md)
-  holds remaining engineering work.
+- In the development checkout, [verification](test/README.md) and
+  [implementation progress](docs/implementation-progress.md) record checks and
+  evidence limits. The [reference archive](docs/reference/README.md) records
+  provenance and the [implementation plan](docs/prompts/README.md) lists
+  remaining engineering work.
 
 ## Licensing
 

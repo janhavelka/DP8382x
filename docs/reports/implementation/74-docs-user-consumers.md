@@ -81,9 +81,38 @@ BIN, SHA-256 `6dfa2e2d47ada5017c345d90df08a4b736dab7ac9e61c937b9b5107e2b8d5c25`,
 closed board gate, verified image/ELF linkage and Git identity `unknown` /
 `unknown`. These links establish local SDK build evidence only.
 
-### Review and closeout
+## Phase c independent review
 
-Phase c should independently review the guide changes against the cited source
-and receipts. Phase d should use the exact-revision wrapper acceptance, rerun
-documentation and package journey checks for changed inputs, and record the
-verified synchronization. Prompt 74 stays active through closeout.
+Two fresh read-only reviewers used the current model in parallel. One traced
+the quick starts, API and ownership against the implementations. The other
+checked package consumption, console, runner and evidence. Both reviewed the
+phase b change from `f046513` to `e2eac55a949c63825fe55b4ad8169f5518440728`,
+which the wrapper verified equal to `origin/main` at 03:23 on 5 December.
+
+| Finding | Checked disposition |
+| --- | --- |
+| Windows SDK prerequisites and board gate | The root and example quick starts now identify the external launcher and pinned checkout checked by `scripts/idf.ps1`. Each example puts `SDKCONFIG` in its own initially empty build directory. The phase b basic and owner configure logs show this setting. Both resulting configs disable `DP8382X_BOARD_READY` and select UART0 at 115200. The basic application requests DHCP only on an enabled board. |
+| Revision-4 diagnostics | Corrected the API guide against `src/DP8382xDiagnostics.cpp` and the A-grade procedure map. Both grades have typed loopback and BIST sessions. The phase b native log records passes for `ai_loopback_matrix`, `ae_loopback_matrix`, `ai_bist_measurements` and `ae_bist_measurements`. |
+| Extracted documentation | Compared tar members with the landing guides. The root, portable example, firmware integration and CLI now identify links to development-only tests, reports and prompts. The SDK setup guide, wrappers and portable example source are present in the archive. |
+| Console synchronization | Corrected the first-use sequence against the sender contract. In `build/p74-c/session.log`, the compiled fixture echoed the fresh nonce and expected identity at request 1 before the sender issued either help command. All six responses matched boot and request. The host returned `UNSUPPORTED` for `application status`, `OK` for `cached link` and `INVALID_PARAM` with `reason=arity` for the malformed configuration command. |
+| Runner variants | Checked all nine grades in the protocol's `VARIANTS` and added directions for DP83825I RMII roles and DP83822 media. The documented `dry-run --suite fixture-operations` command with the applicable grade, role and medium wrote nine plans to stdout, each with `executed: false`. Copies are in `build/p74-c`. |
+
+On Windows, `python -B tools/dp8382x_hil_runner.py verify-artifacts` passed
+for both `build/p74-b/quickstart-fixture.json` (13 commands) and
+`build/p73-d/accepted-wol.json` (simulated restoration). Recomputed SHA-256
+matched the phase b archive and both checkout ELFs. The archive consumer and
+three SDK link results above apply to their listed inputs. The wrapper's
+precommit native receipt `20261205-031913-native-31876` passed 656/656 on
+the phase b working tree based on `f046513`.
+
+The phase c working tree passed `python -B tools/verify_references.py`
+(29 vendor artifacts, 27 extracts and 2,723 local links in 297 Markdown
+files). A local heading check resolved all 58 fragment links across the 11
+prompt documents, and `git diff --check f046513 --` passed. Online
+freshness was outside this local check.
+
+Phase d needs the wrapper acceptance receipt for the synchronized review
+checkpoint and a fresh package check for its exported guides. Keep remote CI
+at the recorded prompt 71 SHA. Physical NOT RUN (0 cases). The prompt 72
+cold-boot gate, all thirteen prompt 73 measurements and the exact-part SFD
+clarification remain open.

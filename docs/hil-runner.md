@@ -36,11 +36,13 @@ python tools/dp8382x_hil_runner.py dry-run --suite fixture-operations --target h
 when creating evidence. Names start with an ASCII letter or digit followed
 by up to 95 letters, digits, dots, underscores or hyphens.
 
-Use `--variant` with DP83826I, DP83826E, DP83826AI or DP83826AE to specify
-the expected session declaration. AI/AE require A114/A134 for BASIC/ENHANCED;
-I and E share revision-1 ID
-words for a given operating mode. The runner checks the declaration even when
-those words match. Saved I sessions use the same schema and checks.
+Use `--variant` to specify the expected board-declared grade. For DP83826I
+and DP83826E the revision-1 ID words match within each operating mode.
+DP83826AI and DP83826AE likewise share A114/A134 for BASIC/ENHANCED. The
+runner checks the declaration even when the ID words match. For DP83825I
+specify the [RMII clock role](#dp83825i-feature-campaigns). For DP83822I,
+H, IF and HF specify the [copper medium](#dp83822-simulated-copper) or, on
+IF/HF with MII or RMII, the [fiber medium](#dp83822if-and-dp83822hf-simulated-optical-refresh).
 
 The compiled A fixture holds Strap7 and Strap11 low. Its HARD reset reloads
 the simulated interface and FLD controls before the driver replays owned

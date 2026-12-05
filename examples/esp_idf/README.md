@@ -1,11 +1,13 @@
 # ESP-IDF examples
 
 Build either ESP32-P4 application on Windows from the repository root with the
-pinned ESP-IDF v6.1 wrapper. Use a separate short build directory for each.
+pinned [side-by-side ESP-IDF v6.1 setup](../../scripts/README.md#esp-idf-builds).
+The wrapper uses `C:\esp\idf.ps1` and the SDK checkout at `C:\esp\v6.1\esp-idf`.
+Start each build in its own empty directory with the configuration stored there.
 
 ```bat
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 build
-scripts\idf.cmd -C examples/esp_idf/owner -B C:\esp\build\dp8382x-owner -D IDF_TARGET=esp32p4 build
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-basic/sdkconfig build
+scripts\idf.cmd -C examples/esp_idf/owner -B C:\esp\build\dp8382x-owner -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-owner/sdkconfig build
 ```
 
 - [Ordinary Ethernet and IP](basic/README.md) uses the MAC, native PHY owner

@@ -12,7 +12,7 @@ cmake --build build/portable-basic
 ctest --test-dir build/portable-basic -V --output-on-failure --no-tests=error
 ```
 
-The project registers one application run. A successful demonstration exits zero. It reports a cancelled verification and a deliberate `MDIO_TIMEOUT` before restoring the original advertisement. Unexpected outcomes exit nonzero. The separate public link check lives in [test/consumer](../../../test/consumer/CMakeLists.txt).
+The project registers one application run. A successful demonstration exits zero. It reports a cancelled verification and a deliberate `MDIO_TIMEOUT` before restoring the original advertisement. Unexpected outcomes exit nonzero. The development checkout also includes a separate [public link check](../../../test/consumer/CMakeLists.txt).
 
 ### Reading the output
 
