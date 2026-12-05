@@ -71,8 +71,10 @@ converted into driver completion deadlines.
 All 10BTSCR prerequisite, RMW and verification reads pass through the single
 collector. Consumed polarity and PHYSTS mirror evidence survives a later failed
 frame. A possibly consumed read without returned data marks possible history
-loss. `collectEvents` continues to own FCSCR/RECR and MISR evidence; raw RECR
-arithmetic and RMII status polarity remain gated. Cached readers consume nothing.
+loss. `collectEvents` uses that collector for FCSCR, RECR and MISR evidence.
+DP83822 accumulates its 16-bit saturating RECR. The original DP83826I/E
+retains raw RECR and RMII status under its interpretation gates. Cached
+readers consume nothing. [Counter evidence](event-counters.md#sources-and-ordering)
 
 Cancellation or failure ends the operation immediately, retaining accepted or
 uncertain effects and the original error. After mutation, OP-9 blocks new

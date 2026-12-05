@@ -38,8 +38,11 @@ open under [Q15](hardware-validation.md#dp83825i-q15-fixture-evidence).
 | `WAKE_BLOCKED_OR_UNCONFIRMED` | A NORMAL request still reads power-down high. One clear write was issued; no repeated writes follow. |
 | `observedStale`, raw validity and time | Partial/historical evidence remains explicit. Zero is a valid timestamp when `timeValid` is true. |
 
-`readPowerStatus` performs exactly three reads in one terminal batch: BMCR,
-PHYSCR, BISCR. BISCR uses the existing collector. This is ordered acquisition,
+`readPowerStatus` first reads BMCR, PHYSCR and BISCR in one three-frame
+batch. BISCR uses the existing collector. On DP83825I and all DP83822 grades,
+the owner must budget seven frames and both callbacks under one deadline.
+The second batch reads DPDWN at vendor MMD 31/0428h in four frames.
+The DP83826 grades finish after the first batch. This is ordered acquisition,
 not simultaneous silicon state. Ordinary output changes only after the complete
 successful pass. Each valid word is retained even if a later read fails;
 contradictory owned controls immediately dirty trust. A reset indication invalidates
@@ -77,8 +80,9 @@ and p69 table 8-40. The [ledger](registers/dp83826i.json) owns field values;
 5. If requested, set PLL disable only after IEEE power-down readback is established,
    and verify its control. Read BISCR once for the distinct active-sleep indication.
 
-The normal path uses nine frames in seven callbacks; a PLL enable or disable adds
-three frames in two callbacks. No wait for active sleep, link, a partner or PLL
+On the original DP83826I/E, the normal path uses nine frames in seven
+callbacks. Enabling or disabling the PLL control adds three frames in
+two callbacks. No wait for active sleep, link, a partner or PLL
 lock is invented. The 1.4-second NLP interval is not a software completion deadline.
 Callbacks share the operation deadline/frame allowance; short poll slices yield
 before a complete atomic batch. Controller ownership never spans polls or waits.

@@ -101,6 +101,21 @@ fails. Measure actual sleep/wake/quiet/refresh and traffic restart distributions
 do not turn the nominal table into pass deadlines. Q1 wire/EEE interpretation,
 SDK/controller timing and package qualification remain separate evidence.
 
+## DP83825I bilateral force
+
+The ordinary DP83825I request uses negotiated EEE. For `lpi start bilateral`,
+the owner must confirm that the partner independently selected bilateral
+force, drain MAC TX and establish current normal power, enabled local EEE
+with both bypass controls disabled, and a resolved 100 Mbit/s link. The
+partner advertisement can be zero. Entry sets and verifies force code 3 at
+04D1[14:13] before requesting TX LPI at bit 12. Stop clears and verifies the
+two controls in reverse order. Each bilateral call reserves eighteen frames
+across four callbacks. After a successful stop, the MAC owner asserts
+Normal Inter-Frame for at least the returned `minimumNormalIfgUs` of 36 µs
+before sending data.
+[SNLS638C §§6.3.3–6.3.4 and table 7-92](reference/source/TI-DP83825I-SNLS638C.pdf),
+[SNLA328 p. 11](reference/source/TI-Energy-Efficient-Ethernet-SNLA328.pdf)
+
 ## DP83822 external MAC request
 
 On copper, configure the MAC request with `EeeSettings::txErPin` and

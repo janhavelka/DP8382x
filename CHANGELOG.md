@@ -4,7 +4,8 @@
 
 - Consolidate exact-part software admission in the device guide and document
   the copper and optical link observations, destructive counter ownership
-  and variant-specific power limits.
+  and variant-specific power limits. Console help now identifies the FX
+  observation and the additional DP83825I and DP83822 power-status read.
 
 - Document thirteen physical decision cases for PHY features and timing,
   including the two EEE trials, cable references and independent instrument

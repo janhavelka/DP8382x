@@ -32,9 +32,10 @@ The stable source-implied EEE reads use DEVAD 3 offset 0x0014 and DEVAD 7
 offsets 0x003C and 0x003D. The two destructive D2 tuples below require the
 collector. All five wire offsets retain the physical Q1 gate.
 
-`acquireEvidence(mask, output, budget)` is an explicit consuming operation. Fifteen
-sources are selectable. Their exact numeric masks and addresses remain in the
-header/ledger; the acquisition order is:
+`acquireEvidence(mask, output, budget)` is an explicit consuming operation. The
+mask selects from fifteen common sources, plus `REGISTER_12` on DP83825I.
+The header and ledger define the numeric masks and addresses. The collector
+reads the selected sources in the order shown below.
 
 | Source | Read effect and interpretation boundary |
 | --- | --- |
@@ -44,7 +45,7 @@ header/ledger; the acquisition order is:
 | FLDS | Destructive fast-link-drop causes; raw masks do not prove current link state. |
 | MISR1/2 | Reading consumes event bytes; low bytes are stable enables. MISR2 polarity/WoL stays raw without qualified routing state. |
 | FCSCR | Consumed low-byte counter sample; saturation can hide additional events. |
-| RECR | Consumed raw word; effective width, wrap and saturation remain source-gated. |
+| RECR | Read-clear word. DP83822 counts all 16 bits and saturates at FFFFh. Other parts retain the raw word. |
 | RCSR | Raw RC status; reset polarity and rearm meaning remain gated. |
 | 10BTSCR | Polarity history clears per description despite its R access label. |
 | RXFS | Retains raw filter/WoL history and routing; reserved returned bits are not controls. |
@@ -52,6 +53,7 @@ header/ledger; the acquisition order is:
 | BICSR1 | Captures the error byte and IPG. The explicit freeze/clear write has its own BIST owner. |
 | EEE_STATUS | DEVAD 3 offset 0x0001. Keep latched LPI history and current indications separate. |
 | EEE_ERRORS | DEVAD 3 offset 0x0016. Retain the read-clear error word even if a later acquisition fails. |
+| REGISTER_12 | DP83825I C22 000Ch, explicitly requested. Reading consumes upper-byte latches. Its effect on MISR1 history remains open. |
 
 PHYSTS mirrors depend on RECR, 10BTSCR, FCSCR, ANER, MISR and BMSR reads
 (SNLS647I table 8-34). Collection orders requested sources accordingly, but does
@@ -71,10 +73,10 @@ success. On error use the cached snapshot and its per-source validity/staleness;
 
 Each source retains the latest exact word, sample count and unions of observed
 ones and zeros. The zero union preserves latched-low history. Stage 20 adds sourced
-event unions/coalescing and explicit sample-count overflow. Only FCSCR's low byte
-contributes to `sampledSum`, with separate hardware saturation, host overflow and
-lower-bound flags. RECR remains raw-only with a zero arithmetic field; repeated
-reads do not establish its width or modulo-delta behavior. The
+event unions/coalescing and explicit sample-count overflow. FCSCR contributes
+its low byte to `sampledSum`. On DP83822, RECR and the EEE wake-error word
+also have full-width sums. Hardware saturation, host overflow and history loss
+have separate flags. The
 [event/counter guide](event-counters.md) defines the complete typed aggregate,
 partial validity, mixed history across resets and bus-silent host-history clear.
 

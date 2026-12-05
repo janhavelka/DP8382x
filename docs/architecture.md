@@ -157,8 +157,8 @@ projection and MAC flow control have later owners. Stage 18 extends
 the same profile phases for forced modes and coupled routing/extension, including
 shared restoration; no separate Force Mode implementation exists.
 
-`src/DP8382xLink.cpp` owns the fixed two-batch link consistency pass and retained
-semantic change evidence. It reuses the same transport, collector and invalidation
+`src/DP8382xLink.cpp` owns the two-batch copper link check, the single-batch
+FX indication read and retained change evidence. It reuses the same transport, collector and invalidation
 hooks; cached access has no callbacks. [Link observation](link-observation.md)
 keeps current link, consumed history, mode/pause validity and application age
 policy distinct. There is no core notification scheduler or second collector.

@@ -396,9 +396,10 @@ obligation when bit 14 reads high. A field's R/W type alone grants no write API.
 Reserved handling is per target: LEDCR forces zero; elsewhere preserve read-back
 reserved bits outside the caller mask unless a sourced whole-word recipe says
 otherwise. Preserve command-neutral values and collect consumed status first.
-RXFCFG1[11] is W0C: unrelated writes use one, explicit acknowledgment uses zero;
-reserved and undefined-feature fields are not caller controls. Its polarity and
-the five-frame MMD inference still require physical cases Q3/Q4.
+For DP83826 and DP83825I, RXFCFG1[11] uses one on unrelated writes and zero
+to acknowledge. The DP83822 typed wake owner uses zero on unrelated writes
+and one to acknowledge. Reserved and undefined-feature fields remain outside
+caller control. Physical cases Q3/Q4 cover the original DP83826I board.
 
 Raw/external/ambiguous semantic writes invalidate affected observed trust without
 changing desired intent. The immediate transport receipt is replaced by the next
@@ -408,11 +409,13 @@ retry, selector cleanup, scan or reset repairs a failed call.
 The stage 13 maintenance routes are acquireEvidence(sourceMask, output, budget),
 evidenceSnapshot(), modifyInterruptEnables(register, mask, value, budget) and
 modifyWakeControl(mask, value, acknowledge, budget), with exact declarations owned
-by the shipped header. Acquisition accepts only the eleven explicit source bits,
-orders PHYSTS before requested mirror-clearing sources and retains partial results.
+by the shipped header. Acquisition accepts the common `ALL_EVIDENCE` sources
+and the separately requested DP83825I `REGISTER_12`. It orders PHYSTS before
+requested mirror-clearing sources and retains partial results.
 MISR changes read and modify the low enable byte atomically while retaining the
-consumed high event byte. Wake changes first harvest RXFS and MISR2; unrelated
-updates preserve the W0C indication and bit 6, and explicit acknowledge uses zero.
+consumed high event byte. On the original DP83826I/E, a wake update that
+writes the control first harvests RXFS and MISR2. The update preserves
+bit 6 and writes zero to bit 11 only for explicit acknowledgement.
 Both maintenance routes require the owner's exact-part/address and safe-use
 admission even before typed initialization; raw access remains restricted.
 
@@ -428,9 +431,10 @@ added to decode MISR2's ambiguous shared event.
 Host history spans binding or explicit discard, with sticky discontinuity
 across reset/external/configuration changes; latest samples can become fresh
 without assigning retained event unions to a reset epoch. Event masks coalesce
-occurrences. Sample count and host arithmetic overflow are explicit. Only FCSCR
-is accumulated, with hardware saturation/lost history flagged as lower bounds;
-RECR remains raw and its arithmetic field stays zero. Discard does not access
+occurrences. Per-source history accumulates the low byte of FCSCR. On DP83822
+it also accumulates full-width RECR and EEE wake-error samples. Hardware
+saturation and lost counter history make the affected sum a lower bound.
+Other parts retain raw RECR with a zero arithmetic field. Discard does not access
 hardware, clear transport/managed-health counters, alter configuration trust,
 or consume a retained operation result. Running work/callbacks refuse discard.
 

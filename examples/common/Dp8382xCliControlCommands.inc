@@ -6,7 +6,7 @@ FEATURE(IRQ_TEST_START, "irq test-start", 0, 0, START, "", "Start explicit inter
 FEATURE(IRQ_TEST_STOP, "irq test-stop", 0, 0, START, "", "Clear and verify the owned interrupt stimulus")
 FEATURE(POWER_CONFIGURE, "power configure", 3, 4, START, "normal|down|deep sleep(0/1/2) pll-off [100|50]", "Apply owned power policy")
 FEATURE(POWER_STATUS, "power status", 0, 0, CACHED, "", "Copy retained power policy and indication")
-FEATURE(POWER_READ, "power read", 0, 0, READ, "", "Acquire BMCR, PHYSCR and BISCR once")
+FEATURE(POWER_READ, "power read", 0, 0, READ, "", "Read power status, including DPDWN on DP83825I and DP83822")
 FEATURE(EEE_CONFIGURE, "eee configure", 3, 5, RESET, "off|on advertisement bypass-mask [rx-policy [keep|none|int|col|none-alt]]", "Apply the declared PHY EEE policy")
 FEATURE(EEE_STATUS, "eee status", 0, 0, CACHED, "", "Copy retained EEE and negotiation evidence")
 FEATURE(EEE_READ, "eee read", 0, 0, READ, "", "Acquire EEE status, capability and partner words")

@@ -24,9 +24,11 @@ also select BMSR, ANER, RCSR, 10BTSCR and RXFS through that same collector.
 PHYSTS comes first when requested, before reads that clear its mirrors. Live
 link observation has its own bounded consistency plan using this retention path.
 ANER acquisition is rejected while the typed next-page operation owns its events.
-Requesting all eleven explicit sources is bounded to fourteen physical frames
-in two callbacks (eight plus six); RXFS contributes a complete four-frame MMD
-read. The typed six-source pass adds no implicit RXFS or ANER acquisition.
+On the original DP83826I/E, requesting those eleven sources takes fourteen
+frames in two callbacks (eight plus six), including four for RXFS. On DP83822,
+RCSR also uses a four-frame indirect read. Other selectable sources include
+BIST and EEE words and, on DP83825I, the separately requested C22 000Ch
+latches. The typed six-source pass adds no implicit RXFS or ANER acquisition.
 
 | Source | Meaning of returned data | Retention/limitation |
 | --- | --- | --- |

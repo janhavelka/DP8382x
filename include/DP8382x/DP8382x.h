@@ -174,7 +174,7 @@ enum class EvidenceSource : uint8_t {
   MISR1, ///< Interrupt events and stable enables; table 8-36.
   MISR2, ///< Interrupt events and stable enables; table 8-37.
   FCSCR, ///< Eight-bit clear-on-read false-carrier sample; table 8-38.
-  RECR, ///< Raw clear-on-read word; width/saturation conflict remains; table 8-39.
+  RECR, ///< Read-clear receive errors. DP83822 counts all 16 bits. SNLS647I table 8-39 leaves the original part's width unresolved.
   RCSR, ///< Raw RMII RC state; polarity/rearm gate remains; table 8-41.
   BTSCR, ///< 10BTSCR polarity history clears despite R type; table 8-44.
   RXFS, ///< WoL/filter history and routing; table 8-91.
@@ -2089,9 +2089,9 @@ public:
   /// @note Other owned persistent controls must stay verified through completion.
   /// SNLS647I 8.3.6/table 8-19/35/40. Isolation is preserved. No GPIO/rail operation.
   Status startConfigurePower(const PowerSettings& settings, const OperationBudget& budget, OperationToken& token) noexcept;
-  /// @brief Acquire BMCR/PHYSCR/BISCR and the applicable DP83825I deep-power control under one allowance.
+  /// @brief Read BMCR, PHYSCR and BISCR, then DPDWN on DP83825I and DP83822.
   /// @param[out] snapshot Unchanged on failure; passive snapshot retains partial words as stale.
-  /// @param budget Aggregate terminal allowance; no resampling or partner wait.
+  /// @param budget One deadline for three frames, or seven frames in two batches when DPDWN applies.
   /// @return OK or transport/admission error. BISCR uses the existing collector.
   /// @note A valid reset word freezes a running operation as DEVICE_INVALIDATED;
   /// this acquisition still retains its own transport error if a later read fails.
@@ -2207,7 +2207,7 @@ public:
   /// @return Historical fields retain explicit validity and staleness.
   SettingsSnapshot settingsSnapshot() const noexcept { return _settings; }
 
-  /// @brief Acquire current link in exactly ten reads, as one eight- and one two-frame batch.
+  /// @brief Observe copper link in two batches of eight and two reads, or raw FX indications in one four-read batch.
   /// @param[out] snapshot Assigned only on complete coherent success; unchanged on every error.
   /// @param[in] budget Exclusive deadline and at least ten copper frames or four FX frames. Copper reserves both callbacks.
   /// @return OK also for cable down, BUSY/OBSERVATION_CHANGED for inconsistent bookends,

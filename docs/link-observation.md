@@ -138,8 +138,9 @@ SNLS647I tables 8-19/20/23/24/25/29/34/43 and IEEE 802.3 Table 28B-3.
 exercise independent pause literals, clock/budget boundaries and shared ownership.
 The [stage report](reports/implementation/19-link-observation.md) separates host,
 portable-consumer, SDK and physical results. Q11, real cable/partner behavior,
-MDIO timing and hardware qualification remain NOT RUN. The `forced_physts` gate
-is a nonblocking raw-value question; it does not authorize forced PHYSTS decoding.
+MDIO timing and hardware qualification remain NOT RUN. The original DP83826I/E
+`forced_physts` gate leaves its forced-mode PHYSTS bits raw. DP83822 copper
+has its own forced-mode definition in SNLS505H table 8-16.
 
 [Raw MSE](quality.md) retains the previously cached link context with its own
 time/validity. A changed link observation invalidates that sample's freshness;

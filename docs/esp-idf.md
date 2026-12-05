@@ -200,7 +200,7 @@ on the same task at that exact point.
 | `autonego_ctrl(G_STAT)` | Installer or gated local query | Installer assigns initial true; later assigns desired mode only when valid | Null output INVALID_ARG; unknown desired/gate INVALID_STATE; ordinary failure preserves output | L |
 | `autonego_ctrl(EN/DIS)` | Exact task/CONTROL reservation for public reconciliation | Acknowledges verified matching core mode into SDK cache; no write | Mismatch/unadmitted INVALID_STATE; output assigned only on OK | L |
 | `autonego_ctrl(RESTART)` | Framework STARTING; shared core; one 3-frame BMCR batch | Command/readback; accepted/uncertain write retained; no AN wait | Core status retained internally, mapped native error; enabled assigned only on OK | L+B(3)+clock checks, within callback/start allowance under qualified bounds |
-| `get_link` | Initial STARTING or RUNNING timer; core collector; batches of 8 and 2 frames | Acquired link evidence, then unlocked ordered projection; transient misses use the configured limit, lost trust requires owner stop | Physical observation stays separate from administrative state; partial notifications retain receipts | L+B(8)+B(2)+up to 5N+clock/local overhead |
+| `get_link` | STARTING or RUNNING timer calls the core collector. Copper uses 8 then 2 frames. FX uses 4 frames. | Only a tracked, resolved UP can publish UP. Transient misses use the configured limit. Lost trust requires owner stop. | Physical observation stays separate from administrative state. Partial notifications retain receipts. | L plus B(8)+B(2) on copper or B(4) on FX, up to 5N and clock/local overhead |
 | `set_link(DOWN)` | STOPPING owner/framework; no MDIO | Administrative DOWN only if last publication was UP | Unadmitted INVALID_STATE; accepted event loss separate from generic uncertainty | L+up toN, enclosed by stop deadline |
 | `set_link(UP)` | No admitted unsolicited route | None | NOT_SUPPORTED | L |
 | `reset` | Rejected; typed initialization owns resets | None | NOT_SUPPORTED | L |
@@ -626,7 +626,7 @@ the original deadline and at most `maxFencePolls` attempts per acquisition.
 `N=notificationUs` covers one entire
 mediator call including actual MAC, logging, event posting and scheduling.
 `T` covers the selected public timer-service call under that same workload.
-Factory validation requires `callbackBudgetUs > B(8)+B(2)+clockLagUs+5*N`
+Factory validation for either medium requires `callbackBudgetUs > B(8)+B(2)+clockLagUs+5*N`
 and `linkPollMs*1000 >= callbackBudgetUs`, with checked 64-bit arithmetic and
 positive cleanup allowance. The remaining callback allowance must cover local
 work; a period alone does not guarantee prompt dispatch.
