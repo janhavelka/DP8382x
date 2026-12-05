@@ -21,10 +21,12 @@ The first candidate after [prompt 72 board admission](72-hw-link-campaign.md#fix
 is Q4 on the original revision-1 DP83826IRHBR in ENHANCED copper RMII mode.
 Match the as-built board and flashed image, qualify a reset-silent console
 and decode MDC/MDIO at the PHY. Obtain a grant covering the maintenance
-write and restoration. The CLI has `registers modify 31 0x18 <mask> <value>`
-and `registers read c22 0x18`. Save the initial LEDCR word and managed pin
-profile. Use blink mask 0x0600 and a legal code different from entry.
-Verify both stable readbacks and restore the managed profile's trust.
+write to the common blink rate and restoration on every affected LED route.
+Save both direct and MMD entry words. If their documented controls agree,
+apply a different legal blink code through MMD, then restore its saved
+blink field. Both routes need readbacks after each change. Restore any
+managed pin profile and verify its trust.
+[Q4 procedure and CLI commands](../../hardware-validation.md#q4-ledcr-comparison-and-restoration)
 Before a runner trial, qualify a replayable Q4 plan for the exact route.
 The stock runner has no Q4 selector.
 
@@ -85,8 +87,10 @@ completed `wol-magic` and its required restoration. Fresh TXT/JSON replay
 passed in `host_protocol` scope. The pair contains 39 commands and 17,814
 transcript bytes, SHA-256
 `f5271563c012e234723db2f65600c5c0bbf7400790081f39fc4eec852dedd97b`.
-The declared compiled fixture uses synthetic firmware prefix `abcdef0`,
-unknown SDK/tree, DP83826I, RMII, address 1 and boot 1713212956.
+The JSON records runner revision `a38b6bba3708ca3fb27625f32b43c7c332ecb668`
+with `tracked_tree=dirty` at execution. The compiled fixture reports
+synthetic firmware prefix `abcdef0`, unknown SDK/tree, DP83826I, RMII,
+address 1 and boot 1713212956.
 
 ```powershell
 $fixture = 'C:/esp/build/dp8382x-loop/local-verification/host/test/cli/dp8382x_cli_fixture.exe'
@@ -134,3 +138,42 @@ offline checks above and the [pinned-driver, consumer and checkout SDK checks](7
 with new prompt 73 build directories. Use `scripts\idf.cmd` and short
 owned directories under `C:\esp\build\dp8382x-loop` for both P4 images.
 Keep the physical gate open until an identified fixture yields measurements.
+
+## Phase c independent review, 5 December 2026
+
+Two fresh read-only reviewers examined the seven-file change from
+`a38b6bb` to synchronized `main` at
+`4cf89be4d7111789df1e247034ec13f88311e9d5`. One checked all thirteen
+silicon decisions against audit section 8 and the TI sources. The other
+traced fixture admission, the raw LEDCR commands, managed pin trust and
+the recorded WoL run through the artifact verifier. Both used the current
+model to check evidence across the procedure and its implementation.
+
+The Q4 procedure previously saved only the direct LEDCR word. If the two
+routes addressed different state, that word could restore the wrong MMD
+blink value. The revised procedure compares the stable fields before any
+update, saves the indirect blink bits for restoration, and checks both
+routes after the change and after restoring. The lead checked
+`DP8382x::modifyMmd`, the shared CLI and SNLS647I table 8-42. Bits
+10:9 apply to every LED using the common blink rate. The fixture grant
+must cover those outputs. Q3 now requires a captured neutral write because
+the WoL owner can skip an unchanged configuration.
+
+The review confirmed the link-down precondition and independent distance
+reference for Q7, the RXDV and error-count controls for Q16, and the
+separate PHY input and output limits in SNLS647I section 7.6. For the
+phase b WoL run, the artifact identifies the runner tree as dirty and the
+synthetic firmware tree as unknown.
+
+**Host PASS.** On Windows, the eight focused runner checks above passed
+with `--work-dir build/p73-c/checks`. Replaying
+`build/p73-b/simulated-wol.json` returned `PASS (host protocol)` and the
+transcript matched the recorded digest. The case inventory accounts for
+all 19 audit decisions across prompts 72 and 73. The reference checker
+passed for 29 payloads, 27 extracts and 2,762 links in 296 Markdown files.
+All 18 added heading links resolved. Ledger validation and whitespace
+passed. CLI coverage passed nine tests and skipped the combined-build
+registration check in standalone discovery. Native acceptance,
+portable/package consumers, pinned-driver host tests and both P4 links
+await phase d on the corrected revision. Remote CI remains at the prompt 71
+SHA. **Physical BLOCKED / NOT RUN, zero cases.**

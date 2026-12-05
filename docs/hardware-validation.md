@@ -292,9 +292,10 @@ and stops watch/stress with the actual partial count.
 [diagnostic and control case tables](#feature-fixtures) define the campaign.
 The first candidate after [board admission and cold boot](#first-physical-run)
 is Q4 on one identified DP83826IRHBR, revision 1 ENHANCED, copper RMII.
-It needs a released LED route, maintenance owner and decoded MDC/MDIO trace.
-The CLI has both Q4 commands. A registered plan that can replay their
-requests, observations and restoration is still needed for a Q4 runner pair.
+It needs a maintenance owner, permission to change the common blink rate
+on all affected LED outputs, and a decoded MDC/MDIO trace.
+The CLI supports the Q4 reads and masked update. A Q4 runner pair still
+needs a registered plan to replay the requests, observations and restoration.
 Other independently admitted fixtures can run their own rows. Record the
 ordering grade, package, revision, interface, medium and clock role for
 each result. The original I/E, revision-4 AI/AE, 825I and each 822 suffix
@@ -346,8 +347,8 @@ in the [TI feature tables](reference/library-ti-features.md) and
 | --- | --- |
 | Q1, EEE wire offsets and peer | Run the [two separate Q1 trials](#q1-wire-probe-and-peer-trial). The no-partner probe has a restricted read set. The partner trial needs an EEE-capable peer and sole destructive collector. |
 | Q2, forced TX LPI | With a resolved 100/full EEE peer, drain/fence TX and pre-arm a line or peer LPI observer. Confirm the request at 04D1 (expected 108B for the selected profile), independently observe TX LPI and exit after the typed stop. Measure first permitted traffic and peer receipt after wake. At 100 Mbit/s the datasheet gives nominal sleep 210 µs, quiet 20 ms, wake 36 µs and refresh 200 µs. A guaranteed wake deadline needs its own bound. |
-| Q3, WoL level and reset | With an admitted level output and captured matching Magic Packet for 11:22:33:44:55:66, verify assertion. Compare RXFCFG1 neutral 1981 then acknowledge 1181 while probing the level. If neutral clears it, stimulate again before testing acknowledgement. Record bit 0 separately across identified resets. Use a nonmatching control, a known packet source and the single RXFS/MISR collector. In pulse mode measure each selected width at the loaded pin (8/16/32/64 cycles at 125 MHz). Record raw RXFS[7] on a known SFD error. Programming an SFD detection control is BLOCKED pending exact-part TI clarification of the RXFCFG1[13] reference. Keep reserved bit 13 untouched. |
-| Q4, LEDCR alias | Capture the initial direct word and blink field. Select a different legal blink code under maintenance. Capture the complete locked `modifyMmd(31,0x0018,...)` and the distinct direct `readClause22(0x18)`. Compare selected and preserved stable fields, restore the saved code and repeat the direct read. Record frame order and values. Reapply and verify any previously owned pin profile and its trust before releasing maintenance. A matching alias read alone leaves the direct comparison open. |
+| Q3, WoL level and reset | With an admitted level output and captured matching Magic Packet for 11:22:33:44:55:66, verify assertion. Capture the actual RXFCFG1 neutral write 1981 then acknowledge write 1181 while probing the level. An unchanged configuration can skip the neutral write. If it is absent from the capture, that observation remains open. If neutral clears the level, stimulate again before testing acknowledgement. Record bit 0 separately across identified resets. Use a nonmatching control, a known packet source and the single RXFS/MISR collector. In pulse mode measure each selected width at the loaded pin (8/16/32/64 cycles at 125 MHz). Record raw RXFS[7] on a known SFD error. Programming an SFD detection control is BLOCKED pending exact-part TI clarification of the RXFCFG1[13] reference. Keep reserved bit 13 untouched. |
+| Q4, LEDCR alias | Read direct and indirect LEDCR before changing the common blink rate. Stop before writing if the stable fields disagree. Capture the locked MMD update and both readbacks. Restore through MMD from its own entry value and verify both routes and managed pin trust. [Q4 procedure](#q4-ledcr-comparison-and-restoration) |
 | Q6, power pin | On an ENHANCED fixture with separately drivable pin 21, exclude an IRQ output conflict and keep independent management/console available. Verify the software power-down request is clear at entry. Capture pin assertion/release, current, clocks and BMCR[11] before, during and after release. Record software power intent and observed state separately. Verify signal release, original power state and working link. Deep-power entry on the original part remains gated by its unresolved exit. |
 | Q7, cable | On the same measured cables run SNLA428 table 2-1 transmit-A and the SNLS647I datasheet raw tuning as separate trials for known opens and shorts, plus a matched termination. Isolate or prove the far end quiet. Record length, pair, propagation delay and uncertainty independently, exact tuning, busy/done/fail freshness, peak words and polarity. Compare only a valid selected-recipe distance with the measured length and declared tolerance. Require link down before manual TDR. Keep the link observation separate from cable distance. Record stale, failed and inconclusive captures without assigning metres. For a live-peer preflight rejection verify zero trigger writes. Use the documented HARD exit and separately verified replay for each admitted capture. [Cable fixture and two recipes](cable.md) |
 | Q8, loopback | Use a known/captured frame train, MAC-side return and 100 Ω termination for analog, then an identified 100/full peer supplying and observing reverse traffic. Compare each mode with and without the digital restart from identical restored entry states. Record exact sequence, frame count, payload/CRC, loss and MDIO evidence. The stock original-part procedure includes restart. The comparison arm needs its own source-reviewed maintenance route. [Loopback restrictions](loopback.md) |
@@ -385,6 +386,26 @@ decimal DEVAD and hexadecimal offset.
    the peer sends LPI. (3,0016) wake-fault behavior remains source-implied
    until a known wake fault is produced. Stop the peer stimulus and verify
    restored DUT and partner settings.
+
+### Q4 LEDCR comparison and restoration
+
+1. Under exclusive maintenance, save any owned pin profile and its verified
+   entry state. Capture `registers read c22 0x18` and
+   `registers read mmd 31 0x18`. Keep both raw words. Require two successful
+   reads and agreement on the documented LEDCR controls (mask `0x0692`)
+   before any update. Record a discrepancy and end the trial if they differ.
+2. Select a blink code from 0 to 3 that differs from entry. Send
+   `registers modify 31 0x18 0x0600 <value>` with the code shifted left
+   nine bits. Decode the five-frame MMD read-modify-write on the bus.
+   Read both routes again. Both must show the selected bits and preserve
+   the other documented controls from their respective entry words.
+3. After any possible update, use the authorized restoration budget and
+   the same masked MMD command with the **saved MMD word AND 0x0600**.
+   Read both routes and compare each with its own entry controls. If a
+   managed pin profile was owned, reapply it, verify its trust and check
+   the final controls again. Keep the MAC fenced if restoration or managed
+   trust is uncertain. A failed stimulus comparison remains failed after a
+   successful restoration.
 
 ### Medium, clocks and frame evidence
 
