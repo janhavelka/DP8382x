@@ -1,5 +1,5 @@
 /// @file BoardConfig.h
-/// @brief Application-owned wiring selected from the latest saved P4 netlist.
+/// @brief Application-owned wiring from the 2026-11-04g P4 netlist.
 #pragma once
 
 #include <array>
@@ -9,7 +9,7 @@
 #include "esp_eth_mac_esp.h"
 
 namespace Board {
-/// @brief Saved netlist mapping, not a measurement of voltage, straps or clock.
+/// @brief Example GPIO mapping. Match the fitted board revision before enabling Ethernet.
 constexpr int MDC = 40, MDIO = 39, REF_CLK = 44, TX_EN = 49;
 constexpr int TXD0 = 41, TXD1 = 42, CRS_DV = 51, RXD0 = 52, RXD1 = 53;
 constexpr int RESET_N = 54;

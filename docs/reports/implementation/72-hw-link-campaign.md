@@ -125,3 +125,32 @@ The README, changelog, hardware and runner guides, both P4 example guides
 and progress row carry the qualification decision. Doxygen, firmware, tests
 and CI definitions retain their existing behavior. The wrapper owns this
 checkpoint's commit, push and synchronization receipt.
+
+## Phase c independent review, 5 December 2026
+
+Two fresh read-only reviewers inspected the phase b diff from `944df8e` to
+the synchronized `main` checkpoint `7eb7537e099bb81b26c3cf22f1a51cb2dc8cec83`.
+The fixture reviewer confirmed the saved netlist and the observations for
+Q5/Q10/Q11/Q13/Q14/Q15. The shared `BoardConfig.h` now names the November 4
+netlist used for its constants. The runner reviewer traced the stock raw
+frame path through `FramePort.cpp` and the owner application's EtherType
+counts. The guide now requires matching payload bytes or full-payload
+digests across wire and application handoff for an exact-payload claim.
+The finite local IP trial still needs a peer capture during a running interval.
+
+The lead checked both findings, the basic application's initialization and
+stop/start sequence, the CLI crossover flags and the runner's profile checks.
+First-boot authorization must cover the image's automatic reset, MDIO
+configuration, Ethernet lifecycle and DHCP traffic. Compare the returned
+mirror settings with the as-built profile. Stock copper mode and fault
+targets clear both swaps. The first proposed case remains **BLOCKED**.
+
+On Windows, `verify-artifacts build/p72-b/simulated-cold-boot.json` again
+returned **PASS (host protocol)**. The serial dry-run rejected an abbreviated
+revision supplied to `--firmware`. The same cold-boot plan with a full synthetic
+Git ID returned `executed: false`. A comparison with `git show HEAD` confirmed
+that only Doxygen comments changed in the header. `python -B tools/check_doxygen.py`
+passed with 326 HTML pages and two rejected negative fixtures.
+Physical runs: **0**. Phase d requires the wrapper acceptance receipt for
+the corrected revision. SDK link, portable/package consumers and remote CI
+were **NOT RUN** in this review.

@@ -20,7 +20,8 @@ cookie from a separately identified earlier boot. Record the approved power
 action under `--power-record` and supply the cookie with `--previous-boot`.
 In the linked serial plan replace the passive suite and run name. Set
 `--clock rmii-ext-50MHz` for the basic image and supply `--sdk` and `--tree`
-from its build. Verify UART0 baud, fitted address and firmware SHA. Record
+from its build. Pass the full firmware Git revision to `--firmware`. Verify
+UART0 baud and the fitted address. Record
 the image digest, runner revision, board and cable IDs, peer port and its
 independently read settings. Qualify exclusive, reset-silent attachment
 at a clean input line before the power trial. Reserve
@@ -28,16 +29,22 @@ the new boot's first request for this case. Use a fresh run name and nonce.
 [Serial plan and limits](hil-runner.md#live-serial-attachment)
 
 1. Before power, document the initial power, reset, owner and partner states,
-   which actions the fixture owner authorizes, the time limit for each and the
-   return-to-entry procedure. Use the instrument capture to correlate rails,
-   stable XI and RMII clock, RESET_N at U5, strap levels and the first MDC/MDIO
-   access. Compare with the [exact-part readiness intervals](initialization.md#board-readiness-and-ownership).
+   the time limit for each action and the return-to-entry procedure. Include
+   the basic image's automatic actions in the grant. It drives RESET_N,
+   initializes and configures the PHY over MDIO, and starts Ethernet with
+   DHCP. Its normal cycle then stops, restarts and stops the interface.
+   Cover the resulting traffic on the named segment. Capture rails, stable
+   XI and RMII clock, RESET_N at U5, strap levels and the first MDC/MDIO
+   access together. Compare with the [exact-part readiness intervals](initialization.md#board-readiness-and-ownership).
 2. Require distinct boot, request 1, matching session and local-board identity,
    raw ID1/ID2 `2000 A131` for the declared revision-1 ENHANCED unit,
    observed mode/address, initialized health and verified desired/observed
-   configuration. Retain the strap words and reset readback through their
-   owners and correlate them to the trace. Record missing instrument or
-   readback evidence explicitly. An unexpected ID or mode stops admission.
+   configuration. Compare the returned profile, including both mirror bits,
+   with the admitted board profile. The runner checks agreement between
+   desired and observed settings. Retain the strap words and reset readback
+   through their owners and correlate them to the trace. Record missing
+   instrument or readback evidence explicitly. An unexpected ID or mode
+   stops admission.
 3. Keep the actual elapsed time and closure result. Restore externally changed
    power, peer and cable conditions under their own grant. Run
    `verify-artifacts` on the JSON, retain its matching TXT even on failure,
@@ -54,9 +61,10 @@ mutation preserve the primary outcome, possible effects, cleanup allowance
 and independently verified return to the entry profile, peer and owner state.
 The [case table](#case-table) gives the implemented runner selectors.
 Compare each target profile with the required wiring before running it.
-The stock `owned-apply` and `100-full-only` targets use flags 0 and clear
-pair/polarity mirroring. Use a compatible fixture for those selectors. A mirrored assembly requires
-a board-specific owned profile and readback after reset before link trials.
+The stock copper AN and forced-mode targets in the case table clear both
+mirror bits, including the profiles applied during cable and peer faults.
+Use those targets on compatible wiring. On a mirrored assembly, preserve
+the board-specific mirror settings in every target and verify them after reset.
 
 | Case and scope | Required comparison and disposition |
 | --- | --- |
@@ -76,10 +84,13 @@ a board-specific owned profile and readback after reset before link trials.
 Use the raw example only on a dedicated admitted segment. Compare the
 owner's RX handoff and opt-in TX DMA acceptance with independently captured
 frames. Record direction, EtherType, source, destination and payload from
-the wire capture. The stock RX owner counts EtherTypes by admission generation.
-A frame received before stop can enter a later generation. Matching an exact
-payload at application handoff needs an instrumented receiver or an identifier
-observed at both ends. Record application queue drops. Stop the sender,
+the wire capture. The stock RX owner counts frames by EtherType at handoff.
+It tags frames when it admits them to the queue. An SDK callback delayed
+across a stop can therefore admit a frame in a later generation. For an exact
+payload claim, instrument the application handoff, correlate the frame with
+its wire capture, and compare the lengths and the full payloads at both
+points. A digest over the same payload bytes at each point also supports
+the comparison. Record application queue drops. Stop the sender,
 release the session, quiesce queues and verify the entry settings.
 [Raw owner](../examples/esp_idf/owner/README.md)
 
