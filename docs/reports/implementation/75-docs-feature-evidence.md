@@ -110,3 +110,32 @@ and runner are unchanged. Outputs are under `build/p75-c`.
 - **Checkout SDK link PASS.** Built both examples with `scripts\idf.cmd -C examples/esp_idf/<app> -B <dir> --no-ccache -D IDF_TARGET=esp32p4 -D SDKCONFIG=<dir>/sdkconfig build` on ESP-IDF v6.1 at `fff9895c`. Build directories under `C:/esp/build/dp8382x-loop` were `75cb` (basic) and `75co` (owner). Both compilation databases include the reviewed CLI, both boards were disabled, and the firmware source identity was `cd1e8c0 / dirty`. ELF SHA-256 values were `827663a08576ce4d43c6ef865b9631aa1aa33d98c05bfb166e634e7fac3db002` (basic) and `a129b3275c0af2af37288db09b339d4188101fde7c837cc05956252c41d155a5` (owner). The BIN sizes and hashes are in `sdk-images.txt`.
 - **Standard native, portable and package acceptance pending.** Wrapper native receipt `20261206-001338-native-6552` passed 656/656 on the phase b working tree with base `872914f`. Phase d requires acceptance on the synchronized phase c edit. Check the clean archive and its consumers, including the archived P4 example containing the updated help.
 - **Remote CI NOT RUN for 75. Physical NOT RUN (0 cases).** The prompt 71 CI SHA and the fixture, SDK lifetime and source gates recorded above still apply.
+
+## Phase d acceptance
+
+Accepted on Windows x64 on 6 December 2026 at
+`fe9d8936dfc91c87c2083d5c503d739aca872d16`. The wrapper verified `main`
+equal to `origin/main` at 00:47:48 Prague time. The clean-source wrapper receipt
+`local-checks/20261206-010203-acceptance-69868/receipt.json` identifies that
+revision. The lead reviewed `872914f..fe9d893` and the acceptance receipts.
+Two fresh read-only reviewers using the current model worked in parallel.
+One checked exact-part link, power, collector and LPI claims against code,
+literal tests and pinned sources. The other checked package isolation,
+SDK identity, receipts and evidence scope. Both found the accepted diff
+consistent with the prompt. The implementation delta consists of guides,
+public comments and three CLI help strings.
+
+| Layer | Acceptance |
+| --- | --- |
+| Native host | **PASS.** The clean-source wrapper receipt records Git whitespace, Release configure, build and CTest at exit 0. CMake used Ninja with `DP8382X_BUILD_TESTS=ON` under `C:/esp/build/dp8382x-loop/local-verification/host`. CTest passed **656/656** in 205.57 seconds. |
+| Portable and package consumers | **PASS.** The checkout `test/consumer` Release build with tests OFF passed **2/2** CTests in `build/p75-d/public-consumer`. `git archive --format=tar.gz -o build/p75-d/DP8382x.tar.gz HEAD` and `python -B tools/check_package.py build/p75-d/DP8382x.tar.gz --consumers --work-dir build/p75-d` checked 174 files and built and ran both the extracted and relocated consumers. Archive SHA-256 `2bdd0c2f32824fb09b30d9635629b9482cf67e33c41a2b569e96696e8420c226`. The documented tests-OFF Release quick start passed **1/1** from the separate `build/p75-d/portable-extracted` tree and restored the profile after the simulated timeout. CMake 4.0.1, Ninja 1.12.1 and GCC 15.1.0. See `consumers.log` and `portable-quickstart.log` under `build/p75-d`. |
+| Archived SDK component | **PASS.** Ran `python -B tools/check_package.py build/p75-d/DP8382x.tar.gz --sdk --windows-clangd-archive <pinned-archive> --work-dir C:/esp/build/dp8382x-loop`. The archive came from `C:/esp/v6.1/tools/dist/clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz`. The successful invocation used process-local Git ownership for both checkouts and `build/p75-d/sdk-temp` for temporary tool extraction. The archived wrapper linked the basic project and 20 component units on ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. Board readiness was disabled and firmware Git identity was `unknown / unknown`. The 799,280-byte BIN SHA-256 was `726c23947721ca1b1ab22662b3ab63712cd2099dad6937be337de595f0eea1cf`. ELF SHA-256 was `46a845672877389feec6188c00ed201fa9249f8ce05c8ae5f9a3b6167967d69a`. See `build/p75-d/sdk.log`. |
+| Checkout SDK link | **PASS on phase c inputs.** Both board-disabled checkout examples linked on the same pinned SDK, with firmware source identity `cd1e8c0 / dirty`. The phase c checks record both image hashes. |
+| Offline console and runner | **PASS.** The exact-revision wrapper-built fixture returned **14/14** correlated OK records across two sessions, DP83825I RMII follower and DP83822IF MII/FX. The three help strings appeared and FX reported untracked observations with partner and resolved mode withheld. `python -B build/p75-d/check_console.py` records the exercise. Phase b holds the dry-plan and artifact replay receipts. |
+| Documentation | **PASS.** Doxygen checked **326 pages** and rejected **2** negative fixtures. Exact-part PDF/ledger tests passed **21/21**. `python -B tools/verify_references.py` checked 29 payloads, 27 extracts and 2,751 local links. The phase c fragment checker resolved 97 fragments across 19 changed Markdown files. `python -B tools/verify_ledger.py`, `python -B scripts/generate_version.py check` and `git diff --check` passed. Phase c holds the representative generated-class-page inspection. |
+| Remote CI | **NOT RUN for prompt 75.** The six hosted jobs passed on `9dbea9972dc41058bcfbad81177cd6cb1544c27b` in run `47338367682`, attempt 1. [CI checkpoint](71-ci-checkpoint.md#phase-d-final-verification) |
+| Physical | **NOT RUN (0 cases).** Prompt 72 needs the identified electrically verified DP83826IRHBR assembly, matched image and console, and an exact cold-boot grant. Prompt 73 Q4 follows that boot and needs released LED outputs, qualified replayable acquisition, decoded MDIO and restoration authorization. All thirteen decisions remain open, including Q14 optical and Q15 RMII. Original DP83826 SFD detection configuration requires exact-part TI clarification. Native reusable teardown requires a verified RX quiescence route. |
+
+Phase d closes the feature-claim and evidence-guide acceptance. The closeout
+changes this report and the progress row. The wrapper owns the closeout
+commit and remote equality check.
