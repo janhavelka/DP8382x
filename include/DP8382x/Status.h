@@ -15,7 +15,7 @@ enum class Err : uint8_t {
   INVALID_CONFIG,       ///< Inconsistent configuration or unavailable prerequisite.
   NOT_BOUND,            ///< No transport binding exists.
   NOT_INITIALIZED,      ///< Required initialization or running observation evidence is unavailable.
-  UNSUPPORTED,          ///< The declared silicon lacks a source-proved capability.
+  UNSUPPORTED,          ///< The declared part or selected adapter lacks the requested capability.
   DEVICE_NOT_FOUND,     ///< Complete identity words are implausible.
   DEVICE_MISMATCH,      ///< Complete identity conflicts with the declaration.
   MDIO_ERROR,           ///< Terminal controller or callback failure.
@@ -150,7 +150,7 @@ enum class TimeoutDetail : int32_t {
   POLL_BUDGET      ///< Finite cooperative poll allowance exhausted.
 };
 
-/// @brief Source-proved absent silicon capability detail values.
+/// @brief Details for an unavailable interface, medium or feature.
 enum class UnsupportedDetail : int32_t {
   INTERFACE = 1, ///< Declared MAC interface is absent.
   FEATURE, ///< Procedure unavailable for this declared ordering part.

@@ -34,7 +34,7 @@ inline DP8382x::Status stopCableCapture(DP8382x::DP8382x& phy,
   DP8382x::OperationToken token;
   const auto status = phy.stopCableTest(budget, token);
   if (status.inProgress()) {
-    attempt = {}; attempt.token = token; attempt.reset = DP8382x::ResetKind::HARD;
+    attempt = {}; attempt.token = token;
   }
   return status;
 }

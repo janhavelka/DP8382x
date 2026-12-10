@@ -165,7 +165,8 @@ prove hardware restoration. Tokens do not restart on end/bind.
 ## Direct access and examples
 
 HARD adds a shared-bus silence floor at the post-callback upper timestamp plus
-`max(2000, pollIntervalUs)` us. This applies to any attempted or untrustworthily
+`max(hardResetQuietUs(), pollIntervalUs)` us. For DP83825I and DP83822 a
+declared slow MDC can extend the usual 2 ms minimum to a full clock period. This applies to any attempted or untrustworthily
 reported command, even on failure. `busQuietUntilUs`/`busQuietValid` survive
 cancel, take, abandon, invalidation and later operation starts. Cached snapshots
 do not expire them; a timed call does so only after observing the endpoint.
@@ -182,7 +183,7 @@ End/bind may discard the local floor under OP-12, so the application carries
 the physical responsibility across driver lifetimes. PCS/RESTART do not create
 this floor, but cannot bypass one still owed by an earlier HARD.
 
-RESTART preserves register/identity and initialized knowledge while invalidating
+On DP83826, RESTART preserves register/identity and initialized knowledge while invalidating
 live event/link observations. Its initialization still refreshes identity/straps
 and applies mandatory VOD; a failed VOD mutation cannot preserve readiness.
 External reset and POR notifications are distinct owner attestations, already
@@ -201,7 +202,10 @@ running operation before it can write using obsolete identity.
 
 [Initialize.h](../examples/portable/Initialize.h) compiles against the real core
 and shows one-poll owner scheduling, retained results, separately admitted
-restoration and explicit abandon. The [portable consumer](../test/consumer/main.cpp)
+restoration and explicit abandon. After each poll the owner copies the core's
+`busQuietUntilUs` when valid and latches any clock fault. Canceling a digital
+loopback stop before its HARD write leaves restoration owed. Earlier loopback
+control writes alone impose no shared reset interval. The [portable consumer](../test/consumer/main.cpp)
 executes it with a clearly simulated controller. The [test guide](../test/README.md)
 records local commands. Backend/SDK timing and physical reset/link behavior remain
 NOT RUN until the later adapter and admitted fixture campaigns.

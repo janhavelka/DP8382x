@@ -255,3 +255,116 @@ this interface, use the actual Git archive and `tools/check_package.py` with
 link. The checker verifies the archive against the committed tree. Repeat
 affected checks if the source walk changes an export. Phase c and d remain
 open. Remote CI and physical qualification retain the dispositions above.
+
+## Phase b delivery and exported source walk
+
+The wrapper synchronized the compact-result checkpoint on main at
+`b98425b3dd7e5e6378ddf88d58af8780b100269c` on 10 December at 09:10:42
+Prague time. Its precommit receipt `20261210-090639-native-56196/receipt.json`
+records 656/656 native tests on the edited tree based on `91a4520`.
+The exact archive below is from the synchronized commit. The remaining
+checks use that commit plus the source-contract and example corrections.
+
+Rechecked the three sibling revisions and files listed under Source and
+ownership above. All three trees were clean. Used the generated public XML
+declarations as an index, then compared the contracts with their producers,
+consumers, source tables and existing tests. The local index is
+`build/p76-b3/public-inventory.tsv`. Its 2,245 entries include enumerators
+and struct fields. A generated entry establishes visibility only.
+
+| Exported surface (entries) | Implementation and evidence | Disposition |
+| --- | --- | --- |
+| Status.h (74), Config.h (158) | Status construction and rendering, binding checks, clock role and transport normalization in DP8382x.cpp, native factory and stopped-feature admission | Clarified the adapter's UNSUPPORTED domain and the MDC ceilings. Full signed backend detail, borrowed static messages and callback buffers, per-batch release, frame bounds and absolute microsecond deadlines already match their consumers. |
+| CommandTable.h (398) | Direct and indirect policy in DP8382x.cpp, BMCR, W0C wake and low-byte interrupt composition, test_access_policy.py and the literal access vectors | Retained target-specific masks, explicit acknowledgment and the prevalidated operand contracts. The policy tests compare named addresses and field masks with the existing ledger. No register assignment changed. |
+| DP8382x.h (1,368), core and configuration | PartTable.h, DP8382x.cpp, DP8382xConfiguration.cpp and DP8382xLink.cpp. Followed bind, identity, raw reads/writes, reset, restore, cancel, take, invalidation and cached health/link getters. | Corrected the nine-grade scope, original/A identity revisions, RGMII admission, per-instance token precondition, exact-map VOD, full reset deadline, collector clearing and raw mux access. Current identity, observed register words, verified settings, operational health and resolved link have separate validity conditions. The compact result continues to preserve terminal status and selected frozen outputs. |
+| DP8382x.h, diagnostics and controls | Diagnostics, Cable, Eee, Quality, Electrical, Analog, Interface, Pins, Power, Wake and Interrupts modules and DP83822 clock, interface-mode and SFD procedures. Compared the feature matrix and the existing per-part operation traces. | Corrected BIST partial delivery, RECR width, PCS status effects, reset and EEE policy, deep power, Fast Link Drop admission, MSE context and classification, and COUNT100. Kept the documented owning collector, temporary/restoration obligations, exact-part pin/source masks and optical/electrical fixture gates. Configuration and output words remain distinct from physical results. |
+| Dp83822Cable.h (44), Fiber.h (22) | The cable decoder checks freshness, pair and peak index before publishing the decoded output. DP83822Fiber.cpp and the optical profile tests cover signal detect, forced link, reset and replay. | The cable mask and command/status times preserve partial reads. A valid raw peak can have no valid distance. The optical controls and retained observations match the IF/HF path. EEE_PCS also runs on optical IF/HF. The copper restriction applies to explicit PCS RX-clock ownership. |
+| esp_idf/Phy.h (177) | Phy.cpp, PhyControl.cpp and the header templates for typed calls and passive snapshots. Compared board preparation, framework ownership, stopped raw access, result delivery, link publication and teardown with the pinned v6.1 host tests. | Corrected the board release interval, four-frame FX versus eight-plus-two copper observation, and original LEDCR versus DP83825I pin 2 mux RMW. The per-instance gate, shared controller, caller-owned outputs, separate SDK errors and retained RX teardown contract match the implementation. |
+| Version.h (4) | Generated constants checked against library.json, CMake and the component manifest | The release version is reproducible and independent of the checkout or archive firmware identity. No generated edit was needed. |
+
+For the DP83825I mux, SNLS638C table 7-61 specifies 31:0305h bits 2:0.
+The implementation requires mask 0007h, current clock-role straps and
+approval to change a leader away from code zero. COUNT100 uses the special
+DP83825I procedure in table 7-35 despite the reserved bits in register
+table 7-75. SNLS505H table 8-76 defines the DP83822 bits directly.
+For channel MSE, SDAA081 table 2-6 leaves the two DP83825I endpoints
+unclassified, while SNLA437A table 2-11 includes both in the DP83822 good
+band. The procedure comments and Doxygen now give these distinctions at use.
+
+### Portable owner regression and review
+
+The old example inferred a missing HARD-reset time from any completed or
+possible mutation in a result whose planned reset was HARD. Stopping digital
+loopback clears controls before scheduling the reset. Cancellation in that
+interval owes restoration on the affected PHY, but the example closed the
+whole controller indefinitely. The new test failed on the old example at
+the peer-admission assertion (`quiet-red.log`).
+
+The shared owner now merges the core's valid deadline immediately after
+each poll and latches clock failure before taking the result. A cancelled
+stop with only earlier control writes leaves peers available. An actual
+HARD write with a regressed completion clock keeps peers blocked even at
+the largest representable timestamp. Existing tests also hold a second PHY
+through the deadline after failed and cancelled writes and across teardown.
+At a declared 333 Hz MDC the DP83825I test observes a 3,004 us minimum.
+
+Two fresh parallel source reviewers checked the core feature families and
+the SDK/configuration contracts. Two further independent readers reviewed
+the resulting diff for shared admission and exact-part documentation. All
+were read-only and used the session model for the cross-module timing and
+source checks. The lead verified the findings against the code, clarified
+the optical EEE_PCS case and COUNT100 source exception, and corrected the
+fixed 2 ms and initialized-on-admission statements in the guides.
+
+### Focused checks
+
+- **Portable host PASS, 15/15.** Used the previous x64 GCC 15.1 Release/Ninja
+  configuration. Built the loopback, link, quality, reset, EEE, interface,
+  electrical and fiber test executables. Exact CTest selection and build targets:
+
+```text
+cmake --build build/p76-b2-tests --parallel 3 --target dp8382x_fiber_tests dp8382x_loopback_tests dp8382x_link_tests dp8382x_quality_tests dp8382x_reset_tests dp8382x_eee_tests dp8382x_interface_tests dp8382x_electrical_tests
+ctest --test-dir build/p76-b2-tests -R "^(p22_(fiber_operations|startup|link|copper_I_RGMII|quality_tuning|eee)|p25_(core|profiles|diagnostics)|((ai_|ae_)?loopback_cancellation)|reset_timing|eee_recipe|electrical_traces)$" --output-on-failure --no-tests=error
+```
+
+- **Pinned host and checkout consumers PASS.** Built
+  `dp8382x_native_host_tests` in `build/p76-b2-tests/pinned` and ran
+  `ctest --test-dir build/p76-b2-tests/pinned -R "^native_(factory|raw_routing)$" --output-on-failure --no-tests=error`,
+  2/2. Built `build/p76-b/consumer` and ran its CTest with the same failure
+  flags, 2/2. The library's tests were disabled in that consumer build.
+- **Synchronized package PASS.** Exact archive from `b98425b`, 174 files,
+  985,606 compressed bytes, SHA-256
+  `143e7fb2bb1f58da7acdb647ffc89c194623d001ec9b5a43af570bd3beae54bc`.
+  Extracted-source and relocated installed consumers both built and ran.
+  Archived basic P4 linked 20 component units with board readiness disabled
+  on SDK `fff9895c82d744c7237be8847347bdd1b07c6643`. Firmware identity
+  was unknown / unknown. BIN 799,968 bytes, SHA-256
+  `8df67160e708aa87aea0ebfc9486c9f930b4ff709747c91fb5e227311ee014cf`.
+  ELF SHA-256 `f044eed86e9fedce72f800e16e61dac120d4298d6fdb7dbf771d00cb33d8e7f9`.
+
+```text
+git archive --format=tar.gz -o build/p76-b3/DP8382x.tar.gz HEAD
+python -B tools/check_package.py build/p76-b3/DP8382x.tar.gz --consumers --work-dir build/p76-b3
+python -B tools/check_package.py build/p76-b3/DP8382x.tar.gz --sdk --windows-clangd-archive C:/esp/v6.1/tools/dist/clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz --work-dir C:/esp/build/dp8382x-loop
+```
+
+- **Edited checkout P4 links PASS.** Repeated the pinned `scripts\idf.cmd`
+  command documented above for basic (`76bb`) and owner (`76bo`). Both
+  generated identity headers report `b98425b / dirty` and both sdkconfigs
+  disable board readiness. Basic BIN 800,048 bytes, SHA-256
+  `3efe13a609a9ce1a4de2af80a0ec6c0e010ea7c280436cb6743ab4b97c0955f3`.
+  Owner BIN 674,992 bytes, SHA-256
+  `ef08ea42ee2c07f00bb2cde5a271a0178b5fca2d6f5f1394b5f63dee9e202915`.
+- **Documentation and policy PASS.** `python -B tools/check_doxygen.py`
+  checked 328 public HTML pages and rejected five source fixtures.
+  `python -B -m unittest discover -s test -p <pattern> -v` passed
+  `test_check_doxygen.py` (8/8) and `test_access_policy.py` (2/2).
+  Version generation check, source/ledger integrity and whitespace passed.
+  Logs for this delivery are in `build/p76-b3`. The previous checkpoint
+  supplies runner, protocol, artifact, CLI, result lifetime and ABI evidence.
+
+Phase c follows wrapper verification of this checked edit. Review the complete
+prompt delta from `c1e2633` through the synchronized checkpoint and repeat the
+exact archive consumer and SDK checks on that revision. The wrapper owns
+standard native checks and final phase d acceptance. Remote CI and physical
+qualification retain the earlier dispositions. No completion marker is due.

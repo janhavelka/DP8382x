@@ -219,7 +219,8 @@ MdioBatch DP8382x::_electricalBatch() const noexcept {
       return batch;
     case ElectricalStep::SCRAMBLER_VERIFY: return electricalRead(0x11);
     case ElectricalStep::COUNT_CLEAR: case ElectricalStep::COUNT_ENABLE: {
-      // SNLS638C table 7-35 is the sole exception for DEEP_PD_CFG[5:4].
+      // SNLS638C table 7-35 permits this DP83825I compliance sequence despite
+      // the reserved fields in table 7-75. SNLS505H table 8-76 defines both DP83822 bits.
       // Stage the high count bit with enable clear before the rising edge.
       const uint16_t high=(_electrical.compliance.pattern & 16U)!=0U ? 0x0020U : 0U;
       const bool enable=_electricalStep==ElectricalStep::COUNT_ENABLE;

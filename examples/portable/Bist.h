@@ -22,13 +22,10 @@ inline DP8382x::Status acquireBist(DP8382x::DP8382x& phy, const DP8382x::BistObs
 
 inline DP8382x::Status endBist(DP8382x::DP8382x& phy, const DP8382x::OperationBudget& budget,
                               BistAttempt& attempt) noexcept {
-  const auto saved = phy.bistSnapshot();
   DP8382x::OperationToken token;
   const auto status = phy.stopBist(budget, token);
   if (status.inProgress()) {
     attempt = {}; attempt.token = token;
-    attempt.reset = saved.options.useLoopback && saved.options.loopback.mode == DP8382x::LoopbackMode::DIGITAL ?
-        DP8382x::ResetKind::HARD : DP8382x::ResetKind::NONE;
   }
   return status;
 }

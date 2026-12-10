@@ -11,10 +11,10 @@ DP83826 descriptors the prerequisite mask is zero.
 AI and AE share the documented stable direct and vendor-alias reads and the
 selected IEEE MMD reads. For example, 7:003C uses the selector sequence
 `0007,003C,4007` followed by a data read under one lock. Original LEDCR
-maintenance, wake and interrupt writers, recipe-only offsets and selector
-aliases are closed on A. BMCR link maintenance retains its robust-crossover
-precondition. Explicit destructive acquisition on A admits PHYSTS, BMSR,
-ANER, FLDS and RCSR through the existing collector.
+whole-word maintenance, recipe-only offsets and selector aliases are
+closed on A. Interrupt-enable and wake-control maintenance use the dedicated
+mixed-field methods. Consuming reads go through the collector.
+BMCR link maintenance retains its robust-crossover precondition.
 
 Initialization uses these same terminal batches under [OP-14](api-contracts.md#one-cooperative-operation-and-retained-result).
 All raw writes reject an occupied operation slot or cleanup barrier. Safe reads
@@ -49,13 +49,18 @@ SNLS647I tables 8-19..48 for access semantics. Raw observations establish neithe
 identity acceptance nor current diagnostic/link interpretation. PHYCR's address
 field and BISCR status can change independently of the software owner.
 
-The ordinary raw write/RMW policy is LEDCR's independent blink, polarity,
+On original DP83826I/E the ordinary raw write/RMW policy covers LEDCR's blink, polarity,
 drive-enable and drive-value fields; every reserved bit must be zero. This is an
 explicit pre-initialization maintenance exception, not managed configuration.
 The application establishes the physical part/address and safe LED0 wiring/pin
 use. No initialization, cached LED state, reset, link or diagnostic
 operation is implied. The [typed LED/mux API](led-gpio.md) shipped at stage 32;
 interrupt mux routing/restoration belongs to the [interrupt owner](interrupts.md).
+
+On initialized DP83825I, `modifyMmd(31, 0x0305, 7, value, budget)` can change
+the pin 2 mux with current matching clock-role straps. A nonzero value on a
+leader needs explicit clock-loss approval. The five-frame RMW preserves all
+other bits (SNLS638C table 7-61). Whole-word writes to the mux reject.
 
 Other ordinary writes, holes, public selectors, consuming/latch reads and CDCR reject with
 INVALID_PARAM/ACCESS_POLICY before either callback. CDCR itself is not claimed

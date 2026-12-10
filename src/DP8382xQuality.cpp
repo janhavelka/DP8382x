@@ -70,7 +70,7 @@ Status DP8382x::_validateQuality(const QualitySettings& settings) const noexcept
     return qualityConfig("Quality mutation requires maintenance admission and stopped MAC traffic");
   }
   if (fld.causeMask!=0U && (!fld.owned || (!dp83822 && _config.variant!=Variant::DP83825I && _config.interface!=MacInterface::MII))) {
-    return qualityConfig("Nonzero Fast Link Drop causes require owned MII policy");
+    return qualityConfig("Nonzero Fast Link Drop causes require ownership and a supported interface");
   }
   if (!fld.rawThresholdOverride && (fld.windowCode!=1U || fld.errorThreshold!=1U || fld.descramblerThreshold!=8U)) {
     return qualityConfig("Nonrecipe FLD thresholds require explicit raw override under fld_threshold_recipe");
@@ -404,7 +404,8 @@ Status DP8382x::readSignalQuality(SignalQualitySnapshot& snapshot,const IoBudget
   SignalQualitySnapshot next;
   next.rawMse=_transport.lastBatch.frames[3].value;
   if (_config.variant == Variant::DP83825I || p22) {
-    // Table 2-6 uses strict inequalities. Both printed boundaries are gaps.
+    // SDAA081 table 2-6 leaves both endpoints unclassified on DP83825I.
+    // SNLA437A table 2-11 includes both endpoints in the DP83822 good band.
     if (next.rawMse < 0x020AU) { next.quality = MseQuality::EXCELLENT; }
     else if (next.rawMse > 0x033BU) { next.quality = MseQuality::POOR; }
     else if (p22 || (next.rawMse > 0x020AU && next.rawMse < 0x033BU)) { next.quality = MseQuality::GOOD; }

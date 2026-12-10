@@ -399,7 +399,7 @@ struct Config {
   RmiiClock rmiiClock{RmiiClock::UNSPECIFIED}; ///< DP83825I and programmable DP83822 RMII board role. Check against observed wiring.
   bool clockLossApproved{false}; ///< DP83825I leader owner permits an explicitly requested clock interruption.
   Medium medium{Medium::COPPER}; ///< Application-declared medium, validated before callbacks.
-  uint32_t mdcHz{0}; ///< Optional declared controller rate in Hz. Zero uses the board's timing contract.
+  uint32_t mdcHz{0}; ///< Controller rate in Hz. DP83825I accepts up to 20 MHz and DP83822 up to 25 MHz. At zero the board supplies the idle MDC cycle.
   uint8_t dp83822Led1Mode{0}; ///< Board-attested LED_1 strap level 1..4. Zero allows observation only.
   /// @brief Expected DP83822 strap row. An explicit row requires compatible fixed XI wiring
   /// and an explicit role for an RMII target. Changing the observed boot interface

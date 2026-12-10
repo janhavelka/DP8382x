@@ -45,7 +45,7 @@ Only stable, active owned fields participate. AN intent includes the IEEE
 selector, legal technologies/pause, prohibited local fault clear and persistent
 NP clear. Forced intent ignores inactive advertisement. Automatic crossover
 does not compare the preserved manual-routing bit. BMCR restart and unowned
-fields are excluded. VOD compares `FFC0` with `4A40`, or the explicitly owned stage 35 termination override; reserved low bits remain
+fields are excluded. On DP83826 grades VOD compares `FFC0` with `4A40`, or the explicitly owned stage 35 termination override; reserved low bits remain
 unknown/unowned. The ledger and [independent vectors](register-vectors.md) own
 the field catalogue; this guide does not create another register map.
 
@@ -97,11 +97,12 @@ See [access semantics](side-effect-access.md) and [health](health.md).
 ## One restoration procedure
 
 `startInitialize({NONE}, ...)` explicitly restores the same stored desired
-intent without reset. PCS, HARD and RESTART use their existing distinct command,
-wait and identity procedures; the driver never chooses a stronger reset itself.
-Every initialization writes and verifies mandatory VOD, even if the reset domain
-retained it, then replays the same coupled configuration procedure in source
-order. There is no second reset/apply implementation or implicit retry.
+intent. On DP83826 grades an owned EEE policy requires one effective HARD
+even for a NONE request. The result records the effective reset. On DP83825I
+the owned functional mode constrains which reset requests are admissible.
+Initialization applies the startup procedure for the declared map. DP83826
+grades write and verify mandatory VOD before replaying the owned profile.
+DP83825I and DP83822 skip that VOD recipe. There is no second reset/apply implementation or implicit retry.
 
 An outstanding cleanup obligation permits verification when no temporary
 stimulus is active, but even matching stable bits cannot prove opaque recipe

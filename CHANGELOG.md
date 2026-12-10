@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fix shared MDIO admission in the portable owner example. Canceling a digital
+  loopback stop before its HARD write preserves restoration debt and lets other
+  PHYs continue. An attempted reset still enforces the published quiet interval,
+  and a clock fault keeps shared admission closed.
+
 - Reduce the caller's common operation result to 224 bytes on Windows x64
   and 192 bytes on ESP32-P4. Migrate reads of embedded feature fields to
   `takeResult(token, result, outputs)` with caller-owned typed destinations.

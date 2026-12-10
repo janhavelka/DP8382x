@@ -253,8 +253,10 @@ SDK `G_SPEED`/`G_DUPLEX_MODE` remain last-published link caches, possibly defaul
 or old data while stopped. Use `settingsSnapshot` for desired/observed settings.
 Forced-mode UP publishes zero peer pause despite stale ANLPAR partner bits.
 
-Stopped `writeClause22`, `writeMmd` and `modifyMmd` delegate core LEDCR-only
-maintenance. Selectors, destructive reads, unsupported aliases and oversized
+Stopped `writeClause22` and `writeMmd` admit original DP83826I/E LEDCR.
+`modifyMmd` also admits the initialized DP83825I pin 2 mux at 31:0305h with
+mask 0007h, matching clock-role straps and leader approval for clock loss
+when selecting a nonzero code. Selectors, destructive reads, unsupported aliases and oversized
 values reject before MAC frames. MMD control words are fully initialized
 0x001F/0x401F in one four-frame batch (five for RMW).
 `modifyBasicControl(mask,value,budget)` explicitly permits raw BMCR AN/speed/duplex
@@ -335,7 +337,7 @@ then releases the mutex before GPIO callbacks or hardware waits. The application
 supplies real power-on and continuous-clock timestamps plus a finite reset pin
 callback. Under the selected additional-reset path for a delayed clock, wait
 at least 100 µs after both the POR completion bound and clock stabilization
-before asserting RESET_N. POR readiness is at least 50 ms after the supplies reach their final levels,
+before asserting RESET_N. On original DP83826, POR readiness is at least 50 ms after the supplies reach their final levels,
 and SMI remains inactive at least 2 ms after reset release. Assertion is at least
 25 us without debounce capacitors; the board's RC circuit requires its own
 qualified pulse. These requirements come from SNLS647I section 7.6 and 8.3.11,
@@ -343,7 +345,7 @@ as reconciled in [initialization](initialization.md).
 
 Immediately before the first pin call, the remaining exclusive deadline must
 cover two `BoardControl::pinCallbackUs` allowances, the assertion hold, the
-2 ms post-release quiet interval, clock lag for both waits and worst-case tick
+part-specific `core.hardResetQuietUs()` post-release interval, clock lag for both waits and worst-case tick
 rounding for each wait. The default per-call allowance is 1,000 µs. Qualify
 it with the actual GPIO implementation and scheduler. If an attempted
 assertion fails or its hold cannot finish, the owner makes one best-effort

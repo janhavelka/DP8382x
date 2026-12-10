@@ -32,7 +32,7 @@ code legal. Every write is followed by readback before dependent continuation.
 Unavailable or undocumented current codes retain a cleanup barrier and permit
 no guessed split-field write. There is no claim of glitch-free analog output.
 
-Initialization always performs and verifies its mandatory VOD setup first.
+On DP83826 grades initialization writes and verifies the mandatory VOD setup first.
 An explicitly admitted termination override follows in the shared analog tail.
 `startVerify` compares that owned desired override; otherwise it checks the
 mandatory baseline. Link configuration does not duplicate the setup write.

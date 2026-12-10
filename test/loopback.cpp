@@ -1,4 +1,5 @@
 #include "support/PartSelection.h"
+#include "../examples/portable/Loopback.h"
 #include "support/Check.h"
 #include <DP8382x/DP8382x.h>
 #include <array>
@@ -538,6 +539,46 @@ void stopFailures() {
 }
 
 void cancellation() {
+  // Stop clears the loopback controls before its separately scheduled HARD reset.
+  // Cancelling in that interval owes restoration but imposes no reset silence on peers.
+  {
+    Controller bus;
+    Driver driver;
+    ready(driver, bus);
+    activate(driver, bus, LoopbackMode::DIGITAL);
+    SharedMdioQuiet quiet;
+    LoopbackAttempt attempt;
+    CHECK(beginLoopbackStop(driver, allowance(), attempt).inProgress());
+    const auto resets = bus.resets;
+    for (unsigned turn = 0; turn < 3; ++turn) {
+      CHECK(pollLoopback(driver, attempt, quiet).inProgress());
+    }
+    CHECK(driver.operationSnapshot().phase == OperationPhase::IDENTIFY && bus.resets == resets);
+    CHECK(driver.cancel(attempt.token).ok());
+    CHECK(pollLoopback(driver, attempt, quiet).is(Err::CANCELLED));
+    CHECK(attempt.resultAvailable && attempt.result.cleanupOwed && attempt.result.mutationCompleted);
+    CHECK(attempt.result.reset == ResetKind::HARD && !attempt.result.commandAccepted);
+    CHECK(quiet.untilUs == 0 && quiet.canIssue(bus.now));
+  }
+  // If the HARD write actually runs and its completion time regresses,
+  // even a future nominal timestamp cannot release another bus participant.
+  {
+    Controller bus;
+    Driver driver;
+    ready(driver, bus);
+    SharedMdioQuiet quiet;
+    InitializeAttempt attempt;
+    CHECK(beginInitialization(driver, ResetKind::HARD, allowance(), attempt).inProgress());
+    for (unsigned turn = 0; turn < 16 && driver.operationSnapshot().phase != OperationPhase::COMMAND; ++turn) {
+      CHECK(pollInitialization(driver, attempt, quiet).inProgress());
+    }
+    CHECK(driver.operationSnapshot().phase == OperationPhase::COMMAND);
+    const auto resets = bus.resets;
+    bus.regressCall = static_cast<int>(bus.calls);
+    CHECK(pollInitialization(driver, attempt, quiet).is(Err::INVALID_CONFIG));
+    CHECK(bus.resets == resets + 1 && attempt.resultAvailable && attempt.result.cleanupOwed);
+    CHECK(driver.transportSnapshot().clockInvalid && quiet.unanchored && !quiet.canIssue(UINT64_MAX));
+  }
   for (auto mode : TEST_MODES) for (bool stopping : {false,true}) {
     Controller reference; Driver baseline; ready(baseline,reference);
     if (stopping) activate(baseline,reference,mode);

@@ -223,7 +223,7 @@ public:
   /// @brief Public vtable for the owner-controlled installer; never delete directly after install.
   /// @return Borrowed stable address, valid through this adapter's retained lifetime.
   esp_eth_phy_t* nativePhy() noexcept { return &_handle.phy; }
-  /// @brief Wait 100 us after both POR readiness and stable clock, pulse RESET_N, then keep SMI quiet for 2 ms.
+  /// @brief Wait 100 us after both POR readiness and stable clock, pulse RESET_N, then enforce Config::hardResetQuietUs() from release.
   /// @param[in] board Finite borrowed pin callback and real power/clock timestamps.
   /// @param[in] deadlineUs Exclusive absolute esp_timer microsecond deadline, no renewed timeout.
   /// @return Native error/timeout; another reservation rejects before GPIO.
@@ -292,7 +292,7 @@ public:
   Status linkSnapshot(LinkSnapshot& output) noexcept;
   /// @brief Acquire one coherent core link observation while the SDK owner is stopped.
   /// @param[out] output Assigned on complete success; cached history remains separate.
-  /// @param[in] budget Absolute deadline and allowance for the two batches (ten frames).
+  /// @param[in] budget Absolute deadline and frame allowance. Copper uses two batches of eight and two frames. FX uses one four-frame batch.
   /// @return Terminal core outcome or BUSY if stopped-owner admission is unavailable.
   /// @note Uses the core collector without link notifications or SDK control changes.
   Status readLinkStatus(LinkSnapshot& output, const IoBudget& budget) noexcept;
@@ -439,7 +439,7 @@ public:
   Status readMmd(uint32_t devad, uint32_t address, uint16_t& output, const IoBudget& budget,
                  RawBatchReceipt* receipt = nullptr) noexcept;
   /// @brief Stopped owner raw write through the core's LEDCR-only policy.
-  /// @param[in] address C22 LEDCR (0x18); selectors/commands reject.
+  /// @param[in] address Original DP83826I/E C22 LEDCR (0x18).
   /// @param[in] value Sixteen-bit allowed field value.
   /// @param[in] budget Whole terminal transaction allowance.
   /// @param[out] receipt Optional fresh transaction report, invalid if the callback did not run.
@@ -448,18 +448,19 @@ public:
                        RawBatchReceipt* receipt = nullptr) noexcept;
   /// @brief Stopped owner complete four-frame MMD maintenance through core policy.
   /// @param[in] devad Vendor 31 only for writes.
-  /// @param[in] address LEDCR alias only (0x0018); selectors/other aliases reject.
+  /// @param[in] address Original DP83826I/E LEDCR alias (0x0018).
   /// @param[in] value Sixteen-bit permitted field word.
   /// @param[in] budget Whole unsplit batch allowance.
   /// @param[out] receipt Optional fresh transaction report, invalid if the callback did not run.
   /// @return Core terminal status or BUSY; failure preserves uncertain effects.
   Status writeMmd(uint32_t devad, uint32_t address, uint32_t value, const IoBudget& budget,
                   RawBatchReceipt* receipt = nullptr) noexcept;
-  /// @brief Stopped owner atomic five-frame stable LEDCR RMW.
+  /// @brief Stopped owner five-frame read/modify/write under a single controller lock.
   /// @param[in] devad Vendor 31 only.
-  /// @param[in] address LEDCR alias 0x0018.
-  /// @param[in] mask Nonzero sixteen-bit permitted stable field mask.
-  /// @param[in] value Replacement subset of mask.
+  /// @param[in] address Original DP83826I/E LEDCR (0x0018) or DP83825I pin 2 mux (0x0305).
+  /// @param[in] mask Nonzero subset of 0x0692 for LEDCR, or exactly 0x0007 for the mux.
+  /// @param[in] value Replacement subset of mask. A nonzero mux value on a leader needs clock-loss approval.
+  /// @pre The DP83825I mux requires initialized, current matching strap evidence.
   /// @param[in] budget Whole unsplit transaction allowance.
   /// @param[out] receipt Optional fresh transaction report, invalid if the callback did not run.
   /// @return Core status or BUSY; no public selector or recursive lock path.

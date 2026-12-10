@@ -15,9 +15,6 @@ inline DP8382x::Status beginLoopback(DP8382x::DP8382x& phy,
   if (status.inProgress()) {
     attempt = {};
     attempt.token = token;
-    attempt.reset = options.mode == DP8382x::LoopbackMode::ANALOG ||
-        options.mode == DP8382x::LoopbackMode::DIGITAL || options.mode == DP8382x::LoopbackMode::REVERSE ?
-        DP8382x::ResetKind::RESTART : DP8382x::ResetKind::NONE;
   }
   return status;
 }
@@ -25,14 +22,11 @@ inline DP8382x::Status beginLoopback(DP8382x::DP8382x& phy,
 inline DP8382x::Status beginLoopbackStop(DP8382x::DP8382x& phy,
                                         const DP8382x::OperationBudget& budget,
                                         LoopbackAttempt& attempt) noexcept {
-  const auto session = phy.loopbackSnapshot(); // Cached; preserve before admission.
   DP8382x::OperationToken token;
   const auto status = phy.stopLoopback(budget, token);
   if (status.inProgress()) {
     attempt = {};
     attempt.token = token;
-    attempt.reset = session.options.mode == DP8382x::LoopbackMode::DIGITAL ?
-        DP8382x::ResetKind::HARD : DP8382x::ResetKind::NONE;
   }
   return status;
 }

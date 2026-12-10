@@ -17,8 +17,8 @@ verification and physical link qualification are separate evidence.
 ## Admission and persistent intent
 
 Bind and successfully [initialize](initialization.md) the exact declared PHY
-before configuring it. Initialization always performs the mandatory 10BASE-Te
-VOD write and verification. Configure does not duplicate that write. Generic
+before configuring it. DP83826 grades perform the mandatory 10BASE-Te VOD
+write and verification during initialization. Configure does not duplicate that write. Generic
 core has no implicit 100/full preference; the
 [portable example](../examples/portable/Configure.h) provides that initial board
 choice as application data alongside an all-technology profile.

@@ -65,7 +65,9 @@ before enabling either application on a fixture.
 - [Firmware integration](docs/firmware-integration.md) maps configuration intent,
   verified settings, transport health, resolved link and application readiness.
   Give each PHY one owner and serialize complete MDIO batches across controller
-  users. The application supplies pins, clocks, timing, scheduling and recovery.
+  users. After a possible HARD reset, retain the controller-wide quiet deadline
+  across cancellation and teardown. The application supplies pins, clocks,
+  timing, scheduling and recovery.
 - [API contracts](docs/api-contracts.md) and [architecture](docs/architecture.md)
   describe callback lifetimes, live and cached results, and finite operations.
   A terminal take copies the common result. Supply `OperationResultOutputs`

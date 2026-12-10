@@ -1,5 +1,5 @@
 /// @file DP8382x.h
-/// @brief Portable bounded direct/indirect access and passive transport evidence.
+/// @brief Portable PHY configuration, cooperative operations and retained observations.
 #pragma once
 
 #include <DP8382x/Config.h>
@@ -180,8 +180,8 @@ enum class EvidenceSource : uint8_t {
   RXFS, ///< WoL/filter history and routing; table 8-91.
   BISCR, ///< BIST current activity/lock and hardware-controlled sync-loss; table 8-40.
   BICSR1, ///< BIST captured error byte and IPG; capture/clear is owner-only, table 8-45.
-  EEE_STATUS, ///< MMD 3.1 current and latched LPI evidence; source-implied Q1.
-  EEE_ERRORS, ///< MMD 3.22 read-clear wake-error word; source-implied Q1.
+  EEE_STATUS, ///< PCS 3:0001h LPI status. DP83822 table 8-138 defines read-only fields.
+  EEE_ERRORS, ///< PCS 3:0016h read-clear wake-error word. Original DP83826 mapping is source-implied (Q1).
   REGISTER_12, ///< DP83825I C22 000C upper-byte latches, consumed separately from MISR IRQ service (SNLS638C table 7-15).
   COUNT ///< Number of supported sources, not a readable source.
 };
@@ -237,8 +237,9 @@ struct EvidenceSnapshot {
 };
 
 /// @brief Complete six-source acquisition, separate from immediately retained partial evidence.
-/// @note SNLS647I tables 8-33..39. No atomic silicon snapshot, event multiplicity,
-/// RECR count or physical error rate is inferred. History survives reset as stale.
+/// @note The six reads are ordered. DP83822 supplies a 16-bit RECR count.
+/// SNLS647I tables 8-33..39 leave its width unresolved on the original part.
+/// History survives reset as stale. Sums describe sampled counts only.
 struct CounterSnapshot {
   bool valid{false}; ///< A complete successful acquisition exists.
   bool stale{true}; ///< Failure, another consuming read or invalidation made this historical.
@@ -357,7 +358,7 @@ struct FunctionalModeSnapshot {
   bool restartCleared{false}; ///< Restart command cleared on a successful poll.
   bool established{false}; ///< Baseline, complete script and role observed after restart.
 };
-/// @brief DP83825I MMD3:0000[10] RX-clock policy during LPI.
+/// @brief DP83825I and DP83822 copper MMD3:0000[10] RX-clock policy during LPI.
 enum class PcsRxClock : uint8_t {
   RETAIN, ///< Preserve current ownership.
   CONTINUOUS, ///< RX clock may not stop during LPI.
@@ -654,7 +655,7 @@ enum class ConfigurationTrust : uint8_t {
 enum class PowerRequest : uint8_t {
   NORMAL, ///< Clear software power-down once; a pin can still block wake.
   IEEE_POWER_DOWN, ///< Assert BMCR 11; no separate actual-state register exists.
-  DEEP_POWER_DOWN ///< DP83825I IEEE down then 0428[2], requiring an independent recovery route.
+  DEEP_POWER_DOWN ///< DP83825I or DP83822 IEEE down then 0428[2], requiring an independent recovery route.
 };
 /// @brief DP83822 DPDWN[3] exit duration selection. Neither selection specifies a maximum.
 enum class DeepExitSelection : uint8_t {
@@ -1219,7 +1220,7 @@ struct ElectricalSnapshot {
 /// @brief Explicit hardware Fast Link Drop policy; SNLS647I 8.3.17 / tables 8-30/52/53.
 struct FastLinkDropSettings {
   bool owned{false}; ///< Own this policy; unowned controls are untouched.
-  uint16_t causeMask{0}; ///< CR3 subset 0x040F; nonzero requires MII.
+  uint16_t causeMask{0}; ///< Owned CR3 subset 0x040F. Nonzero on DP83826 grades requires MII.
   bool rawThresholdOverride{false}; ///< Explicit experimental thresholds under fld_threshold_recipe; no latency guarantee.
   uint8_t windowCode{1}; ///< MLT3 window 1..63: code+1 clocks, 8 ns each; zero reserved.
   uint8_t errorThreshold{1}; ///< MLT3 error count 1..63; zero reserved.
@@ -1268,11 +1269,11 @@ struct QualitySnapshot {
   bool fldMaximumApplicable{false}; ///< Source recipe and footnote 5 conditions only; physical timing still unmeasured.
   Status lastStatus{Err::RESULT_NOT_AVAILABLE,0,"No quality configuration"}; ///< Latest pass outcome.
 };
-/// @brief DP83825I classification from SDAA081 table 2-6. Boundary gaps retain the raw sample.
+/// @brief Raw MSE classification under SDAA081 table 2-6 (DP83825I) or SNLA437A table 2-11 (DP83822).
 enum class MseQuality : uint8_t {
   UNCLASSIFIED, ///< No exact-part classification is available for this sample.
   EXCELLENT, ///< Below 020Ah.
-  GOOD, ///< Above 020Ah and below 033Bh.
+  GOOD, ///< Between 020Ah and 033Bh. DP83822 includes both endpoints. DP83825I leaves both unclassified.
   POOR ///< Above 033Bh.
 };
 /// @brief Raw MSE observation with cached link context; no SNR or calibrated units.
@@ -1285,7 +1286,7 @@ struct SignalQualitySnapshot {
   LinkSnapshot linkContext{}; ///< Previously cached context, not a simultaneous link measurement.
   DeviceIdentity identity{}; ///< Cached identity at sample acquisition; no new probe.
   Status lastStatus{Err::RESULT_NOT_AVAILABLE,0,"No MSE acquisition"}; ///< Last read/invalidation status.
-  MseQuality quality{MseQuality::UNCLASSIFIED}; ///< DP83825I thresholds, meaningful only for a valid sample.
+  MseQuality quality{MseQuality::UNCLASSIFIED}; ///< Exact-part classification when available for a valid sample.
 };
 /// @brief SNLS505H tables 8-81/82 clock-output selectors on GPIO1..3.
 enum class Dp83822ClockSource : uint8_t {
@@ -1522,7 +1523,7 @@ enum class Dp83822TxErPin : uint8_t {
 };
 /// @brief EEE policy, applied under the application maintenance owner.
 struct EeeSettings {
-  bool enabled{false}; ///< Select the exact-part recipe (18 original, 27 A or 32 DP83825I mode writes). Disable uses HARD and replay.
+  bool enabled{false}; ///< Apply the exact-part EEE policy. DP83826 and DP83825I use a HARD baseline. DP83822 updates its copper controls.
   uint16_t advertisement{0x0002}; ///< Only 0 or 2 (100BASE-TX EEE); no other technologies.
   bool bypassBit0{false}; ///< Capability bypass control at EEECFG3 bit 0; true encodes zero.
   bool bypassBit3{false}; ///< Capability bypass control at EEECFG3 bit 3; true encodes zero.
@@ -1544,7 +1545,7 @@ struct EeeSnapshot {
   uint16_t capability{0}; ///< Raw MMD 3.20.
   uint16_t advertisement{0}; ///< Raw MMD 7.60.
   uint16_t partner{0}; ///< Raw MMD 7.61.
-  uint16_t status{0}; ///< Raw MMD 3.1; bits 11:10 latched, 9:8 current (source-implied).
+  uint16_t status{0}; ///< Raw PCS 3:0001h. DP83822 table 8-138 marks bits 11:8 read-only. Other supported maps retain bits 11:10 as latched indications.
   uint16_t wakeErrors{0}; ///< Raw saturating RC MMD 3.22; FFFF is a lower bound.
   uint16_t control{0}; ///< Vendor 04D1 observation. Decode only fields sourced for the declared part.
   bool capabilityValid{false}; ///< Latest capability word returned successfully.
@@ -1642,17 +1643,15 @@ struct OperationSnapshot {
   uint32_t stalledPolls{0}; ///< Consecutive polls without work or clock advance.
 };
 
-/// @brief Noncopyable, application-serialized DP83826I/E driver.
+/// @brief Application-serialized driver for DP83826I/E/AI/AE, DP83825I and DP83822I/H/IF/HF.
 /// @pre Serialize every call, including cached access. The borrowed context and
 /// callbacks outlive calls. No callback may retain buffers or re-enter this object.
 /// @note No allocation, SDK, hidden retries or work without caller polling.
 /// Maintenance writes return a cached failed/rejected readIdentity status before
 /// any callback. Successful reprobe or explicit rebind clears that restriction.
-/// AI/AE admit initialization, link, FLD/recovery and interface/clock control.
-/// Optional diagnostic, power, pin, wake, interrupt and EEE procedures are gated
-/// for these grades. A rejected A identity permits only identity reads until reprobe.
-/// Existing owner-attested maintenance before the first probe remains allowed;
-/// stale successful identity withdraws capabilities but permits that maintenance.
+/// The declared ordering part, medium, interface and accepted identity determine
+/// feature admission. Raw maintenance has separate per-register permissions.
+/// Typed configuration requires the board and operating state specified by the procedure.
 class DP8382x {
 public:
   /// @brief Construct an unbound object without callbacks.
@@ -1671,19 +1670,19 @@ public:
 
   /// @brief Validate/copy a quiescent binding without clock or MDIO callbacks.
   /// @param[in] config Exact part, board interface, address and borrowed transport.
-  /// @return OK, INVALID_CONFIG, UNSUPPORTED for RGMII, or BUSY for live work, a pending result or cleanup.
+  /// @return OK, INVALID_CONFIG, UNSUPPORTED for an absent interface or medium, or BUSY for live work, a pending result or cleanup.
   /// @note Failure preserves the old binding/evidence. Success clears local
   /// receipts, never the application's shared controller quarantine.
-  /// A discarded hard-reset floor remains the owner's responsibility: wait at least
-  /// 2000 us after the last possible PHYRCR hard-reset write before new frames.
+  /// The shared bus owner retains the full published hard-reset floor across rebind.
+  /// An unanchored floor requires trusted external timing or disposition.
   /// Repair a clock/report-contract fault and stop affected controller users
   /// before using a fresh binding to resume I/O.
   Status bind(const Config& config) noexcept;
   /// @brief Detach locally and clear receipts; no release/reset/power callback.
   /// @pre Owner has copied required evidence and retains responsibility for
   /// controller faults; repair is required before a new binding resumes I/O.
-  /// Copy any hard-reset floor into shared owner state before end; after discarding
-  /// it, the owner waits at least 2000 us after the last possible hard-reset write.
+  /// Before end, retain the hard-reset deadline or its missing-anchor condition
+  /// in shared owner state and enforce it for every PHY on the controller.
   /// @return OK (also unbound), or BUSY for live work, a pending result or cleanup.
   Status end() noexcept;
   /// @brief Inspect local binding without I/O or clock access.
@@ -1691,26 +1690,27 @@ public:
   bool isBound() const noexcept { return _bound; }
 
   /// @brief Admit initialization without MDIO or clock access; copy inputs into one slot.
-  /// @param[in] options NONE, PCS, HARD or RESTART; each writes/verifies VOD_CFG3.
+  /// @param[in] options Part-specific reset and optional mode/clock intent. EEE_PCS is available on DP83825I and DP83822, including IF/HF fiber.
   /// @param[in] budget Positive interval/stall limit, absolute deadline and total frames.
   /// @param[out] token Assigned only when IN_PROGRESS is returned; instance lifetime scope.
   /// @return IN_PROGRESS or local syntax/binding/slot/clock/budget rejection.
   /// @pre Owner has established supplies/clock/reset readiness and admitted disruption.
   /// @note SNLS647I tables 8-19/48: valid active-reset readback invalidates its
   /// reset domain even if release or timing then fails; that error remains primary.
-  /// Explicitly owned EEE upgrades any requested kind to one effective HARD;
+  /// On DP83826 grades, an owned EEE policy upgrades the request to one effective HARD;
   /// result.reset reports it and the shared-bus silence floor applies.
   Status startInitialize(const InitializeOptions& options, const OperationBudget& budget,
                          OperationToken& token) noexcept;
   /// @brief Advance at most one complete owned batch; return while waiting or short of slice.
-  /// @param[in] token Exact occupied token; stale/foreign tokens cannot access new results.
+  /// @param[in] token Token returned by this instance. Serial numbers can coincide across instances.
   /// @param[in] maxFrames Per-poll allowance; zero/short slices yield without splitting a batch.
   /// @return IN_PROGRESS or frozen terminal status; token/lifetime errors perform no I/O.
   /// @note SNLS647I table 8-19 PCS uses literal 00=8000; completion polls that bit clear.
-  /// Every initialization writes 31:030E=4A40 and verifies FFC0 (table 8-81).
+  /// DP83826 grades write 31:030E=4A40 and verify FFC0 (SNLS647I table 8-81 and SNLS783A section 8.4.1).
   /// HARD/RESTART use literal 1F=8000/4000 (table 8-48), never sampled-word RMW.
-  /// Any attempted HARD write publishes a persistent max(2000, interval) us floor
-  /// anchored after callback return; the bus owner also excludes other PHYs.
+  /// A possible HARD write requires max(hardResetQuietUs(), pollIntervalUs) of
+  /// controller-wide silence from the post-callback upper time bound. A failed
+  /// anchor latches clockInvalid. The shared owner enforces both outcomes.
   /// Waits use conservative post-callback time; no controller lock spans polls.
   /// Reset commands reserve the command, minimum wait and first completion poll
   /// at poll entry and again immediately before the batch callback. EEE also
@@ -1750,8 +1750,8 @@ public:
   /// initialization/capability or zero-budget error without changing evidence.
   /// @pre Initialized with fresh accepted identity and serialized application ownership.
   /// @note SNLS647I tables 8-19/21/22/23/28/29/30/43/81. Two identity reads,
-  /// four-frame VOD read, then six AN or five forced stable-field reads when
-  /// desired settings exist. Only indirect selectors are written; no reset,
+  /// on DP83826 grades a four-frame VOD read, then six AN or five forced
+  /// stable-field reads when desired settings exist. Only indirect selectors are written; no reset,
   /// restart, VOD write, negotiation wait, retry or escalation. Forced skips ANAR.
   /// A complete matching profile restores verified trust, never cleanupOwed.
   /// Without desired settings only mandatory state is checked; profile trust
@@ -1797,7 +1797,7 @@ public:
   /// @brief Admit one observation after the configured minimum interval; no automatic resampling.
   /// @param[in] observation Current-epoch externally correlated traffic, never fixture attestation alone.
   /// @param[in] budget Independent finite acquisition allowance.
-  /// @param[out] token New token on admission; result.bist retains partial samples on failure.
+  /// @param[out] token New token on admission; takeResult can copy partial samples on failure through OperationResultOutputs::bist.
   /// @return IN_PROGRESS or local error; requires active initialized session.
   /// @note Uses one atomic snapshot-write/read batch and the single collector. Zero errors
   /// remain inconclusive under bist_result_semantics. A verified PARTNER_GUIDE peer starts
@@ -1883,8 +1883,9 @@ public:
   /// @param budget Aggregate reset/recipe/replay bound; short poll slices yield whole batches.
   /// @param[out] token Changed only on admission.
   /// @return IN_PROGRESS or local error; accepted effects retain OP-9 debt on failure.
-  /// @note SNLS647I 8.3.3.1 eighteen rows and Q1 self-checks. Disable uses HARD;
-  /// all owned EEE restoration selects HARD once, then shared VOD/profile replay.
+  /// @note DP83826 applies a HARD baseline and, when enabling, the 18-row original
+  /// or 27-row A recipe. DP83825I selects its HARD-based functional mode.
+  /// DP83822 configures copper EEE controls without a HARD reset.
   Status startConfigureEee(const EeeSettings& settings, const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Acquire EEE words and coherent AN bookends; destructive words use the collector.
   /// @param[out] snapshot Unchanged on failure; eeeSnapshot/evidenceSnapshot retain partials.
@@ -1935,7 +1936,7 @@ public:
   /// @param[in] options Explicit mode, fixture and reset admission.
   /// @param[in] budget Finite start allowance; excludes later dwell and stop.
   /// @param[out] token Retained operation token on admission.
-  /// @return IN_PROGRESS or zero-I/O validation failure;0428 remains gated.
+  /// @return IN_PROGRESS or zero-I/O validation failure. COUNT100 uses 0428[5:4] on DP83825I and DP83822 only.
   Status startCompliance(const ComplianceOptions& options, const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief HARD-stop compliance, reidentify and retain separate restoration debt.
   /// @param[in] budget Independent finite stop allowance.
@@ -1985,7 +1986,7 @@ public:
         snapshot.trust == ConfigurationTrust::VERIFIED;
     return snapshot;
   }
-  /// @brief Read the raw channel MSE. DP83822 requires a fresh, connected copper link.
+  /// @brief Read the raw channel MSE. DP83825I and DP83822 require a fresh, connected copper link in normal power.
   /// @param[out] snapshot Unchanged unless the complete terminal read succeeds.
   /// @param[in] budget Aggregate allowance for four MMD frames and, on DP83822, two link/medium reads.
   /// @return Transport/admission status; failure leaves cached sample stale at its old time.
@@ -2275,7 +2276,8 @@ public:
   /// required word zero/all-ones; DEVICE_MISMATCH for OUI/model/revision/mode,
   /// checked in that order. No error implies physical absence or an MDIO ACK.
   /// @note SNLS647I tables 8-21/22: declared DP83826I/E, OUI 080028, model 11/13,
-  /// revision 1. Shared IDs cannot identify I/E suffix. Partial/rejected evidence
+  /// revision 1. AI/AE use revision 4. DP83825I uses model 14h, revision 0.
+  /// Shared IDs cannot identify an ordering suffix. Partial/rejected evidence
   /// stays in identitySnapshot; never combine words from different calls.
   /// SNLS505H tables 8-3/4: DP83822I/H/IF/HF accept 2000 A240 with UNKNOWN
   /// operating mode. Board declaration supplies the suffix and medium.
@@ -2349,7 +2351,7 @@ public:
   Status readClause22(uint32_t registerAddress, uint16_t& value,
                       const IoBudget& budget, bool* invoked = nullptr) noexcept;
   /// @brief Write the safe maintenance subset in one terminal owned batch.
-  /// @param[in] registerAddress Only LEDCR (0x18) is currently admitted.
+  /// @param[in] registerAddress Original DP83826I/E LEDCR (0x18).
   /// @param[in] value Sixteen-bit word; only mask 0x0692 may be nonzero.
   /// @param[in] budget Original exclusive microsecond deadline and frame allowance.
   /// @param[out] invoked Optional flag cleared on entry. True identifies this call's lastBatch.
@@ -2364,7 +2366,7 @@ public:
   Status writeClause22(uint32_t registerAddress, uint32_t value,
                        const IoBudget& budget, bool* invoked = nullptr) noexcept;
   /// @brief Read one admitted nonconsuming MMD word in one four-frame batch.
-  /// @param[in] devad Device selector; vendor 31 plus the three source-implied EEE reads.
+  /// @param[in] devad Vendor 31 or selected IEEE MMD 3/7 reads. DP83825I and DP83822 also expose PCS 3:0000h.
   /// @param[in] registerAddress Sixteen-bit documented offset; no indirect selectors.
   /// @param[out] value Unchanged unless all frames, release and timing succeed.
   /// @param[in] budget Original exclusive deadline and at least four frames.
@@ -2378,7 +2380,7 @@ public:
                  const IoBudget& budget, bool* invoked = nullptr) noexcept;
   /// @brief Write one admitted vendor-MMD word in one four-frame batch.
   /// @param[in] devad Device selector; only 31 is admitted for mutation.
-  /// @param[in] registerAddress Currently only the LEDCR alias (0x0018).
+  /// @param[in] registerAddress Original DP83826I/E LEDCR alias (0x0018).
   /// @param[in] value Sixteen-bit word; reserved bits must be zero.
   /// @param[in] budget Original exclusive deadline and at least four frames.
   /// @param[out] invoked Optional flag cleared on entry. True identifies this call's lastBatch.
@@ -2392,17 +2394,19 @@ public:
                   const IoBudget& budget, bool* invoked = nullptr) noexcept;
   /// @brief Modify safe stable fields under one five-frame MMD transaction.
   /// @param[in] devad Device selector; only 31 is admitted for mutation.
-  /// @param[in] registerAddress Currently only the LEDCR alias (0x0018).
-  /// @param[in] mask Nonzero sixteen-bit subset of LEDCR's documented stable bits.
+  /// @param[in] registerAddress Original DP83826I/E LEDCR (0x0018) or DP83825I pin 2 mux (0x0305).
+  /// @param[in] mask Nonzero subset of LEDCR mask 0x0692, or exactly 0x0007 for the pin 2 mux.
   /// @param[in] value Sixteen-bit replacement bits; must be a subset of mask.
   /// @param[in] budget Original exclusive deadline and at least five frames.
   /// @param[out] invoked Optional flag cleared on entry. True identifies this call's lastBatch.
-  /// @pre Owner excludes reset/external writers and meets writeClause22 preconditions.
+  /// @pre Exclude reset and external writers. For LEDCR meet writeClause22 preconditions.
+  /// DP83825I requires initialization and current matching clock-role straps. A nonzero
+  /// mux code on a leader requires clockLossApproved (SNLS638C table 7-61).
   /// @return Terminal status; a failed or late dependent write may have applied.
   /// @note Five frames are inferred from SNLS647I 8.3.11.1, not a printed sequence.
   /// Nonincrementing selection persists through
   /// the read and following write. Preserve only stable bits outside mask, force
-  /// LEDCR reserved bits zero. Other targets require per-register reserved handling.
+  /// LEDCR reserved bits zero. The DP83825I mux preserves all bits outside 0x0007.
   /// Never replay commands or update mixed/destructive fields through generic RMW.
   /// No readback verification, automatic retry or separate public lock scope.
   Status modifyMmd(uint32_t devad, uint32_t registerAddress, uint32_t mask,
@@ -2434,7 +2438,7 @@ public:
   /// @param[in] value Replacement subset of mask; full pulse-width field when changed.
   /// @param[in] acknowledge True writes zero to bit 11; false preserves pending level.
   /// @param[in] budget Aggregate allowance of at least 14 frames; no hidden retries.
-  /// @pre Exact DP83826I/E, quiesced traffic, safe wake wiring and exclusive semantic
+  /// @pre Admitted wake-control map, quiesced traffic, safe wake wiring and exclusive semantic
   /// configuration owner. This does not configure a MAC/password or qualify WoL.
   /// @return Terminal status; failed writes leave configuration evidence dirty.
   /// @note Table 8-90. Read stable state, skip unchanged unrelated updates, capture
@@ -2463,12 +2467,12 @@ public:
   /// @brief Discard retained host collector history without reading or clearing hardware.
   /// @return OK, NOT_BOUND, or BUSY during callbacks/polling/a running operation.
   /// @note Owner copies any needed evidence first. Clears all sample sums/flags and
-  /// counter aggregate; preserves link, trust, transport, identity and operation results.
+  /// counter aggregate and interrupt-service snapshot. Link, trust, transport, identity and operation results persist.
   /// The next hardware sample can include events predating this local history clear.
   Status clearEvidence() noexcept;
   /// @brief Invalidate configuration and mark observations historical without I/O.
   /// @param[in] reason Known external/raw uncertainty; invalid enum is rejected.
-  /// @return OK or INVALID_PARAM; BUSY during a callback; samples are never erased.
+  /// @return OK, INVALID_PARAM or BUSY during a callback. Current strap observations are withdrawn.
   /// @note RUNNING freezes DEVICE_INVALIDATED; a pending historical result stays immutable.
   /// EXTERNAL_RESET/EXTERNAL_POWER_ON clear current cleanup by owner attestation.
   /// Every reason withdraws initialized state and current identity capabilities.

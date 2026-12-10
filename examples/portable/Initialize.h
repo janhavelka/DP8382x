@@ -9,9 +9,6 @@ struct InitializeAttempt {
   DP8382x::OperationToken token{};
   DP8382x::OperationResult result{};
   bool resultAvailable{false};
-  DP8382x::ResetKind reset{DP8382x::ResetKind::NONE};
-  bool hardFloorCaptured{false};
-  bool hardCommandPhaseSeen{false};
 };
 
 // This belongs to the shared controller owner, not to one PHY. It outlives
@@ -38,7 +35,6 @@ inline DP8382x::Status beginInitialization(DP8382x::DP8382x& phy,
   if (status.is(DP8382x::Err::IN_PROGRESS)) {
     attempt = {};
     attempt.token = token;
-    attempt.reset = phy.eeeSnapshot().desiredValid ? DP8382x::ResetKind::HARD : reset;
   }
   return status;
 }
@@ -55,19 +51,12 @@ inline DP8382x::Status pollInitialization(DP8382x::DP8382x& phy,
                                           uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES,
                                           const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
   if (attempt.resultAvailable) { return attempt.result.status; }
-  if (attempt.reset == DP8382x::ResetKind::HARD &&
-      !attempt.hardCommandPhaseSeen &&
-      phy.operationSnapshot().phase == DP8382x::OperationPhase::COMMAND) {
-    // One reset per operation. Later profile writes also use COMMAND and must
-    // not discard the already captured silence evidence.
-    attempt.hardCommandPhaseSeen = true;
-    attempt.hardFloorCaptured = false;
-  }
   const auto status = phy.pollOperation(attempt.token, maxFrames);
   const auto snapshot = phy.operationSnapshot();
-  if (snapshot.busQuietValid) {
-    if (snapshot.busQuietUntilUs > sharedQuiet.untilUs) sharedQuiet.untilUs = snapshot.busQuietUntilUs;
-    if (snapshot.phase == DP8382x::OperationPhase::WAIT) attempt.hardFloorCaptured = true;
+  // The core publishes a floor after a possible hard-reset write, including
+  // an uncertain completion. A failed clock anchor closes shared admission.
+  if (snapshot.busQuietValid && snapshot.busQuietUntilUs > sharedQuiet.untilUs) {
+    sharedQuiet.untilUs = snapshot.busQuietUntilUs;
   }
   if (phy.transportSnapshot().clockInvalid) sharedQuiet.unanchored = true;
   if (status.is(DP8382x::Err::IN_PROGRESS)) { return status; }
@@ -75,11 +64,6 @@ inline DP8382x::Status pollInitialization(DP8382x::DP8382x& phy,
   const auto taken = phy.takeResult(attempt.token, attempt.result, outputs);
   if (!taken.ok()) { return taken; }
   attempt.resultAvailable = true;
-  if (attempt.result.reset == DP8382x::ResetKind::HARD &&
-      (attempt.result.mutationAttempted || attempt.result.mutationPossible)) {
-    if (snapshot.busQuietValid) attempt.hardFloorCaptured = true;
-    if (!attempt.hardFloorCaptured) sharedQuiet.unanchored = true;
-  }
   return attempt.result.status;
 }
 

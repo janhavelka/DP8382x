@@ -580,7 +580,7 @@ retains normalized release evidence independently of the operation status.
 - **OP-6 Procedure look-aheads.** Two additional reservations precede mutation:
   - Reset admission reserves the command batch and first completion read, requiring
     `raw + 4 * clockLagUs + bound(command) + wait + bound(read) < deadline` with checked addition.
-    `wait` is `pollIntervalUs`, or `max(2000, pollIntervalUs)` us for HARD. This applies to
+    `wait` is `pollIntervalUs`, or `max(hardResetQuietUs(), pollIntervalUs)` us for HARD. This applies to
     initialization/restoration reset, loopback restart and the two-frame calibration-clear/HARD batch.
     Insufficient frames/time returns BOUND_ADMISSION without mutation. The four lags cover entry,
     command-completion anchoring, quantized first-due sample and completion-read admission;
@@ -643,13 +643,14 @@ retains normalized release evidence independently of the operation status.
 - **OP-11 Broken clock.** Timed work is refused once latched, so restoration cannot run. The finite route is: `takeResult` if pending, `abandonCleanup` if owed, `end`, repair the clock, wait out any OP-12 floor using a time source the owner trusts, `bind`.
 - **OP-12 End and bind.** Both reject BUSY/OPERATION_ACTIVE, BUSY/RESULT_PENDING or BUSY/CLEANUP_REQUIRED, with no callbacks. A
   successful `bind` resets local knowledge, including `temporaryMayBeActive`; the owner carries any known hardware state across it. `end`
-  and a replacing `bind` discard a pending hard-reset floor, so the owner must wait at least 2000 us after the last possible PHYRCR[15] write before the new
-  binding's first frame. Neither touches hardware or controller quarantine.
-- **OP-13 Initialized.** A successful `startInitialize` sets it. It clears when a PCS or HARD reset is attempted or possibly applied,
+  and a replacing `bind` discard the local hard-reset floor. The shared owner holds all PHYs through the captured deadline.
+  If the anchor failed, resuming requires trusted external timing or disposition. Both lifecycle calls are local.
+- **OP-13 Initialized.** Successful completion of initialization sets it. Admission returns IN_PROGRESS. It clears when a PCS or HARD reset is attempted or possibly applied,
   or independently observed active, even if that read's release or timing later fails,
   when `invalidateDeviceState` runs, or on abandon. `startInitialize({NONE})` on an initialized object leaves it set unless identity or
   verification fails, or a mandatory-initialization write is possibly applied and unverified, so link polling continues through a
-  reapply. RESTART never clears it, because table 8-48 keeps registers; a HARD inside a session recipe does. An owning stop that
+  reapply. On original DP83826 the RESTART command retains registers (table 8-48). Later
+  restoration steps can withdraw readiness. DP83822 also withdraws readiness on RESTART. An owning stop that
   completes the full identity, mandatory and replay procedure sets it.
 - **OP-14 Direct calls during operations.** "Raw writes" here and in OP-9 means raw and typed direct writes, except the owning session's direct stop (OP-9).
 
@@ -663,8 +664,8 @@ retains normalized release evidence independently of the operation status.
   | Hard-reset floor pending, in any state | BUSY/OPERATION_ACTIVE | BUSY/OPERATION_ACTIVE |
 
   **Hard-reset floor.** It starts whenever any operation attempts a PHYRCR[15] write, including a failed or late write, anchored at
-  the post-callback upper bound plus `max(2000, pollIntervalUs)`. It survives cancel, take, abandon and invalidation. Publish it as
-  `busQuietUntilUs`. A shared-bus owner holds other PHYs from before the poll that can issue PHYRCR[15] until that time. If the post-callback sample regressed, no anchor exists: `busQuietValid` is false, timed I/O is already refused, and the owner applies OP-12's 2000 us.
+  the post-callback upper bound plus `max(hardResetQuietUs(), pollIntervalUs)`. It survives cancel, take, abandon and invalidation. Publish it as
+  `busQuietUntilUs`. A shared-bus owner holds other PHYs from before the poll that can issue PHYRCR[15] until that time. If the post-callback sample regressed, no anchor exists: `busQuietValid` is false, timed I/O is already refused, and the owner retains closed admission as in OP-12.
 
   A malformed submitted HARD receipt cannot prove no write: it also retains possible
   effects and the floor, even if attempt flags are missing. Valid zero-attempt
@@ -802,10 +803,10 @@ to map the two results to application state.
 | 100 Hz clock, lag 10000 us, HARD, deadline now + 5 ms plus bounds | BOUND_ADMISSION before any write, per OP-6's literal formula |
 | Budget too small for reset command, wait and first read | BOUND_ADMISSION, zero writes, no barrier |
 | Budget just enough for the reset, restore runs out | Timeout at the first non-fitting batch; barrier set; restoration later succeeds with a new budget and clears it |
-| Hard reset with 1000 us interval | No frame before command-completion upper bound + 2000 us |
+| DP83826 hard reset with 1000 us interval | No frame before command-completion upper bound + 2000 us |
 | Hard-reset write fails or returns late | Floor still applies; `busQuietValid` true; status frozen |
 | Cancel after a hard-reset write, take, immediate new `startInitialize({HARD})` | Polls return IN_PROGRESS with no frame until the floor ends. `startVerify` in the same state returns NOT_INITIALIZED with no token |
-| Abandon, end and bind within the floor | Owner waits out 2000 us; a contract test documents this, and the core cannot enforce it |
+| Abandon, end and bind within the floor | Shared owner enforces the full deadline across bindings |
 | Cancel before any effect | Pending CANCELLED, no barrier, `end` after take succeeds |
 | Cancel after accepted reset | Pending CANCELLED, barrier set; take OK; other starts BUSY/CLEANUP_REQUIRED; `startInitialize` clears it |
 | Restoration fails | Barrier remains; application may retry with a new token; the first result is unchanged |

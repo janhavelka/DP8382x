@@ -12,7 +12,7 @@ inline DP8382x::Status beginEeePolicy(DP8382x::DP8382x& phy,
                                      EeeAttempt& attempt) noexcept {
   DP8382x::OperationToken token;
   const auto status = phy.startConfigureEee(settings,budget,token);
-  if (status.inProgress()) { attempt={}; attempt.token=token; attempt.reset=DP8382x::ResetKind::HARD; }
+  if (status.inProgress()) { attempt={}; attempt.token=token; }
   return status;
 }
 
