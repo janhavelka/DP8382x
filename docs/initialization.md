@@ -239,9 +239,10 @@ converted into a restoration success. See [BIST](bist.md).
 Manual cable sessions also extend this restore path. Their stop always admits
 HARD, then current persistent replay and saved documented cable controls. Every
 new HARD attempt replays the entire saved tail even after partial restoration.
-Known CDCR calibration blocks initialization: clear-then-HARD belongs to prompt
-35, not an incidental reset. The [cable guide](cable.md) separates RAW ownership,
-SNLA428 companions, retained primary evidence and physical quiescence limits.
+Known CDCR calibration blocks ordinary initialization. The electrical owner
+provides the conditional clear-then-HARD procedure for quiesced diagnostics.
+The [cable guide](cable.md#stop-cancellation-and-restoration) covers blocked
+stops, external reset, RAW ownership and the saved SNLA428 controls.
 
 Stage 26 adds explicitly owned autorun policy to the shared restore order,
 after every persistent profile and temporary saved-field tail. Unowned CR1

@@ -92,6 +92,13 @@ consumed RCSR/BMSR/BISCR evidence even if a later acquisition fails.
 
 ## Calibration contingency
 
+On DP83826I/E and AI/AE, this procedure requires quiesced diagnostics, a
+stopped MAC and explicit maintenance and HARD-reset admission. Cable preflight
+can observe bit 14 and reject before changing hardware. After taking that result,
+the owner can admit this procedure under those prerequisites. An outstanding
+cable session keeps its cleanup barrier after a rejected stop.
+[Cable stop and external disposition](cable.md#stop-cancellation-and-restoration)
+
 Read CDCR once. Low calibration bit returns no recovery needed. High bit admits
 one indivisible two-write batch: clear only the calibration request with manual
 start neutral, then immediately issue literal HARD. Reserve the complete pair,

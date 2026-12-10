@@ -1,6 +1,7 @@
 /// @file DP8382xCable.cpp
 /// @brief Raw and source-specific TDR captures using the common operation and restoration owner.
 #include <DP8382x/DP8382x.h>
+#include <DP8382x/CommandTable.h>
 #include <cmath>
 
 namespace DP8382x {
@@ -428,7 +429,7 @@ Status DP8382x::_advanceCable(Status status, bool called, const MdioBatch& batch
         word->timeValid = !_transport.clockInvalid;
         word->observedAtUs = word->timeValid ? _lastTimeUs + _config.transport.bounds.clockLagUs : 0;
         if (batch.frames[last].registerAddress == 0x1EU) {
-          if ((value & 0x4000U) != 0U) { _cableCalibration = true; }
+          if ((value & cmd::MASK_CDCR_RESCALENABLE) != 0U) { _cableCalibration = true; }
           // A raw zero cannot prove required recovery. Only the owning stop may
           // accept clear here: its temporary-state barrier still mandates HARD.
           else if (_cableStep == CableStep::STOP_STATUS) { _cableCalibration = false; }
@@ -540,7 +541,7 @@ Status DP8382x::_advanceCable(Status status, bool called, const MdioBatch& batch
     case CableStep::TRIGGER:
       _setCableStep(CableStep::WAIT); return _waitOperation();
     case CableStep::WAIT:
-      if ((value & 0x4000U) != 0U) { return _finishOperation(invalid("CDCR calibration requires separate recovery")); }
+      if ((value & cmd::MASK_CDCR_RESCALENABLE) != 0U) { return _finishOperation(invalid("CDCR calibration blocks cable acquisition")); }
       if ((value & 0x8002U) != 2U || !sample.freshnessObserved) { return _waitOperation(); }
       _setCableStep(CableStep::INDEX); break;
     case CableStep::INDEX: _setCableStep(CableStep::AMPLITUDE); break;
@@ -575,7 +576,9 @@ Status DP8382x::_advanceCable(Status status, bool called, const MdioBatch& batch
     }
     case CableStep::STOP_IDENTITY: _setCableStep(CableStep::STOP_STATUS); break;
     case CableStep::STOP_STATUS:
-      if ((value & 0x4000U) != 0U) { return _finishOperation(invalid("CDCR calibration clear requires prompt35 recovery")); }
+      if ((value & cmd::MASK_CDCR_RESCALENABLE) != 0U) {
+        return _finishOperation(invalid("Cable stop blocked by active CDCR calibration"));
+      }
       _setCableStep(CableStep::STOP_COMMAND); break;
     case CableStep::STOP_COMMAND: _setCableStep(CableStep::STOP_VERIFY); break;
     case CableStep::STOP_VERIFY:

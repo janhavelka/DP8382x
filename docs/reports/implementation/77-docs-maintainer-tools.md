@@ -125,3 +125,105 @@ maintenance-command verification. The temporary-name search identified
 alongside the mask/procedure, transport/owner, CLI dispatch and SDK boundary
 sources before review. No independent reviewer was assigned to this bounded
 delivery slice.
+
+## Phase b ownership and command checks
+
+The wrapper synchronized the offline-runner checkpoint on `main` at
+`d1bb07cf0fd06a4d5d11b700c2844313bb29ce80`. Its precommit native receipt
+`local-checks/20261210-101338-native-500/receipt.json` passed 656/656 on
+`24fbb3e` with the runner diff. The checks below ran on 11 December 2026 on
+Windows x64. Checkout checks used the ownership, documentation and test edits
+on top of `d1bb07c`. Archive checks used the clean export of that commit.
+
+### Cable-stop disposition
+
+SNLS647I table 8-47 (PDF page 73) and SNLS783A table 8-48 (page 74)
+require a CDCR[14] clear immediately followed by PHYRCR[15] HARD. The
+`calibration_recovery` procedure requires quiesced diagnostics, a stopped MAC,
+explicit maintenance and HARD admission. Its implementation owns the adjacent
+writes and the reset wait. The cable owner reads the same named calibration
+mask. Two observations have different consequences.
+
+| First high observation | Verified outcome |
+| --- | --- |
+| Cable preflight, before mutation | The failed capture retains `0x4102` and owes no cleanup. After take, the electrical owner admits recovery, proves HARD completion and leaves replay owed. A separately budgeted initialization restores the persistent settings. |
+| Stop after cable mutation | Stop writes nothing and retains the cable session. Recovery reports `RESULT_PENDING` before take and `CLEANUP_REQUIRED` after take. Ordinary HARD is also refused. Both results keep their own evidence. A subsequent stop can restore the saved tuning if its live read sees bit 14 low. |
+
+While the bit stays high, the active session has no in-driver transfer to
+calibration recovery. The tests separately model a board reset followed by
+`invalidateDeviceState(EXTERNAL_RESET)`. Notification performs no MDIO or
+clock call. It invalidates the session and discards its saved tuning. A fresh
+initialization verifies the persistent profile while the modeled cable tuning
+retains its reset default. This is external disposition, with physical reset,
+calibration accuracy and diagnostic quiescence still unmeasured.
+[Cable stop contract](../../cable.md#stop-cancellation-and-restoration)
+
+A fresh read-only reviewer independently traced the core admission, native
+feature gate and saved-state lifetime against the ledger. This review used
+the current model for the cross-owner state transition. The lead checked the
+finding in `_admitElectrical`, `invalidateDeviceState` and `_finishOperation`,
+and exercised the saved-tuning distinction in `test/cable.cpp`. The gates for
+DP83825I calibration remain specific to that part.
+
+### Ownership and maintained instructions
+
+- `DP8382x.cpp` constructs one indirect batch, checks admission and accounts
+  for its terminal callback. `Phy::execute` serializes the whole batch and
+  releases controller ownership before a hardware wait. The core anchors
+  the wait to the post-callback observation with the declared clock lag.
+  `PhyControl.cpp` reconciles stopped SDK state through public controls.
+  SDK raw hooks reject, and `Phy::startFeature` reserves shared silence for
+  calibration recovery and releases the reservation on rejected admission.
+- The portable core uses fixed storage and borrowed callbacks. `Phy::create`
+  uses nonthrowing allocation, a FreeRTOS mutex and an ESP timer. The actual
+  P4 compilation database shows `-fno-exceptions` on the core, cable, native
+  PHY and SDK reconciliation units. The host fixture and native examples
+  build the same `examples/common/Dp8382xCli.cpp` via their CMake inputs.
+  No duplicate chip procedure or abandoned layer was identified on these paths.
+- Removed numbered implementation references from shipped source, public
+  headers and the portable EEE example. The root README already points to
+  contributor checks. Updated the cable, electrical, initialization and
+  package guides, the wrapper help example, the procedure ledger and the
+  changelog. The prompt index now matches the actual first-execution CI policy.
+  Vendor files, workflow triggers, maintainer accounts and version outputs
+  have no changes.
+- Reopened the live peer paths in the source table above, including the
+  three version generators, MB85RC Doxyfile, TUSB32x consumer instructions,
+  TMP1x2 checker/tests and the relevant transport, CLI, runner and agent
+  sources. All three peer revisions and tracked trees still match the table.
+
+### Focused receipts
+
+| Layer | Result |
+| --- | --- |
+| Host core | **PASS.** GCC 15.1, Ninja 1.12.1, CMake 4.0.1. Debug and Release each passed 14/14, including two intentional failure probes. Additional Release runs of the cable binary with `admission --dp83826e` and `lifecycle --dp83826e` passed 4,620 and 21,961 checks. |
+| Pinned SDK host | **PASS.** Ten real-driver host cases covered feature admission, shared silence, reconciliation, raw rejection and factory behavior. The initial build stopped at SDK Git ownership verification. The retry used a process-local safe-directory entry for the exact pinned SDK. |
+| Portable checkout | **PASS.** Tests-OFF Release with `-fno-exceptions` linked and executed both standalone consumers, 2/2. |
+| Checkout SDK link | **PASS.** Both board-disabled ESP32-P4 apps linked through `scripts\idf.cmd` on ESP-IDF v6.1 `fff9895c82d744c7237be8847347bdd1b07c6643`. Both identity headers report `d1bb07c / dirty`. Basic BIN 800,048 bytes, SHA-256 `e8940600d1a6b4ad06d06ba38f5baaf148ba190e571ce05c97937c554885cc49`. Owner BIN 674,992 bytes, SHA-256 `62003cdaf906fe7c6e333d7be419931b43c3b89cfe80606af7bc1c8b741bd1aa`. |
+| Clean package consumers | **PASS on d1bb07c.** All 174 archive files matched. Extracted portable and relocated installed consumers each built and ran. The extracted, board-disabled basic P4 link compiled 20 component units with `unknown / unknown` identity. BIN SHA-256 `d32c46cc980a94bb719e89ed6e9d0abcdb9966aed238b7786db44cf80006c862`. The initial clangd activation failed with permission denied. Setting the caller's temporary directory under the workspace for the verified archive resolved it. |
+| Documentation | **PASS.** Doxygen 1.13.2 verified 328 pages and rejected five negative source fixtures. The checker regression suite passed 8/8. |
+| Reference, ledger and version tools | **PASS.** `python -B tools/verify_references.py` checked 29 payloads, 27 extracts and 2,783 local links. `python -B tools/verify_ledger.py` checked the primary 97 registers, 52 procedures, 35 features and the variant ledgers. `python -B scripts/generate_version.py check` confirmed three outputs. Version-tool tests passed 19/19. `git diff --check` passed. |
+| Remote CI and physical | **NOT RUN** for prompt 77. Prompt 71's six hosted jobs cover `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. Zero fixture cases were run. The identified board, instrument, authorization and open source gates remain as recorded in prompt 76. |
+
+For the focused core checks, configure Debug with
+`cmake -S . -B build/p77-b-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DDP8382X_BUILD_TESTS=ON`.
+Use `build/p76-b2-tests` for the existing Release configuration. In each, run
+`cmake --build <dir> --parallel 4 --target dp8382x_cable_tests dp8382x_electrical_tests`
+and `ctest --test-dir <dir> -R "(cable_(admission|lifecycle)|electrical_(calibration|lifecycle)|dp8382x_(cable|electrical)_tests_failure_path)" --output-on-failure --no-tests=error`.
+For the pinned host build, use `build/p76-b2-tests/pinned`, targets
+`dp8382x_native_host_tests dp8382x_native_cli_tests` and the CTest expression
+`^(native_(cli_(features|feature_admission|reconciliation|shared_silence)|factory|hard_reset_silence|rejected_raw_reads)|(ai|ae|e)_native_cli_feature_admission)$`.
+Rebuild `build/p77-b-noexceptions` and run
+`python -B test/check_ci_consumers.py test/consumer build/p77-b-noexceptions`.
+
+The checkout SDK commands used `scripts\idf.cmd -C examples/esp_idf/<app> -B <dir> --no-ccache -D IDF_TARGET=esp32p4 -D SDKCONFIG=<dir>/sdkconfig build`
+with `C:/esp/build/dp8382x-loop/76bb` for basic and `76bo` under the same root
+for owner. The archive commands in the package guide used
+`build/p77-b-export/DP8382x.tar.gz`, the same directory for portable scratch,
+`C:/esp/build/dp8382x-loop` for SDK scratch and
+`build/p77-b-export/tool-temp` for the caller's temporary directory.
+The clean archive SHA-256 is `538b4114edb7435d46214784978952dab1eae4ed3493e54758958ab5e4c7c54c`.
+[Package commands](../../packaging.md#source-archive-and-version)
+
+The integrated prompt is ready for phase c review. Final acceptance must use
+the wrapper receipt and a clean export of the reviewed revision.

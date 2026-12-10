@@ -431,7 +431,8 @@ uint16_t DP8382x::_eeeControl() const noexcept {
     return static_cast<uint16_t>((_eee.desired.shutdownRxDuringQuiet?2U:0U) |
                                  (_eee.desired.disableNextPageReception?4U:0U));
   }
-  // 8.3.3.2: one disables bypass. Stage 30 owns forced TX LPI bit 12.
+  // SNLS647I section 8.3.3.2: one disables bypass. The bounded LPI
+  // session owns bit 12, which forces TX LPI.
   return static_cast<uint16_t>((_eee.desired.bypassBit0?0U:1U)|(_eee.desired.bypassBit3?0U:8U));
 }
 void DP8382x::_setEeeStep(EeeStep step) noexcept {

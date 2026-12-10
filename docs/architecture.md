@@ -67,8 +67,11 @@ all source-qualified 10/100 modes. Configured policy, resolved link and applicat
 readiness are separate. The [link guide](link-observation.md#meaning-and-validity)
 specifies forced mode evidence per part and the raw optical observations.
 
-Core has no SDK/RTOS/clock/logging/allocation owner. Borrowed terminal batches
-serialize each complete indirect or RMW transaction across all controller users.
+The core uses fixed storage and borrowed callbacks. Native `Phy::create`
+allocates the SDK-facing owner with nonthrowing allocation, creates its
+FreeRTOS gate and creates an ESP timer for stop fencing. These lifetimes
+belong to the native adapter. See the [native owner guide](esp-idf.md).
+The transport serializes each complete indirect or RMW batch across controller users.
 The application also serializes all instance calls, even snapshots. Release the
 controller lock before hardware waits, SDK callbacks, notifications or output.
 Shared controller quarantine and SMI silence are application-owned admission,

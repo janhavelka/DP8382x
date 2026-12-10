@@ -342,7 +342,19 @@ void admission() {
     const auto writes=bus.writeCount; const auto t=start(driver,bus,settings(1));
     CHECK(!drain(driver,bus,t).ok()); const auto r=take(driver,t);
     CHECK(bus.writeCount==writes && !r.mutationAttempted && !r.temporaryMayBeActive);
-    if(state==1) CHECK(r.cable.prerequisiteCdcr.valid && (r.cable.prerequisiteCdcr.raw&0x4000U)!=0U);
+    if(state==1) {
+      CHECK(r.cable.prerequisiteCdcr.valid && r.cable.prerequisiteCdcr.raw==0x4102 && !r.cleanupOwed);
+      OperationToken recovery;
+      CHECK(driver.startCalibrationRecovery({true,true,true},allowance(),recovery).inProgress());
+      CHECK(drain(driver,bus,recovery).ok());
+      const auto reset=take(driver,recovery);
+      CHECK(reset.commandAccepted && reset.protocolComplete && reset.cleanupOwed && !reset.persistentRestored);
+      CHECK(bus.hardResets==1U && !driver.isInitialized());
+      OperationToken replay;
+      CHECK(driver.startInitialize({ResetKind::NONE},allowance(),replay).inProgress());
+      CHECK(drain(driver,bus,replay).ok() && take(driver,replay).persistentRestored);
+      CHECK(bus.hardResets==1U && !driver.operationSnapshot().cleanupOwed);
+    }
   }
   // PHYRCR restart invalidates observations, while HARD also invalidates the
   // retained identity/configuration. Valid read evidence survives a late/error exit.
@@ -511,7 +523,53 @@ void failures() {
   }
 }
 
+void calibrationAtStop(bool externalReset) {
+  Controller bus;
+  Driver driver;
+  ready(driver,bus);
+  const auto capture=start(driver,bus,settings(1));
+  CHECK(drain(driver,bus,capture).ok());
+  const auto primary=take(driver,capture);
+  bus.words[30]|=0x4000;
+  const auto writes=bus.writeCount;
+  const auto stopToken=stop(driver,bus);
+  CHECK(drain(driver,bus,stopToken).is(Err::INVALID_CONFIG));
+  const auto calls=bus.calls, clocks=bus.clocks;
+  OperationToken other{999};
+  const CalibrationOptions permitted{true,true,true};
+  const auto pending=driver.startCalibrationRecovery(permitted,allowance(),other);
+  CHECK(pending.is(Err::BUSY) && pending.detail==static_cast<int32_t>(BusyDetail::RESULT_PENDING));
+  const auto failed=take(driver,stopToken);
+  CHECK(failed.cleanupOwed && failed.temporaryMayBeActive && !failed.mutationAttempted);
+  CHECK(failed.cable.prerequisiteCdcr.valid && failed.cable.prerequisiteCdcr.raw==0x4102);
+  const auto blocked=driver.startCalibrationRecovery(permitted,allowance(),other);
+  CHECK(blocked.is(Err::BUSY) && blocked.detail==static_cast<int32_t>(BusyDetail::CLEANUP_REQUIRED));
+  CHECK(driver.startInitialize({ResetKind::HARD},allowance(),other).is(Err::INVALID_CONFIG));
+  CHECK(other.value==999 && bus.writeCount==writes && bus.calls==calls && bus.clocks==clocks);
+  if(externalReset) {
+    // The board model resets first. Notification itself issues no reset or replay.
+    bus.defaults();
+    CHECK(driver.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
+    CHECK(!driver.isInitialized() && driver.cableSnapshot().result.stale);
+    CHECK(!driver.operationSnapshot().cleanupOwed && !driver.cableSnapshot().temporaryMayBeActive);
+    CHECK(bus.calls==calls && bus.clocks==clocks && bus.writeCount==writes);
+    CHECK(driver.startInitialize({ResetKind::NONE},allowance(),other).inProgress());
+    CHECK(drain(driver,bus,other).ok() && take(driver,other).persistentRestored);
+    CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::VERIFIED && bus.hardResets==0U);
+    CHECK(bus.ext[0x0173]==0U); // Board reset default; the saved cable value was 0xABCD.
+  } else {
+    // Exercise a new stop whose live read now sees bit 14 low.
+    bus.words[30]=0x0102;
+    finishStop(driver,bus);
+    CHECK(bus.hardResets==1U);
+  }
+  CHECK(primary.cable.complete && !primary.cable.stale && primary.cable.session.value==capture.value);
+  CHECK(failed.status.is(Err::INVALID_CONFIG) && failed.cleanupOwed && !failed.persistentRestored);
+}
+
 void lifecycle() {
+  calibrationAtStop(false);
+  calibrationAtStop(true);
   // Admission precedence is syntax, slot/barrier, initialized, then zero budget.
   auto [unready, notInitialized] = test::BoundDriver<Controller>{};
   OperationToken unchanged{999};
@@ -555,13 +613,7 @@ void lifecycle() {
   CHECK(d.startInitialize({ResetKind::NONE},allowance(),other).is(Err::BUSY));
   CHECK(d.startCableTest(settings(1),allowance(),other).is(Err::BUSY));
   CHECK(d.modifyInterruptEnables(0x12,1,0,{1000000,2}).is(Err::BUSY));
-  b.words[30]|=0x4000;const auto writes=b.writeCount;const auto rejected=stop(d,b);
-  CHECK(!drain(d,b,rejected).ok());const auto failed=take(d,rejected);
-  CHECK(b.writeCount==writes && failed.cleanupOwed && failed.cable.prerequisiteCdcr.valid);
-  const auto blockedCalls=b.calls,blockedClocks=b.clocks;
-  CHECK(d.startInitialize({ResetKind::HARD},allowance(),other).is(Err::INVALID_CONFIG));
-  CHECK(b.calls==blockedCalls && b.clocks==blockedClocks);
-  b.words[30]=0x0102;finishStop(d,b);
+  finishStop(d,b);
   const auto second=start(d,b,settings(1));CHECK(second.value!=t.value);CHECK(drain(d,b,second).ok());take(d,second);
   CHECK(first.cable.session.value==t.value && first.cable.complete);
   CHECK(d.startInitialize({ResetKind::HARD},allowance(),other).inProgress());CHECK(drain(d,b,other).ok());CHECK(take(d,other).persistentRestored);restored(d,b);

@@ -1,6 +1,7 @@
 /// @file DP8382xElectrical.cpp
 /// @brief Finite source-specific electrical stimuli and calibration contingency.
 #include <DP8382x/DP8382x.h>
+#include <DP8382x/CommandTable.h>
 
 namespace DP8382x {
 namespace {
@@ -308,7 +309,7 @@ Status DP8382x::_advanceElectrical(Status status,bool called,const MdioBatch& ba
   const auto& receipt=_transport.lastBatch;
   if (called && _electricalStep==ElectricalStep::CAL_READ && _result.failingBatch.completedFrames>0U) {
     _electrical.rawCdcr=receipt.frames[0].value; _electrical.cdcrValid=true;
-    _electrical.recoveryNeeded=(_electrical.rawCdcr&0x4000U)!=0U;
+    _electrical.recoveryNeeded=(_electrical.rawCdcr&cmd::MASK_CDCR_RESCALENABLE)!=0U;
     _cableCalibration=_electrical.recoveryNeeded;
   }
   if (!status.ok()) { return _finishOperation(status); }

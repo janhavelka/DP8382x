@@ -8,7 +8,7 @@ which runs in a child process and never changes user or machine settings, so
 PlatformIO (C:\pio, ESP-IDF 5.5) stays untouched. All arguments go to idf.py.
 
 .EXAMPLE
-scripts\idf.ps1 -C examples\esp_idf\p4 set-target esp32p4 build
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-basic/sdkconfig build
 #>
 $pinnedVersion = '6.1'
 $pinnedCommit = 'fff9895c82d744c7237be8847347bdd1b07c6643'

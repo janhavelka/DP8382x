@@ -108,11 +108,17 @@ If activation reports that esp-clangd has no installed versions, the checker
 can use the pinned Win64 download from the SDK cache. It verifies the size and
 SHA-256 before extracting a private copy in the caller's temporary directory.
 Use a temporary directory outside `C:\esp` for the tool because the launcher
-removes that prefix from its process `PATH`. The P4 build can still use the
-short work directory under `C:\esp`.
+removes that prefix from its process `PATH`. Choose a directory where the shell
+can execute the extracted tool. For a checkout outside `C:\esp`, run the
+following in a new PowerShell session. The P4 build still uses the short work
+directory under `C:\esp`.
 
 ```powershell
 $clangd = 'C:\esp\v6.1\tools\dist\clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz'
+$pkgTemp = (New-Item -ItemType Directory -Force build/package-tool-temp).FullName
+$env:TMPDIR = $pkgTemp
+$env:TEMP = $pkgTemp
+$env:TMP = $pkgTemp
 python tools/check_package.py build/DP8382x.tar.gz --sdk --windows-clangd-archive $clangd --work-dir C:\esp\build\dp8382x-loop
 ```
 

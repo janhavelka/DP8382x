@@ -1830,7 +1830,9 @@ public:
   /// @param[in] budget Independent restoration allowance; failure retains the OP-9 barrier.
   /// @param[out] token New token only on admission.
   /// @return IN_PROGRESS or local rejection; allowed after failed/cancelled start.
-  /// @note Opaque 0411/0416 are never read for replay. Live CDCR 14 rejects clear here (prompt 35).
+  /// @note Opaque 0411/0416 are never read for replay. If CDCR bit 14 is set,
+  /// the stop retains cleanup. While the bit stays high the cable session
+  /// blocks calibration recovery. Report an external reset/POR only after it occurs.
   Status stopCableTest(const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Copy partial/historical cable evidence without MDIO or clock calls.
   /// @return Fixed capture storage and outstanding temporary-state flag.
@@ -1957,6 +1959,7 @@ public:
   /// @return IN_PROGRESS or local failure; uncertain exit retains OP-9 debt.
   Status stopCollisionTest(const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Read CDCR once; if 14 is high, submit adjacent clear/HARD writes then prove reset completion.
+  /// @pre Diagnostics are quiesced. A retained cable session with cleanup owed blocks admission.
   /// @param[in] options Explicit maintenance and reset admission.
   /// @param[in] budget Finite aggregate contingency/reset allowance.
   /// @param[out] token New retained result token.
@@ -2445,7 +2448,8 @@ public:
   /// @return Terminal status; failed writes leave configuration evidence dirty.
   /// @note Table 8-90. Read stable state, skip unchanged unrelated updates, capture
   /// RXFS/MISR2, then perform one atomic five-frame RMW. Unknown bit 6 and reserved
-  /// bits are preserved. Full feature admission/restoration belongs to prompt 31.
+  /// bits are preserved. Use startConfigureWake to admit the complete filter
+  /// configuration and retain owned settings for reset restoration.
   Status modifyWakeControl(uint32_t mask, uint32_t value, bool acknowledge,
                           const IoBudget& budget) noexcept;
   /// @brief Read retained samples without MDIO or clock callbacks.

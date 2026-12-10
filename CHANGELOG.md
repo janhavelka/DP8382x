@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document when cable preflight permits separate calibration recovery and how
+  a failed cable stop retains cleanup while CDCR bit 14 stays high.
+
 - Document the current maintenance checks for host, version, documentation,
   package and ESP32-P4 work. Show how to prepare, run and verify the offline
   console fixture and replay its transcript into a separate evidence pair.
