@@ -60,6 +60,7 @@ An argument or token failure rejects the entire line before dispatch.
 | `application send` | | Queue the raw-frame owner's fixed test frame when the build and session allow it. A later service turn decides submission. |
 | `cached health` | `drv`, `health` | Copy managed MDIO health, counts and last error. |
 | `cached link` | | Copy link validity, staleness, resolved speed/duplex and pause evidence. |
+| `cached observation` | | Copy the ESP-IDF link query outcome and stop obligation under one owner gate. Portable owners return UNSUPPORTED. |
 | `cached settings` | `cfg`, `settings` | Copy desired and observed link profile summaries and configuration trust. |
 | `cached operation` | | Copy the owner slot and cleanup barrier. Does not poll or take a result. |
 | `cached transport` | | Copy all-source MDIO batch/frame counts and controller flags. |
@@ -517,6 +518,7 @@ write/operation receipt. They never invent successful ordinary read output.
 | `cached operation` | `slot token slot_status slot_detail cleanup_owed temporary slot_deadline_us`. Slot is `idle`, `running` or `result_pending`. An occupied slot carries its own token and deadline. The query's terminal outcome does not advance that slot. |
 | `cached transport` | `batches attempted completed stopped clock_invalid controller_reusable`. Counts are uint32 and can include application startup or other owner traffic. |
 | `owner status` | The same payload as `cached operation`. |
+| `cached observation` | `observation_status observation_detail observation_cause stop_required`. The command's primary status describes the journal copy. The signed detail belongs to the stored query. For NOT_INITIALIZED, details 1–4 render as `board_failed`, `agreement_lost`, `mode_unresolved` and `stop_required` respectively. Other NOT_INITIALIZED details render as `unspecified`. Other status codes use `none`. The stop flag is independent and can change after the query. |
 
 ### Application payloads
 

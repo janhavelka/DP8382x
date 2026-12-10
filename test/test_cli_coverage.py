@@ -116,7 +116,11 @@ class CliCoverageTests(unittest.TestCase):
             row = features[entry["id"]]
             self.assertEqual(quoted(row[1]), set(entry["procedures"]))
             self.assertEqual(quoted(row[2]), set(entry["gates"]))
-            self.assertEqual(quoted(row[3]), quoted(original_routes[entry["id"]][8]), entry["id"])
+            # Original I's Q4 raw LEDCR mutation is fenced on A. The A fixture uses
+            # read-only aliases and the typed pin owner for restoration.
+            expected = ({"registers read", "controls pins"} if entry["id"] == "access"
+                        else quoted(original_routes[entry["id"]][8]))
+            self.assertEqual(quoted(row[3]), expected, entry["id"])
         original = {f["id"]: f["owner"] for reg in self.ledger["registers"] for f in reg["fields"]}
         for reg in fields["registers"]:
             row = registers[reg["id"]]
@@ -154,6 +158,10 @@ class CliCoverageTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.check_a_matrix(self.matrix.replace(led, replacement))
         original, a = self.matrix.split("## DP83826AI and DP83826AE", 1)
+        access = self.a_rows(self.matrix, "Features and qualification cases")["access"][3]
+        with self.assertRaises(AssertionError):
+            self.check_a_matrix(original + "## DP83826AI and DP83826AE" +
+                                a.replace(access, access.replace("`controls pins`", "`registers write`")))
         for expected, wrong in (("`irq configure`", "`power configure`"), ("Case `bist-off`", "Case `eee`")):
             self.assertIn(expected, a)
             with self.assertRaises(AssertionError):

@@ -851,23 +851,22 @@ DP8382x::Status ownerPoll(OwnerSession& owner,
     owner.retained = owner.core.operationSnapshot(); // No bus or clock access.
     if (owner.retained.state != DP8382x::OperationState::RESULT_PENDING)
         return progress;
-    DP8382x::OperationResult result{};
-    const auto taken = owner.core.takeResult(owner.token, result);
+    const auto taken = owner.core.takeResult(owner.token, owner.delivered);
     if (!taken.ok()) return taken; // Keep token and evidence for explicit disposition.
-    owner.delivered = result;
     owner.deliveredValid = true;
     owner.token = DP8382x::INVALID_OPERATION_TOKEN;
-    return result.status;
+    return owner.delivered.status;
 }
 ```
 
-Current storage measurement (2026-11-17, GNU MinGW-w64 15.1.0, x64,
-entry 955ecf3): `sizeof(OperationResult)=1864` bytes,
-`sizeof(OperationSnapshot)=96`, and `sizeof(OwnerSession)=1984` for this example.
-The local result in ownerPoll adds another 1864 bytes: 3848 bytes of combined
-object storage, not measured optimized stack usage. Prompt 76 owns compact
-per-kind result storage and an ABI-specific size regression; do not embed new
-by-value feature results meanwhile. Preserve frozen evidence when changing storage.
+`takeResult` checks the slot and token before writing the destination. Passing
+`owner.delivered` directly preserves its previous contents on rejection and
+avoids a second local result object. At the start of prompt 76 on 10 December
+2026, the x64 GNU 15.1 sizes for `OperationResult`, `OperationSnapshot` and
+`OwnerSession` were 2,016, 96 and 2,136 bytes. The ESP32-P4 GNU 15.2 sizes
+were 1,920, 88 and 2,032 bytes. These are object sizes. Optimized task stack
+usage requires a separate measurement. The compact result and per-ABI ceiling
+remain open in [prompt 76](reports/implementation/76-docs-api-audit.md).
 
 Construct one OwnerSession for each core instance; the core outlives that session.
 Neither the session nor the [native owner](esp-idf.md) can be copied or moved. Only their

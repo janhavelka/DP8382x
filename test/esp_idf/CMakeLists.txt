@@ -93,7 +93,7 @@ target_link_libraries(dp8382x_native_cli_tests PRIVATE dp8382x_native_host)
 target_compile_options(dp8382x_native_cli_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 foreach(suite IN ITEMS admission reconciliation discovery raw_access cross_entry_boundaries
                        restart_after_raw_observation shared_silence clock_fault
-                        link_events lifecycle features feature_admission blocked_poll)
+                        link_events observation_details lifecycle features feature_admission blocked_poll)
   add_test(NAME native_cli_${suite} COMMAND dp8382x_native_cli_tests ${suite})
   set_tests_properties(native_cli_${suite} PROPERTIES TIMEOUT 30)
 endforeach()

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Give four ESP-IDF link observation failures stable numeric reasons. The
+  shared CLI exposes the cached reason and owner stop obligation through
+  `cached observation`. The Doxygen checker also verifies rendered enum values
+  and exercises missing documentation, output damage and generator failures.
+
 - Consolidate exact-part software admission in the device guide and document
   the copper and optical link observations, destructive counter ownership
   and variant-specific power limits. Console help now identifies the FX

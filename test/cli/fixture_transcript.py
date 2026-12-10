@@ -103,6 +103,12 @@ class FixtureTranscript(unittest.TestCase):
             for field in ("batches", "attempted", "completed"):
                 self.assertEqual(rows[0][field], rows[8][field])
 
+    def test_portable_owner_has_no_native_observation(self):
+        before, query, after = records(run(b"cached transport\ncached observation\ncached transport\n"))
+        self.assertEqual((query["cmd"], query["primary"]), ("cached.observation", "UNSUPPORTED"))
+        self.assertNotIn("observation_status", query)
+        self.assertEqual(before["attempted"], after["attempted"])
+
     def test_p25_declared_role_and_partial_samples(self):
         for role, other, rcsr, sor in (("leader", "follower", 0x006D, 0), ("follower", "leader", 0x00ED, 8)):
             opts = ("--variant", "DP83825I", "--rmii-role", role, "--trace-writes")

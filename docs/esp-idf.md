@@ -503,6 +503,17 @@ it is released only after staging the in-flight publisher. Owner invalidation
 cannot slip between them and then allow stale UP. During notification callbacks
 invalidation returns BUSY; the application must retry before any external mutation.
 
+`cached observation` copies the last query and current stop obligation without
+starting a poll. A successful copy can report a failed query. The SDK callback
+returns `ESP_ERR_INVALID_STATE` for these `NOT_INITIALIZED` results.
+
+| Detail | Meaning at the admitted query |
+| --- | --- |
+| 1 · `BOARD_FAILED` | Shared bus admission was `FAILED_CLOSED`. The owner must stop. |
+| 2 · `AGREEMENT_LOST` | SDK reconciliation or verified PHY settings were lost before or during collection. The owner must stop. |
+| 3 · `MODE_UNRESOLVED` | Link was up without a resolved mode outside the configured AN wait. During RUNNING this counts toward the miss limit. |
+| 4 · `STOP_REQUIRED` | Stop was already owed when the poll entered, with no prior failed observation to report. A prior failed observation keeps its code and signed detail. |
+
 The application must use owner lifecycle methods. Direct `esp_eth_start`,
 `esp_eth_stop`, `esp_eth_driver_uninstall`, PHY deletion and mediator replacement
 can cause SDK effects before a PHY callback rejects. In particular, uninstall

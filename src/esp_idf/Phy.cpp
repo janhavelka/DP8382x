@@ -773,12 +773,15 @@ esp_err_t Phy::getLink(esp_eth_phy_t* phy) noexcept {
   self.refreshAgreement();
   if (self._record.stopRequired)
     return fail(self._record.lastObservationStatus.ok() || self._record.lastObservationStatus.is(Err::RESULT_NOT_AVAILABLE)
-        ? Status::Error(Err::NOT_INITIALIZED, "Owner stop required after running proof was lost")
+        ? Status::Error(Err::NOT_INITIALIZED, "Owner stop required after running proof was lost",
+                        static_cast<int32_t>(ObservationDetail::STOP_REQUIRED))
         : self._record.lastObservationStatus, true);
   if (self._config.bus->admission.load() == BusAdmission::FAILED_CLOSED)
-    return fail(Status::Error(Err::NOT_INITIALIZED, "Shared board readiness failed"), true);
+    return fail(Status::Error(Err::NOT_INITIALIZED, "Shared board readiness failed",
+                              static_cast<int32_t>(ObservationDetail::BOARD_FAILED)), true);
   if (!self._sdkState.reconciled)
-    return fail(Status::Error(Err::NOT_INITIALIZED, "Running SDK or PHY agreement lost"), true);
+    return fail(Status::Error(Err::NOT_INITIALIZED, "Running SDK or PHY agreement lost",
+                              static_cast<int32_t>(ObservationDetail::AGREEMENT_LOST)), true);
   // publicationUncertain is also the in-flight marker. Only a terminal unknown
   // effect loses trust; our synchronous publisher retains its own receipt.
   if (self._notifying) return fail(busy());
@@ -802,11 +805,13 @@ esp_err_t Phy::getLink(esp_eth_phy_t* phy) noexcept {
   // A coherent physical sample may itself reveal reset or lost configuration.
   // Neither unresolved UP nor observed DOWN can restore the owner's agreement.
   if (!self._sdkState.reconciled)
-    return fail(Status::Error(Err::NOT_INITIALIZED, "Running SDK or PHY agreement lost"), true);
+    return fail(Status::Error(Err::NOT_INITIALIZED, "Running SDK or PHY agreement lost",
+                              static_cast<int32_t>(ObservationDetail::AGREEMENT_LOST)), true);
   const bool awaitingNegotiation = self._config.waitForNegotiatedLink &&
       observation.negotiation == NegotiationState::IN_PROGRESS;
   if (observation.linkUp && !observation.resolvedModeValid && !awaitingNegotiation)
-    return fail(Status::Error(Err::NOT_INITIALIZED, "Running link mode is unresolved"));
+    return fail(Status::Error(Err::NOT_INITIALIZED, "Running link mode is unresolved",
+                              static_cast<int32_t>(ObservationDetail::MODE_UNRESOLVED)));
   self._record.lastObservationStatus = Status::Ok();
   self._record.consecutiveObservationMisses = 0;
   PublishedTuple tuple{};

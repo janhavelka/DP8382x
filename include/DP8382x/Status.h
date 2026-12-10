@@ -14,7 +14,7 @@ enum class Err : uint8_t {
   INVALID_PARAM,        ///< Invalid call argument or prohibited direct access.
   INVALID_CONFIG,       ///< Inconsistent configuration or unavailable prerequisite.
   NOT_BOUND,            ///< No transport binding exists.
-  NOT_INITIALIZED,      ///< Current PHY initialization has not been accepted.
+  NOT_INITIALIZED,      ///< Required initialization or running observation evidence is unavailable.
   UNSUPPORTED,          ///< The declared silicon lacks a source-proved capability.
   DEVICE_NOT_FOUND,     ///< Complete identity words are implausible.
   DEVICE_MISMATCH,      ///< Complete identity conflicts with the declaration.
@@ -110,6 +110,16 @@ enum class ConfigDetail : int32_t {
   INTERFACE_REQUIRED, ///< No MAC interface was declared.
   DEVICE_INVALIDATED, ///< Current device evidence was invalidated externally.
   POWER_STATE        ///< Live power-down prevents safe active-profile application.
+};
+
+/// @brief Code-local NOT_INITIALIZED reasons from a native link observation.
+/// @note Other initialization failures may have detail zero. SDK error numbers
+/// and MDIO failures use their own result domains.
+enum class ObservationDetail : int32_t {
+  BOARD_FAILED = 1,     ///< Shared controller admission is failed closed after board or install work.
+  AGREEMENT_LOST = 2,   ///< Verified PHY settings and reconciled SDK state no longer agree.
+  MODE_UNRESOLVED = 3,  ///< Carrier is up without a publishable mode outside the configured AN wait.
+  STOP_REQUIRED = 4     ///< Owner stop was already required with no earlier observation error to retain.
 };
 
 /// @brief BUSY detail values.

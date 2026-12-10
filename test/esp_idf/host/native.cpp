@@ -2689,6 +2689,8 @@ void observationMissBound() {
         LinkSnapshot sample;
         assert(f.owner->linkSnapshot(sample).ok() && sample.valid && sample.linkUp && !sample.resolvedModeValid);
         assert(journal.lastObservationStatus.is(Err::NOT_INITIALIZED) && journal.consecutiveObservationMisses == miss);
+        assert(journal.lastObservationStatus.detail == 3 && journal.firstError.is(Err::NOT_INITIALIZED));
+        assert(std::string(journal.lastObservationStatus.msg) == "Running link mode is unresolved");
         assert(!journal.stopRequired && journal.phase == Phase::RUNNING && journal.publishedTuple.up == (miss < 2));
         assert(countCall("mac.down") == (miss < 2 ? 0U : 1U) && countCall("mac.up") == 1);
     }
@@ -2712,6 +2714,8 @@ void observationResetTrust() {
             assert(lost.lastObservationStatus.detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED));
         } else {
             assert(lost.lastObservationStatus.is(Err::NOT_INITIALIZED));
+            assert(lost.lastObservationStatus.detail == 2 && lost.firstError.is(Err::NOT_INITIALIZED));
+            assert(std::string(lost.lastObservationStatus.msg) == "Running SDK or PHY agreement lost");
         }
         assert(!lost.publishedTuple.up && f.mac.link == ETH_LINK_DOWN && countCall("mac.down") == 1);
         SdkStateSnapshot sdk;
@@ -2730,6 +2734,7 @@ void observationResetTrust() {
         f.mac.registers[1] = 0x786D; f.mac.registers[0x10] = 0x0015;
         Host::tickTimers();
         assert(f.mac.frames.size() == frames && f.journal().stopRequired && countCall("mac.up") == 1);
+        assert(f.journal().lastObservationStatus.detail == lost.lastObservationStatus.detail);
         assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
         assert(f.owner->start(Host::state().nowUs + 100000) == ESP_ERR_INVALID_STATE);
     }
@@ -2754,6 +2759,8 @@ void observationPublicationAdmission() {
     Host::tickTimers();
     const auto lost = f.journal();
     assert(lost.stopRequired && !lost.publishedTuple.up && lost.lastObservationStatus.is(Err::NOT_INITIALIZED));
+    assert(lost.lastObservationStatus.detail == 4 && lost.firstError.is(Err::NOT_INITIALIZED));
+    assert(std::string(lost.lastObservationStatus.msg) == "Owner stop required after running proof was lost");
     assert(f.mac.frames.size() == frames + 10 && f.mac.link == ETH_LINK_DOWN);
     assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_CONNECTED, ETHERNET_EVENT_DISCONNECTED}));
 }
@@ -2822,6 +2829,8 @@ void peerBoardFailureObservation() {
     const auto closed = f.journal();
     assert(closed.stopRequired && !closed.publishedTuple.up && f.mac.link == ETH_LINK_DOWN);
     assert(closed.lastObservationStatus.is(Err::NOT_INITIALIZED) && closed.consecutiveObservationMisses < f.config.maxObservationMisses);
+    assert(closed.lastObservationStatus.detail == 1 && closed.firstError.is(Err::NOT_INITIALIZED));
+    assert(std::string(closed.lastObservationStatus.msg) == "Shared board readiness failed");
     SdkStateSnapshot sdk;
     assert(f.owner->sdkStateSnapshot(sdk).ok() && !sdk.reconciled);
     assert(f.mac.frames.size() == frames && countCall("mac.down") == 1);

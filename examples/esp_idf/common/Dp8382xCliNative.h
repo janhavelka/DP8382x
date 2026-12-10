@@ -68,6 +68,15 @@ private:
       case SnapshotKind::CAPABILITIES: return phy->capabilitiesSnapshot(output.capabilities);
       case SnapshotKind::HEALTH: return phy->healthSnapshot(output.health);
       case SnapshotKind::LINK: return phy->linkSnapshot(output.link);
+      case SnapshotKind::OBSERVATION: {
+        EspIdf::LifecycleRecord record{};
+        const auto copied = phy->lifecycleSnapshot(record);
+        if (copied.ok()) {
+          output.observation = record.lastObservationStatus;
+          output.stopRequired = record.stopRequired;
+        }
+        return copied;
+      }
       case SnapshotKind::SETTINGS: return phy->settingsSnapshot(output.settings);
       case SnapshotKind::OPERATION: return phy->operationSnapshot(output.operation);
       case SnapshotKind::TRANSPORT: return phy->transportSnapshot(output.transport);

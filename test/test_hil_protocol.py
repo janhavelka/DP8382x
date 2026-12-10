@@ -174,6 +174,24 @@ class DecoderTests(unittest.TestCase):
                                   primary="INVALID_CONFIG", detail="5", cleanup="MDIO_ERROR", cleanup_detail="-4"))
         self.assertEqual((regressed.fields["deadline_us"], regressed.fields["cleanup_detail"]), ("6", "-4"))
 
+    def test_cached_native_observation(self):
+        query = {"cmd": "cached.observation", "observation_status": "NOT_INITIALIZED",
+                 "observation_detail": "1", "observation_cause": "board_failed", "stop_required": "1"}
+        for detail, cause in enumerate(("board_failed", "agreement_lost", "mode_unresolved", "stop_required"), 1):
+            self.assertEqual(len(decode(frame(**{**query, "observation_detail": str(detail),
+                                                "observation_cause": cause}))), 1)
+        for row in ({"cmd": "cached.observation", "primary": "UNSUPPORTED"},
+                    {**query, "observation_status": "MDIO_TIMEOUT", "observation_detail": "-37", "observation_cause": "none"},
+                    {**query, "observation_detail": "0", "observation_cause": "unspecified"}):
+            self.assertEqual(len(decode(frame(**row))), 1)
+        for changes in ({"op": "12"}, {"observation_status": "IN_PROGRESS"}, {"primary": "BUSY"},
+                        {"stop_required": "2"}, {"observation_cause": "bogus"}, {"observation_detail": "2"},
+                        {"observation_status": "OK", "observation_cause": "none"}):
+            with self.subTest(changes=changes), self.assertRaises(ProtocolError):
+                decode(frame(**{**query, **changes}))
+        with self.assertRaises(ProtocolError):
+            decode(frame(cmd="cached.observation"))
+
     def test_selected_payloads_require_exact_fields_and_values(self):
         verify_admission = frame(cmd="configuration.verify", state="admitted", primary="IN_PROGRESS", op="93",
                                  deadline_valid="1", deadline_us="5000")

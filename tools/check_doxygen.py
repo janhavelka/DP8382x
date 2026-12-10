@@ -3,7 +3,7 @@
 
 Run from any directory: python tools/check_doxygen.py
 Doxygen must be on PATH. Each invocation has a 120-second timeout and retains
-up to 64 KiB of diagnostics. Generated HTML/XML and two negative source
+up to 64 KiB of diagnostics. Generated HTML/XML and negative source
 fixtures live in an automatically removed temporary directory. The checker
 verifies public API coverage, warnings and local links offline.
 """
@@ -41,7 +41,10 @@ REQUIRED_TYPES = {"DP8382x::Status", "DP8382x::Config", "DP8382x::LinkSettings",
                   "DP8382x::CableDiagnosis", "DP8382x::CableAutorunOptions",
                   "DP8382x::CableAutorunSnapshot", "DP8382x::InterruptSettings",
                   "DP8382x::InterruptSnapshot", "DP8382x::InterruptServiceBudget",
-                  "DP8382x::InterruptServiceSnapshot"}
+                  "DP8382x::InterruptServiceSnapshot", "DP8382x::Dp83822CableSnapshot",
+                  "DP8382x::FiberRefreshSnapshot", "DP8382x::cmd::EeeRegister",
+                  "DP8382x::EspIdf::Phy", "DP8382x::EspIdf::PhyConfig",
+                  "DP8382x::EspIdf::PhyHandle", "DP8382x::EspIdf::NativeStatus"}
 
 
 class HtmlPage(HTMLParser):
@@ -95,6 +98,13 @@ def has_documentation(element):
                element.findall("detaileddescription"))
 
 
+def rendered(element, html, pages):
+    """Look up the anchor on its defining page, including scoped enum values."""
+    owner, anchor = element.attrib["id"].rsplit("_1", 1)
+    page = pages.get(html / f"{owner}.html")
+    return page is not None and anchor in page.anchors
+
+
 def check_api(output, pages):
     """Require header/type pages, public comments, and rendered member anchors."""
     html = output / "html"
@@ -114,9 +124,9 @@ def check_api(output, pages):
             if path in pages:
                 errors.add(f"Private type exposed in HTML: {name}")
             continue
-        if kind not in {"file", "class", "struct", "namespace"}:
+        if kind not in {"file", "class", "struct", "union", "namespace"}:
             continue
-        if kind in {"class", "struct"}:
+        if kind in {"class", "struct", "union"}:
             public_types.add(name)
         if path not in pages:
             errors.add(f"Public API page missing: {name}")
@@ -125,10 +135,7 @@ def check_api(output, pages):
         for member in compound.findall("sectiondef/memberdef"):
             member_name = member.findtext("qualifiedname") or member.findtext("name")
             # XML can contain private members even when HTML extraction omits them.
-            member_id = member.attrib["id"]
-            owner, anchor = member_id.rsplit("_1", 1)
-            member_page = pages.get(html / f"{owner}.html")
-            visible = member_page is not None and anchor in member_page.anchors
+            visible = rendered(member, html, pages)
             if member.get("prot") == "private":
                 if visible:
                     errors.add(f"Private member exposed in HTML: {member_name}")
@@ -138,8 +145,11 @@ def check_api(output, pages):
             if not visible:
                 errors.add(f"Public member missing in HTML: {member_name}")
             for value in member.findall("enumvalue"):
+                value_name = f"{member_name}::{value.findtext('name')}"
                 if not has_documentation(value):
-                    errors.add(f"Missing enum-value documentation: {member_name}::{value.findtext('name')}")
+                    errors.add(f"Missing enum-value documentation: {value_name}")
+                if not rendered(value, html, pages):
+                    errors.add(f"Public enum value missing in HTML: {value_name}")
     for missing in sorted(REQUIRED_TYPES - public_types):
         errors.add(f"Required public type missing: {missing}")
     headers = ROOT / "include" / "DP8382x"
@@ -186,6 +196,30 @@ namespace Fixture {
 int documentedPublicFunction(int value);
 }
 """, "nonexistent", "not found"),
+        ("missing-field", """/// @file fixture.h
+/// @brief Public field rejection fixture.
+
+/// @brief Coordinates in pixels.
+struct Point {
+    int undocumentedCoordinate;
+};
+""", "undocumentedCoordinate", "not documented"),
+        ("missing-enum-value", """/// @file fixture.h
+/// @brief Public enum rejection fixture.
+
+/// @brief Requested speed.
+enum class Speed {
+    undocumentedSpeed
+};
+""", "undocumentedSpeed", "is missing"),
+        ("missing-param", """/// @file fixture.h
+/// @brief Partial parameter documentation rejection fixture.
+
+/// @brief Add two offsets.
+/// @param[in] first First offset in pixels.
+/// @return Combined offset in pixels.
+int offset(int first, int omitted);
+""", "omitted", "not documented"),
     )
     for name, source, symbol, diagnostic in fixtures:
         directory = workspace / name
@@ -199,6 +233,7 @@ int documentedPublicFunction(int value);
                                supervised=supervised)
         if symbol not in messages or diagnostic not in messages:
             raise ValueError(f"Negative fixture {name} did not fail for the expected reason:\n{messages}")
+    return len(fixtures)
 
 
 def main(*, supervised=False):
@@ -220,9 +255,9 @@ def main(*, supervised=False):
         if errors:
             print("\n".join(sorted(errors)), file=sys.stderr)
             return 1
-        check_negative_fixtures(executable, configuration, workspace, supervised=supervised)
+        rejected = check_negative_fixtures(executable, configuration, workspace, supervised=supervised)
     print(f"PASS: {len(pages)} generated HTML pages; public comments/pages, local "
-          "links/assets, and 2 rejected negative fixtures. Temporary output removed.")
+          f"links/assets, and {rejected} rejected negative fixtures. Temporary output removed.")
     return 0
 
 

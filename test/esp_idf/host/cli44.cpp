@@ -764,6 +764,46 @@ void linkEvents() {
   CHECK(endpoint.mac.frames.size() == afterEvents);
 }
 
+void observationDetails() {
+  for (const int detail : {1, 2, 3, 4}) {
+    Host::reset();
+    SharedBus bus;
+    Endpoint endpoint;
+    Processor cli;
+    if (!install(endpoint, bus) || !endpoint.initialize() || !attach(endpoint, cli) ||
+        !command(cli, "configuration apply an 8 none auto 1\n") ||
+        endpoint.phy->start(now() + 100000) != ESP_OK) { CHECK(false); return; }
+    const char* expected = nullptr;
+    switch (detail) {
+      case 1:
+        bus.admission = BusAdmission::FAILED_CLOSED;
+        expected = "observation_detail=1 observation_cause=board_failed stop_required=1";
+        break;
+      case 2:
+        endpoint.mac.registers[0] = 0x9000; // A running PHY reset invalidates verified settings.
+        expected = "observation_detail=2 observation_cause=agreement_lost stop_required=1";
+        break;
+      case 3:
+        endpoint.mac.registers[1] = 0x784D;
+        endpoint.mac.registers[0x10] = 0x0001; // UP, still negotiating.
+        expected = "observation_detail=3 observation_cause=mode_unresolved stop_required=0";
+        break;
+      case 4:
+        CHECK(endpoint.phy->invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
+        expected = "observation_detail=4 observation_cause=stop_required stop_required=1";
+        break;
+    }
+    CHECK(endpoint.phy->nativePhy()->get_link(endpoint.phy->nativePhy()) == ESP_ERR_INVALID_STATE);
+    const auto frames = endpoint.mac.frames.size();
+    endpoint.transcript.clear();
+    CHECK(command(cli, "cached observation\n"));
+    CHECK(endpoint.transcript.find("cmd=cached.observation op=0 state=terminal primary=OK") != std::string::npos);
+    CHECK(endpoint.transcript.find("observation_status=NOT_INITIALIZED") != std::string::npos);
+    CHECK(endpoint.transcript.find(expected) != std::string::npos);
+    CHECK(endpoint.mac.frames.size() == frames);
+  }
+}
+
 void lifecycle() {
   Host::reset();
   SharedBus bus;
@@ -951,7 +991,8 @@ int main(int argc, char** argv) {
                                 {"cross_entry_boundaries", crossEntryBoundaries},
                                 {"restart_after_raw_observation", restartAfterRawObservation},
                                 {"shared_silence", sharedSilence}, {"clock_fault", clockFault},
-                                {"link_events", linkEvents}, {"lifecycle", lifecycle}, {"features", features},
+                                {"link_events", linkEvents}, {"observation_details", observationDetails},
+                                {"lifecycle", lifecycle}, {"features", features},
                                 {"feature_admission", featureAdmission}, {"blocked_poll", blockedPoll}};
   return test::runVariantSuites(argc, argv, suites);
 }

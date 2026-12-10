@@ -20,7 +20,8 @@ enum class SnapshotKind {
   OPERATION,    ///< Occupied slot and pending restoration evidence.
   TRANSPORT,    ///< Attributed batch and physical frame counts.
   IDENTITY,     ///< Retained identity, including stale and incomplete words.
-  EVENTS        ///< Current or historical event/counter aggregate.
+  EVENTS,       ///< Current or historical event/counter aggregate.
+  OBSERVATION   ///< Last admitted native link query and the owner's stop obligation.
 };
 
 /// @brief Copy destination. The callback only fills the requested member.
@@ -28,6 +29,8 @@ struct CachedSnapshot {
   Capabilities capabilities{}; ///< Capability evidence, valid only when flagged.
   HealthSnapshot health{};      ///< Cached state, counts and last managed error.
   LinkSnapshot link{};          ///< Cached link, resolution and freshness flags.
+  Status observation{Err::RESULT_NOT_AVAILABLE, 0, "No native observation"}; ///< Latest admitted native query.
+  bool stopRequired{false};     ///< Owner stop obligation from the same observation journal copy.
   SettingsSnapshot settings{};  ///< Cached configuration intent and readback.
   OperationSnapshot operation{}; ///< Cached slot state, not a consumed result.
   TransportSnapshot transport{}; ///< Cached totals, including non-managed work.

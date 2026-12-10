@@ -394,6 +394,7 @@ const Processor::Command Processor::COMMANDS[] = {
     {"application send", "", 0, 0, unsigned(ApplicationCommand::SEND), &Processor::application, "", "Queue the opt-in test frame"},
     {"cached health", "drv|health", 0, 0, unsigned(SnapshotKind::HEALTH), &Processor::cached, "", "Managed MDIO health"},
     {"cached link", "", 0, 0, unsigned(SnapshotKind::LINK), &Processor::cached, "", "Last link and resolution"},
+    {"cached observation", "", 0, 0, unsigned(SnapshotKind::OBSERVATION), &Processor::cached, "", "Native link query outcome and stop obligation"},
     {"cached settings", "cfg|settings", 0, 0, unsigned(SnapshotKind::SETTINGS), &Processor::cached, "", "Configuration intent and trust"},
     {"cached operation", "", 0, 0, unsigned(SnapshotKind::OPERATION), &Processor::cached, "", "Operation state and restoration debt"},
     {"cached transport", "", 0, 0, unsigned(SnapshotKind::TRANSPORT), &Processor::cached, "", "MDIO batch and frame totals"},
@@ -844,6 +845,22 @@ void Processor::cached(const Command& command, const Args&, std::size_t, Reply& 
                    unsigned(pause), unsigned(pause && s.pauseRx), unsigned(pause && s.pauseTx),
                    unsigned(s.timeValid), s.timeValid ? s.observedAtUs : 0);
       if (_identity.medium == Medium::FIBER) reply.appendFields(" change_tracked=%u", unsigned(s.changeTracked));
+      break;
+    }
+    case SnapshotKind::OBSERVATION: {
+      const auto status = copy.observation;
+      const char* cause = "none";
+      if (status.is(Err::NOT_INITIALIZED)) {
+        switch (static_cast<ObservationDetail>(status.detail)) {
+          case ObservationDetail::BOARD_FAILED: cause = "board_failed"; break;
+          case ObservationDetail::AGREEMENT_LOST: cause = "agreement_lost"; break;
+          case ObservationDetail::MODE_UNRESOLVED: cause = "mode_unresolved"; break;
+          case ObservationDetail::STOP_REQUIRED: cause = "stop_required"; break;
+          default: cause = "unspecified"; break;
+        }
+      }
+      reply.fields(" observation_status=%s observation_detail=%" PRId32 " observation_cause=%s stop_required=%u",
+                   errorName(status.code), status.detail, cause, unsigned(copy.stopRequired));
       break;
     }
     case SnapshotKind::SETTINGS: {

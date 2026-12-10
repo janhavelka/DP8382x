@@ -74,7 +74,10 @@ struct LifecycleRecord {
   bool publicationUncertain{false}; ///< Unknown MAC partial effect; admission closes.
   bool eventLost{false}; ///< Current accepted LINK event is pending; older failures remain in firstError.
   bool stopRequired{false}; ///< Observation/publication safety lost; application must stop before restarting traffic.
-  Status lastObservationStatus{Err::RESULT_NOT_AVAILABLE, 0, "No native observation"}; ///< Latest admitted live query result, independent of firstError.
+  /// Latest admitted link query, independent of firstError. RESULT_NOT_AVAILABLE precedes the
+  /// first query in a start cycle. ObservationDetail distinguishes native NOT_INITIALIZED causes.
+  /// An owed stop preserves a prior failed observation across subsequent polls.
+  Status lastObservationStatus{Err::RESULT_NOT_AVAILABLE, 0, "No native observation"};
   uint32_t consecutiveObservationMisses{0}; ///< Saturating unsuccessful RUNNING queries; success clears, gate denial does not count.
   bool observationDownOwed{false}; ///< Transient miss limit reached; withdraw UP when the current publisher finishes, without requiring stop.
 };
@@ -583,12 +586,20 @@ public:
   /// @note Accepted late delivery clears eventLost but returns TIMEOUT; it must not
   /// be replayed. The receipt survives concurrent snapshot gate contention.
   esp_err_t retryLinkEvent(uint64_t deadlineUs) noexcept;
-  /// @brief Mandatory raw ioctl hooks; unconditional rejection, no context lookup or output changes.
+  /// @brief Reject the SDK raw-read route without accessing the bus or owner.
+  /// @param[in] handle Ignored Ethernet handle, including null.
+  /// @param[in] phyAddress Ignored PHY address supplied by the SDK.
+  /// @param[in] reg Ignored register number.
+  /// @param[out] value Never dereferenced. A supplied destination stays unchanged.
   /// @return ESP_ERR_NOT_SUPPORTED for every input, including null/unpublished handles.
-  static esp_err_t rejectRead(esp_eth_handle_t, uint32_t, uint32_t, uint32_t*) noexcept;
-  /// @brief Mandatory raw write hook; rejects even calls from the owner's task.
+  static esp_err_t rejectRead(esp_eth_handle_t handle, uint32_t phyAddress, uint32_t reg, uint32_t* value) noexcept;
+  /// @brief Reject the SDK raw-write route even when called on the owner's task.
+  /// @param[in] handle Ignored Ethernet handle, including null.
+  /// @param[in] phyAddress Ignored PHY address supplied by the SDK.
+  /// @param[in] reg Ignored register number.
+  /// @param[in] value Ignored write data.
   /// @return ESP_ERR_NOT_SUPPORTED for every input; no MAC frame is issued.
-  static esp_err_t rejectWrite(esp_eth_handle_t, uint32_t, uint32_t, uint32_t) noexcept;
+  static esp_err_t rejectWrite(esp_eth_handle_t handle, uint32_t phyAddress, uint32_t reg, uint32_t value) noexcept;
 
 private:
   explicit Phy(const PhyConfig& config) noexcept;

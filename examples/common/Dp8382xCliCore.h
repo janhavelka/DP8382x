@@ -106,12 +106,14 @@ public:
   /// @brief Copy one cached value without bus or clock access.
   /// @param[in] kind Selects the one member to populate.
   /// @param[out] output That member is assigned on OK. Others stay unchanged.
-  /// @return OK for a supported snapshot selector, or INVALID_PARAM.
+  /// @return OK for a supported selector, UNSUPPORTED for native observation, or INVALID_PARAM.
   Status readCached(SnapshotKind kind, CachedSnapshot& output) const noexcept {
     switch (kind) {
       case SnapshotKind::CAPABILITIES: output.capabilities = _driver.capabilities(); break;
       case SnapshotKind::HEALTH: output.health = _driver.healthSnapshot(); break;
       case SnapshotKind::LINK: output.link = _driver.linkSnapshot(); break;
+      case SnapshotKind::OBSERVATION:
+        return Status::Error(Err::UNSUPPORTED, "Native link observation requires the ESP-IDF owner");
       case SnapshotKind::SETTINGS: output.settings = _driver.settingsSnapshot(); break;
       case SnapshotKind::OPERATION: output.operation = _driver.operationSnapshot(); break;
       case SnapshotKind::TRANSPORT: output.transport = _driver.transportSnapshot(); break;

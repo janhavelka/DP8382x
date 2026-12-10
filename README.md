@@ -69,6 +69,8 @@ before enabling either application on a fixture.
 - [API contracts](docs/api-contracts.md) and [architecture](docs/architecture.md)
   describe callback lifetimes, live and cached results, and finite operations.
   The [native guide](docs/esp-idf.md) covers SDK timing and retained RX resources.
+  On ESP-IDF, `cached observation` reports the last native link query and whether
+  the owner must stop, without reading the PHY.
 - [Shared CLI](docs/cli.md) and [runner](docs/hil-runner.md) document firmware
   identity, read-only views, explicit maintenance and offline replay. Run optional
   diagnostics only under the exact-part and fixture grants described there.

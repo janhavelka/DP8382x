@@ -290,6 +290,7 @@ _SIMPLE = {"help": frozenset(), "unknown": frozenset(), "local.color": frozenset
            "local.quiet": frozenset({"quiet"}), "cached.health": _HEALTH, "cached.transport": _TRANSPORT,
            "cached.operation": _OPERATION, "owner.status": _OPERATION, "cached.link": _LINK,
            "cached.settings": _SETTINGS,
+           "cached.observation": frozenset("observation_status observation_detail observation_cause stop_required".split()),
            "registers.read": _READ, "capabilities": _CAPS}
 
 
@@ -366,6 +367,14 @@ def _validate_payload(record: Record) -> None:
         _numbers(fields, "last_detail", I32_MIN, I32_MAX)
         _timestamp(fields, "last_ok_valid", "last_ok_us")
         _timestamp(fields, "last_error_valid", "last_error_us")
+    elif cmd == "cached.observation":
+        status = _choice(fields["observation_status"], TERMINAL_STATUS, "observation status")
+        detail = integer(fields["observation_detail"], I32_MIN, I32_MAX)
+        _numbers(fields, "stop_required", 0, 1)
+        causes = {1: "board_failed", 2: "agreement_lost", 3: "mode_unresolved", 4: "stop_required"}
+        cause = causes.get(detail, "unspecified") if status == "NOT_INITIALIZED" else "none"
+        if fields["observation_cause"] != cause or (status == "OK" and detail != 0):
+            raise ProtocolError("observation cause or detail conflicts with its status")
     elif cmd == "cached.transport":
         _numbers(fields, "batches attempted completed", 0, U32_MAX)
         _numbers(fields, "stopped clock_invalid controller_reusable", 0, 1)

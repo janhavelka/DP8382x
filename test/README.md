@@ -67,7 +67,9 @@ Each command accepts up to 2 MiB per output stream. A failing CTest keeps up to
 4 KiB each from its assertion output and error summary.
 The reference and ledger checks each have 120 seconds, the version check has
 30 seconds and the full Doxygen check has 480 seconds. Each accepts 64 KiB
-per output stream. The supervised Doxygen process group covers both adverse fixtures.
+per output stream. The supervised Doxygen process group covers five source fixtures.
+Python discovery also checks missing pages, anchors and assets, private and vendor
+exposure, generator failure, timeout and cleanup in an isolated output directory.
 Installing the verified PDF wheel and unpacking the verified Doxygen archive
 each have 120 seconds. Before the P4 tool installation, Git has 30 seconds to
 check the SDK and its tracked submodules for local changes. Each of these three
