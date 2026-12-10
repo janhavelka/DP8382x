@@ -309,8 +309,10 @@ Status DP8382x::_advanceElectrical(Status status,bool called,const MdioBatch& ba
   const auto& receipt=_transport.lastBatch;
   if (called && _electricalStep==ElectricalStep::CAL_READ && _result.failingBatch.completedFrames>0U) {
     _electrical.rawCdcr=receipt.frames[0].value; _electrical.cdcrValid=true;
-    _electrical.recoveryNeeded=(_electrical.rawCdcr&cmd::MASK_CDCR_RESCALENABLE)!=0U;
-    _cableCalibration=_electrical.recoveryNeeded;
+    // Both DP83826 tables require the pair if this bit was ever read high.
+    // Keep the latest raw word for the clear even when its bit is now low.
+    _cableCalibration |= (_electrical.rawCdcr & cmd::MASK_CDCR_RESCALENABLE) != 0U;
+    _electrical.recoveryNeeded = _cableCalibration;
   }
   if (!status.ok()) { return _finishOperation(status); }
   // The shared collector invalidates reset evidence before this phase runs.

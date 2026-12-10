@@ -344,10 +344,18 @@ void admission() {
     CHECK(bus.writeCount==writes && !r.mutationAttempted && !r.temporaryMayBeActive);
     if(state==1) {
       CHECK(r.cable.prerequisiteCdcr.valid && r.cable.prerequisiteCdcr.raw==0x4102 && !r.cleanupOwed);
+      // The latest word supplies the write payload. The earlier high still requires the pair.
+      bus.words[30]=0x0142;
+      const auto first=bus.frames, firstCall=bus.calls;
       OperationToken recovery;
       CHECK(driver.startCalibrationRecovery({true,true,true},allowance(),recovery).inProgress());
       CHECK(drain(driver,bus,recovery).ok());
       const auto reset=take(driver,recovery);
+      CHECK(bus.trace[first].kind==FrameKind::READ && bus.trace[first].reg==0x1E);
+      CHECK(bus.trace[first+1].kind==FrameKind::WRITE && bus.trace[first+1].reg==0x1E);
+      CHECK(bus.trace[first+1].value==(test::aGrade()?0x0140:0x0142));
+      CHECK(bus.trace[first+2].kind==FrameKind::WRITE && bus.trace[first+2].reg==0x1F && bus.trace[first+2].value==0x8000);
+      CHECK(bus.callFirst[firstCall+1]==first+1 && bus.callFirst[firstCall+2]==first+3);
       CHECK(reset.commandAccepted && reset.protocolComplete && reset.cleanupOwed && !reset.persistentRestored);
       CHECK(bus.hardResets==1U && !driver.isInitialized());
       OperationToken replay;
@@ -523,7 +531,7 @@ void failures() {
   }
 }
 
-void calibrationAtStop(bool externalReset) {
+void calibrationAtStop() {
   Controller bus;
   Driver driver;
   ready(driver,bus);
@@ -546,30 +554,32 @@ void calibrationAtStop(bool externalReset) {
   CHECK(blocked.is(Err::BUSY) && blocked.detail==static_cast<int32_t>(BusyDetail::CLEANUP_REQUIRED));
   CHECK(driver.startInitialize({ResetKind::HARD},allowance(),other).is(Err::INVALID_CONFIG));
   CHECK(other.value==999 && bus.writeCount==writes && bus.calls==calls && bus.clocks==clocks);
-  if(externalReset) {
-    // The board model resets first. Notification itself issues no reset or replay.
-    bus.defaults();
-    CHECK(driver.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
-    CHECK(!driver.isInitialized() && driver.cableSnapshot().result.stale);
-    CHECK(!driver.operationSnapshot().cleanupOwed && !driver.cableSnapshot().temporaryMayBeActive);
-    CHECK(bus.calls==calls && bus.clocks==clocks && bus.writeCount==writes);
-    CHECK(driver.startInitialize({ResetKind::NONE},allowance(),other).inProgress());
-    CHECK(drain(driver,bus,other).ok() && take(driver,other).persistentRestored);
-    CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::VERIFIED && bus.hardResets==0U);
-    CHECK(bus.ext[0x0173]==0U); // Board reset default; the saved cable value was 0xABCD.
-  } else {
-    // Exercise a new stop whose live read now sees bit 14 low.
-    bus.words[30]=0x0102;
-    finishStop(driver,bus);
-    CHECK(bus.hardResets==1U);
-  }
+  bus.words[30]=0x0102;
+  const auto retry=stop(driver,bus);
+  CHECK(drain(driver,bus,retry).is(Err::INVALID_CONFIG));
+  const auto low=take(driver,retry);
+  CHECK(low.cable.prerequisiteCdcr.valid && low.cable.prerequisiteCdcr.raw==0x0102);
+  CHECK(low.cleanupOwed && low.temporaryMayBeActive && !low.mutationAttempted);
+  CHECK(driver.startInitialize({ResetKind::HARD},allowance(),other).is(Err::INVALID_CONFIG));
+  CHECK(bus.writeCount==writes && bus.hardResets==0U);
+
+  // The board model resets first. Notification itself issues no reset or replay.
+  const auto beforeNotify=bus.calls, clockBeforeNotify=bus.clocks;
+  bus.defaults();
+  CHECK(driver.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
+  CHECK(!driver.isInitialized() && driver.cableSnapshot().result.stale);
+  CHECK(!driver.operationSnapshot().cleanupOwed && !driver.cableSnapshot().temporaryMayBeActive);
+  CHECK(bus.calls==beforeNotify && bus.clocks==clockBeforeNotify && bus.writeCount==writes);
+  CHECK(driver.startInitialize({ResetKind::NONE},allowance(),other).inProgress());
+  CHECK(drain(driver,bus,other).ok() && take(driver,other).persistentRestored);
+  CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::VERIFIED && bus.hardResets==0U);
+  CHECK(bus.ext[0x0173]==0U); // Board reset default; the saved cable value was 0xABCD.
   CHECK(primary.cable.complete && !primary.cable.stale && primary.cable.session.value==capture.value);
   CHECK(failed.status.is(Err::INVALID_CONFIG) && failed.cleanupOwed && !failed.persistentRestored);
 }
 
 void lifecycle() {
-  calibrationAtStop(false);
-  calibrationAtStop(true);
+  calibrationAtStop();
   // Admission precedence is syntax, slot/barrier, initialized, then zero budget.
   auto [unready, notInitialized] = test::BoundDriver<Controller>{};
   OperationToken unchanged{999};

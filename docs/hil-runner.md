@@ -44,20 +44,31 @@ for `build/host`, then build just the fixture target as shown below. Use a fresh
 `build/evidence` directory or select unused run names for each execution.
 
 ```powershell
-cmake --build build/host --target dp8382x_cli_fixture
-ctest --test-dir build/host -R '^cli_hil_runner$' --output-on-failure --no-tests=error
-$fixture = 'build/host/test/cli/dp8382x_cli_fixture.exe'
-$session = @('--suite', 'fixture-operations', '--target', 'host', '--backend', 'sim-mdio', '--variant', 'DP83826I', '--interface', 'RMII', '--address', '1', '--nonce', 'fixture-demo')
-python tools/dp8382x_hil_runner.py dry-run @session
-python tools/dp8382x_hil_runner.py run-fixture $fixture @session --out-dir build/evidence --run fixture-demo
-python tools/dp8382x_hil_runner.py verify-artifacts build/evidence/fixture-demo.json
-python tools/dp8382x_hil_runner.py verify-transcript build/evidence/fixture-demo.txt @session --out-dir build/evidence --run replay-demo
-python tools/dp8382x_hil_runner.py verify-artifacts build/evidence/replay-demo.json
+& {
+    $ErrorActionPreference = 'Stop'
+    function Invoke-Checked($program) {
+        & $program @args
+        if ($LASTEXITCODE -ne 0) { throw "$program exited with code $LASTEXITCODE" }
+    }
+
+    Invoke-Checked cmake --build build/host --target dp8382x_cli_fixture
+    Invoke-Checked ctest --test-dir build/host -R '^cli_hil_runner$' --output-on-failure --no-tests=error
+    $fixture = 'build/host/test/cli/dp8382x_cli_fixture.exe'
+    $session = @('--suite', 'fixture-operations', '--target', 'host', '--backend', 'sim-mdio', '--variant', 'DP83826I', '--interface', 'RMII', '--address', '1', '--nonce', 'fixture-demo')
+    $runner = 'tools/dp8382x_hil_runner.py'
+    Invoke-Checked python $runner dry-run @session
+    Invoke-Checked python $runner run-fixture $fixture @session --out-dir build/evidence --run fixture-demo
+    Invoke-Checked python $runner verify-artifacts build/evidence/fixture-demo.json
+    Invoke-Checked python $runner verify-transcript build/evidence/fixture-demo.txt @session --out-dir build/evidence --run replay-demo
+    Invoke-Checked python $runner verify-artifacts build/evidence/replay-demo.json
+}
 ```
 
 Omit the fixture's `.exe` suffix on POSIX. The original fixture receipt and
 the offline replay receipt should both report `PASS (host protocol)`. Keep
-each JSON and transcript together. A failed fixture launch or transcript
+each JSON and transcript together. Replay verifies the recorded stdout. The
+original fixture verdict also accounts for the child exit and teardown.
+A failed fixture launch or transcript
 read gets an incomplete evidence pair after valid arguments and successful
 reservation. Argument errors and output collisions return an error immediately.
 

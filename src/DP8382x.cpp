@@ -2735,6 +2735,12 @@ Status DP8382x::_admitResetStep(const IoBudget& budget, uint64_t raw) const noex
   // Calibration sends the CDCR clear and HARD command in one callback.
   if (!_configuring && ((!_featureProcedureActive() && _initStep == InitStep::COMMAND) ||
       (_loopWorking && _loopStep == LoopStep::RESTART))) {
+    // Feature procedures also enter this shared reset path. Only an attempted
+    // calibration clear with retained HARD debt permits a standalone HARD here.
+    if (_result.reset == ResetKind::HARD && _config.variant != Variant::DP83825I &&
+        _cableCalibration && !_electrical.hardResetOwed) {
+      return configError(ConfigDetail::SOURCE_GATE);
+    }
     const uint8_t frames = _result.reset == ResetKind::EEE_PCS ? 4 : 1;
     const auto status = admitReset(budget, _config.transport.bounds, raw, _commandWaitUs(), frames, frames);
     if (!status.ok()) { return status; }

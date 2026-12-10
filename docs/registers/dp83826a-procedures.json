@@ -293,8 +293,8 @@
       "feature": "calibration",
       "owner": 59,
       "source": "SNLS783A Tables 8-48/49 and 8.4.1",
-      "disposition": "CDCR14 high requires a clear immediately followed by PHYRCR15 HARD. Reserve both actions and bus-wide quiet time before the first mutation. No general force-calibration command.",
-      "test": "Simulate CDCR=4102. Clear 4000 and issue 1F=8000 consecutively with no other bus participant, then frame-free floor. Preserve cleanup debt if completion uncertain."
+      "disposition": "Reading CDCR14 high requires a clear immediately followed by PHYRCR15 HARD, even if a later read is low. Reserve both actions and bus-wide quiet time before the first mutation. No general force-calibration command.",
+      "test": "Simulate CDCR=4102 followed by a recovery read of 0142. Write 1E=0140 and 1F=8000 consecutively in one batch, then observe the frame-free floor. Preserve cleanup debt if completion is uncertain."
     },
     {
       "id": "led_configure",

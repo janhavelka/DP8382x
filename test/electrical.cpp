@@ -558,7 +558,15 @@ void calibration() {
   Controller known;Driver cable;ready(cable,known);known.words[30]=0x4102;
   CHECK(cable.startCableAutorunAcquire(budget(),recover).inProgress());CHECK(!drain(cable,known,recover).inProgress());take(cable,recover);
   CHECK(cable.startConfigureCableAutorun({false,true},budget(),recover).is(Err::INVALID_CONFIG));
-  CHECK(cable.startCalibrationRecovery({true,true,true},budget(),recover).inProgress());complete(cable,known,recover);
+  known.words[30]=0x0102;
+  const auto before=known.frames;
+  const auto compliance=start(cable,known,options());
+  CHECK(drain(cable,known,compliance).is(Err::INVALID_CONFIG));
+  CHECK(!take(cable,compliance).mutationAttempted && writes(known,before,0x1F)==0U);
+  CHECK(cable.startCalibrationRecovery({true,true,true},budget(),recover).inProgress());
+  const auto recovered=complete(cable,known,recover);
+  CHECK(recovered.electrical.cdcrValid && recovered.electrical.rawCdcr==0x0102);
+  CHECK(recovered.electrical.recoveryNeeded && recovered.electrical.resetComplete);
   CHECK(cable.startInitialize({ResetKind::NONE},budget(),recover).inProgress());complete(cable,known,recover);
   CHECK(cable.startConfigureCableAutorun({false,true},budget(),recover).inProgress());complete(cable,known,recover);
   Controller released;Driver owner;ready(owner,released);released.words[30]=0x4102;OperationToken pair;

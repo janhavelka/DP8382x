@@ -430,9 +430,10 @@ Status DP8382x::_advanceCable(Status status, bool called, const MdioBatch& batch
         word->observedAtUs = word->timeValid ? _lastTimeUs + _config.transport.bounds.clockLagUs : 0;
         if (batch.frames[last].registerAddress == 0x1EU) {
           if ((value & cmd::MASK_CDCR_RESCALENABLE) != 0U) { _cableCalibration = true; }
-          // A raw zero cannot prove required recovery. Only the owning stop may
-          // accept clear here: its temporary-state barrier still mandates HARD.
-          else if (_cableStep == CableStep::STOP_STATUS) { _cableCalibration = false; }
+          // DP83825I has its own live stop gate (SNLS638C table 7-32).
+          else if (_config.variant == Variant::DP83825I && _cableStep == CableStep::STOP_STATUS) {
+            _cableCalibration = false;
+          }
         }
       }
     }
@@ -576,8 +577,8 @@ Status DP8382x::_advanceCable(Status status, bool called, const MdioBatch& batch
     }
     case CableStep::STOP_IDENTITY: _setCableStep(CableStep::STOP_STATUS); break;
     case CableStep::STOP_STATUS:
-      if ((value & cmd::MASK_CDCR_RESCALENABLE) != 0U) {
-        return _finishOperation(invalid("Cable stop blocked by active CDCR calibration"));
+      if (_cableCalibration) {
+        return _finishOperation(invalid("Cable stop blocked by CDCR calibration observation"));
       }
       _setCableStep(CableStep::STOP_COMMAND); break;
     case CableStep::STOP_COMMAND: _setCableStep(CableStep::STOP_VERIFY); break;

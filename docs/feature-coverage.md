@@ -326,6 +326,11 @@ The cable family was partial at stage 25; stage 26 below completes `cable_autoru
 CDCR calibration recovery remains prompt 35; Q7 and source conflicts remain open.
 SDK linking and physical cable accuracy are NOT RUN.
 
+The `cable_admission`, `cable_lifecycle` and `electrical_calibration` suites
+also exercise an observed DP83826 CDCR[14] high followed by a low read. They
+check the adjacent clear/HARD frames, blocked standalone HARD and the
+outstanding cable session. [Calibration contingency](electrical.md#calibration-contingency)
+
 Prompt 26 completes `cable_autorun`: explicit policy, verified manual handoff,
 bounded shared single-run raw acquisition and final shared reset replay. All cable
 software procedures now have host/portable evidence; unknown freshness/coherence,

@@ -1213,7 +1213,7 @@ struct ElectricalSnapshot {
   uint16_t rawCdcr{0}; ///< One calibration flag observation, no capture freshness guarantee.
   bool hardResetOwed{false}; ///< An accepted/uncertain calibration clear still requires HARD.
   bool cdcrValid{false}; ///< Distinct flag/reset evidence.
-  bool recoveryNeeded{false}; ///< Distinct flag/reset evidence.
+  bool recoveryNeeded{false}; ///< A current or retained CDCR[14] observation required the clear/HARD pair.
   bool resetComplete{false}; ///< Distinct flag/reset evidence.
   Status lastStatus{Err::RESULT_NOT_AVAILABLE,0,"No electrical operation"}; ///< Latest operation status.
 };
@@ -1830,9 +1830,9 @@ public:
   /// @param[in] budget Independent restoration allowance; failure retains the OP-9 barrier.
   /// @param[out] token New token only on admission.
   /// @return IN_PROGRESS or local rejection; allowed after failed/cancelled start.
-  /// @note Opaque 0411/0416 are never read for replay. If CDCR bit 14 is set,
-  /// the stop retains cleanup. While the bit stays high the cable session
-  /// blocks calibration recovery. Report an external reset/POR only after it occurs.
+  /// @note Opaque 0411/0416 are never read for replay. On DP83826, observing CDCR bit 14 high
+  /// retains the cable cleanup barrier across later low reads. The session blocks calibration
+  /// recovery. Report an external reset/POR only after it occurs. DP83825I uses a live stop check.
   Status stopCableTest(const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Copy partial/historical cable evidence without MDIO or clock calls.
   /// @return Fixed capture storage and outstanding temporary-state flag.
@@ -1958,7 +1958,7 @@ public:
   /// @param[out] token New retained stop token.
   /// @return IN_PROGRESS or local failure; uncertain exit retains OP-9 debt.
   Status stopCollisionTest(const OperationBudget& budget, OperationToken& token) noexcept;
-  /// @brief Read CDCR once; if 14 is high, submit adjacent clear/HARD writes then prove reset completion.
+  /// @brief Read CDCR once. A current or retained high bit 14 requires adjacent clear/HARD writes and reset verification.
   /// @pre Diagnostics are quiesced. A retained cable session with cleanup owed blocks admission.
   /// @param[in] options Explicit maintenance and reset admission.
   /// @param[in] budget Finite aggregate contingency/reset allowance.

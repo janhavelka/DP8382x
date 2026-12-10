@@ -132,6 +132,16 @@ void p25CableVectors(bool follower) {
     for (unsigned i=start; i<bus.frames; ++i) {
       if (semantic(bus.trace[i]) && bus.trace[i].target==30) CHECK(bus.trace[i].value==0x8000);
     }
+    if (average==0 && segment==1) {
+      // SNLS638C table 7-32 defines a live calibration bit without a recovery recipe.
+      bus.words[30]=0x4002;
+      const auto beforeStop=bus.frames;
+      CHECK(driver.stopCableTest(budget(),token).inProgress());
+      CHECK(drain(driver,bus,token).is(Err::INVALID_CONFIG));
+      CHECK(take(driver,token).cleanupOwed && writes(bus,beforeStop,30)==0 && writes(bus,beforeStop,31)==0);
+      CHECK(driver.startCalibrationRecovery({true,true,true},budget(),token).is(Err::UNSUPPORTED));
+      bus.words[30]=2;
+    }
     CHECK(driver.stopCableTest(budget(), token).inProgress() && drain(driver,bus,token).ok());
     CHECK(take(driver,token).persistentRestored && bus.ext[0x170]==0x0C12);
   }

@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-- Document when cable preflight permits separate calibration recovery and how
-  a failed cable stop retains cleanup while CDCR bit 14 stays high.
+- Preserve a DP83826 CDCR bit 14 high observation across later low reads.
+  Calibration recovery issues adjacent clear and HARD writes. If the high
+  observation occurs during cable stop, a later low read leaves cleanup owed
+  and standalone HARD blocked.
 
 - Document the current maintenance checks for host, version, documentation,
   package and ESP32-P4 work. Show how to prepare, run and verify the offline

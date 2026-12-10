@@ -117,8 +117,9 @@ claim. Explicit link-down autorun and its manual handoff are described below.
 Preflight retains the full CDCR word. If its calibration bit is set, the operation
 ends before cable writes. On DP83826I/E and AI/AE, take that result. With
 diagnostics quiesced and the MAC stopped, the owner can separately admit
-`startCalibrationRecovery` under its normal prerequisites. It reads CDCR and,
-if bit 14 is still high, issues the clear and HARD together. After a successful
+`startCalibrationRecovery` under its normal prerequisites. It reads the current
+CDCR word to compose the clear and issues HARD as the very next frame, even
+if this second read sees bit 14 low. After a successful
 HARD, admit initialization with a fresh budget to restore persistent settings.
 DP83825I has a separate exact-part calibration gate. [Electrical controls](electrical.md#calibration-contingency)
 
@@ -156,19 +157,24 @@ The first attempted semantic mutation retains `temporaryMayBeActive` and
 timeout and cancellation issue no cleanup frames; the owner admits a later stop
 or eligible HARD initialization with a separate finite allowance and result.
 
-Stop rechecks identity and live CDCR. If bit 14 is high, stop returns
-`INVALID_CONFIG` before writing and keeps the cable session's cleanup debt.
+Stop rechecks identity and live CDCR. On DP83826I/E and AI/AE, if bit 14 is
+high at this check or was observed high earlier in the session, stop returns
+`INVALID_CONFIG` before the stop command and keeps the cable session's cleanup debt.
 Take and retain that stop result. Calibration recovery rejects the pending result
 and then rejects the retained debt. Ordinary HARD initialization is also blocked.
-A separately admitted stop can proceed if its live read observes bit 14 low.
-While the bit stays high, the owner must retain the gate pending external disposition.
+A later stop can record bit 14 low, but the earlier high still requires the
+adjacent clear/HARD pair. The active cable session blocks its electrical owner.
 If an authorized external reset or power-on actually occurs, report it through
 `invalidateDeviceState`. This bus-silent notification discards the cable session
 and its saved tuning. A fresh initialization can restore and verify persistent
 settings. Its result gives no evidence that pre-session cable tuning was restored.
 
-With bit 14 low, stop clears manual start and verifies the command control. That bit readback alone is not
-proof that the analog engine has stopped. Stop then performs HARD through the
+DP83825I uses its own live CDCR check before the stop command. Its
+resistor-calibration recovery procedure remains unqualified.
+
+When the check permits stop, the driver clears manual start and verifies the
+command control. Physical quiescence of the analog engine remains unverified.
+Stop then performs HARD through the
 existing initialization path, reselects identity, replays the persistent profile
 and restores/verifies saved documented tuning and BMCR extras. SNLA428 also
 restores GENCFG bits 10:9; RAW never modifies or owns those exceptional bits and

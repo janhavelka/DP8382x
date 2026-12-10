@@ -147,7 +147,7 @@ mask. Two observations have different consequences.
 | First high observation | Verified outcome |
 | --- | --- |
 | Cable preflight, before mutation | The failed capture retains `0x4102` and owes no cleanup. After take, the electrical owner admits recovery, proves HARD completion and leaves replay owed. A separately budgeted initialization restores the persistent settings. |
-| Stop after cable mutation | Stop writes nothing and retains the cable session. Recovery reports `RESULT_PENDING` before take and `CLEANUP_REQUIRED` after take. Ordinary HARD is also refused. Both results keep their own evidence. A subsequent stop can restore the saved tuning if its live read sees bit 14 low. |
+| Stop after cable mutation | Stop writes nothing and retains the cable session. Recovery reports `RESULT_PENDING` before take and `CLEANUP_REQUIRED` after take. Ordinary HARD is also refused. Both results keep their own evidence. Phase b allowed a later low read to release the stop gate. The [phase c review](#phase-c-independent-review-and-fixes) corrected that behavior. |
 
 While the bit stays high, the active session has no in-driver transfer to
 calibration recovery. The tests separately model a board reset followed by
@@ -225,5 +225,62 @@ for owner. The archive commands in the package guide used
 The clean archive SHA-256 is `538b4114edb7435d46214784978952dab1eae4ed3493e54758958ab5e4c7c54c`.
 [Package commands](../../packaging.md#source-archive-and-version)
 
-The integrated prompt is ready for phase c review. Final acceptance must use
-the wrapper receipt and a clean export of the reviewed revision.
+## Phase c independent review and fixes
+
+On 11 December 2026 two fresh read-only reviewers examined the integrated
+diff from `f417752` through `3cba73495fa6503412bd903cfa40845cbdca4d62`.
+The 00:15:54 wrapper receipt verified equality with `origin/main`.
+The 656/656 native receipt `local-checks/20261211-001148-native-2364/receipt.json`
+tested the preceding working tree on `d1bb07c` before that commit. The reviewers
+used the current model in parallel for the chip state transition and for the
+maintainer and runner commands. The lead checked both against source and the
+actual diff. The three peer revisions still matched the phase b table.
+
+- **DP83826 calibration.** SNLS647I table 8-47 (p. 73) and SNLS783A table
+  8-48 (p. 74) require the deasserting write followed immediately by HARD
+  once bit 14 has been read high. A subsequent low read used to clear that
+  obligation in both the electrical and cable owners. The recovery operation
+  now retains the high observation, uses the latest word for its clear, and
+  submits both writes in the same terminal callback. The shared reset path also
+  blocks standalone HARD from another feature before its command. A retried
+  cable stop can deliver a new low sample while retaining the cleanup barrier.
+  Reporting a modeled external reset discards the cable session and its saved
+  tuning. The DP83825I high/low stop test follows its separate live gate in
+  SNLS638C table 7-32 (p. 58). Its calibration recovery remains unsupported.
+- **Offline verdicts.** The PowerShell walkthrough now checks each native
+  exit before advancing. Replaying stdout alone cannot establish that the
+  original child exited successfully. A fresh Release fixture run and its
+  replay each passed five host protocol cases. A collision exited 2, kept
+  the original pair intact and created no replay. An empty CTest selection
+  exited 8 before the fixture ran. The SDK wrapper guide now links the
+  actual board-disabled project commands with build-local SDK configuration.
+
+### Phase c checks
+
+The following checks ran on Windows x64, GCC 15.1, Ninja 1.12.1, CMake 4.0.1
+and Python 3.12.10, on the phase c working tree based on `3cba734`.
+
+| Layer | Result |
+| --- | --- |
+| Host behavior | **PASS.** Before the production fix, `cable_admission`, `cable_lifecycle` and `electrical_calibration` each failed at the expected transition. After the fix, Debug and Release each passed 49/49. The three explicit DP83826E Release cases passed 4,625, 21,007 and 4,029 checks respectively. |
+| Host CLI and SDK | **PASS.** `cli_hil_runner` and `cli_diagnostic_transcript` passed. The ten pinned real-driver host cases passed with the phase b filter on ESP-IDF v6.1 `fff9895c`. |
+| Portable checkout | **PASS.** Both Release tests-OFF consumers linked and ran with `-fno-exceptions`. |
+| Documentation and source | **PASS.** Doxygen 1.13.2 verified 328 pages and rejected five fixtures. All eight checker tests and 41 primary ledger tests passed. The reference and ledger validators and Git whitespace checks passed. |
+| Clean package consumers and checkout SDK links | **NOT RUN** on the phase c diff. Phase d must use the new synchronized revision for the source archive, relocated consumers, both checkout P4 links and the extracted basic P4 link. |
+| Remote CI and physical | **NOT RUN** for prompt 77. The six historical CI jobs cover `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. Zero physical cases ran. Fixture and qualification gates remain open. |
+
+Use the phase b build directories `build/p77-b-debug` and `build/p76-b2-tests`.
+In each, build `dp8382x_cable_tests dp8382x_electrical_tests dp8382x_interface_tests`
+and run the following selection. Run the Release cable binary with `admission`
+and `lifecycle` and the electrical binary with `calibration`, each followed
+by `--dp83826e`. The two non-chip walkthrough failure cases used the
+documented PowerShell block with a pre-existing run name and with a CTest
+filter matching zero registrations. Logs and receipts are under `build/p77-c`.
+
+```sh
+ctest --test-dir <dir> -R '^((ai_|ae_)?(cable_|electrical_)|p25_diagnostics$|p22_cable$|dp8382x_(cable|electrical)_tests_failure_path$)' --output-on-failure --no-tests=error
+```
+
+Independent review and fixes are complete. Phase d requires a wrapper
+acceptance receipt for the new checkpoint and its prompt-specific package
+and SDK verification. Prompt 77 remains in progress.

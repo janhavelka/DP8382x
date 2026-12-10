@@ -51,12 +51,9 @@ ESP-IDF tag v6.1 (commit `fff9895c`). It uses the side-by-side installation in
 `C:\esp\v6.1` through `C:\esp\idf.ps1`, which works in a child process and
 changes no user or machine setting, so PlatformIO's own ESP-IDF 5.5 in `C:\pio`
 stays untouched. The script refuses to run if the checkout is not at the pinned
-commit. All arguments go to `idf.py`; use a short build folder, because deep
-paths exceed the Windows 260-character limit:
-
-```bat
-scripts\idf.cmd -C <example dir> -B C:\esp\build\dp8382x set-target esp32p4 build
-```
+commit. All arguments go to `idf.py`. Use the
+[ESP32-P4 example commands](../examples/esp_idf/README.md) to build the basic
+or owner application with its own short build path and SDK configuration file.
 
 The current linked fixture is `test/esp_idf/adapter_link`; use
 `C:\esp\build\dp8382x-adapter` for its build folder. Its application-owned Git

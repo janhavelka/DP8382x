@@ -236,10 +236,12 @@ Those values are captured before any loopback companion mutation. A failed BIST
 start/acquire requires owning stop or HARD; no earlier measurement is erased or
 converted into a restoration success. See [BIST](bist.md).
 
-Manual cable sessions also extend this restore path. Their stop always admits
+Manual cable sessions also extend this restore path. A successful stop uses
 HARD, then current persistent replay and saved documented cable controls. Every
 new HARD attempt replays the entire saved tail even after partial restoration.
-Known CDCR calibration blocks ordinary initialization. The electrical owner
+On DP83826, a retained high CDCR calibration bit blocks standalone HARD,
+including resets requested by feature procedures, until the calibration clear
+has taken effect or may have taken effect. The electrical owner
 provides the conditional clear-then-HARD procedure for quiesced diagnostics.
 The [cable guide](cable.md#stop-cancellation-and-restoration) covers blocked
 stops, external reset, RAW ownership and the saved SNLA428 controls.

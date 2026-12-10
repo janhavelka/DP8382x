@@ -99,9 +99,11 @@ the owner can admit this procedure under those prerequisites. An outstanding
 cable session keeps its cleanup barrier after a rejected stop.
 [Cable stop and external disposition](cable.md#stop-cancellation-and-restoration)
 
-Read CDCR once. Low calibration bit returns no recovery needed. High bit admits
-one indivisible two-write batch: clear only the calibration request with manual
-start neutral, then immediately issue literal HARD. Reserve the complete pair,
+Read CDCR once and preserve that word as evidence. If bit 14 reads low and the
+driver has no earlier outstanding high observation, recovery ends after the read.
+A current or retained high requires one indivisible two-write batch. Use the
+fresh word to deassert calibration with manual start neutral, then immediately
+issue literal HARD. Reserve the complete pair,
 minimum quiet period and first completion poll before mutation. The backend
 stops at its first failure. An ambiguous clear cannot authorize an automatic
 post-error continuation: retain its effect and cleanup obligation, then let the
