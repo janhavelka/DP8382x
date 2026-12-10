@@ -72,3 +72,56 @@ Confirm the maintained commands against clean-checkout, package and SDK
 evidence for the affected inputs. Use the wrapper's native receipts and the
 documented package and SDK commands for their distinct checks. Hand off to
 independent review once the remaining delivery and focused checks are ready.
+
+## Phase b offline runner checkpoint
+
+The wrapper synchronized the guidance commit
+`24fbb3ea9604621108e676a1fa838a1dbe21203b` at 10:10:45 Prague time on 10
+December. Its precommit Release receipt
+`local-checks/20261210-100651-native-10464/receipt.json` passed configure,
+build and 656 native tests on a working tree based on `f417752` with that
+guidance diff. The receipt is identified as a precommit run.
+
+Reviewed `test/cli/CMakeLists.txt` and the actual runner dispatch, byte
+decoder, session correlation and artifact publication/replay in
+`tools/dp8382x_hil_runner.py`, `tools/dp8382x_hil_protocol.py` and
+`tools/dp8382x_hil_artifacts.py`. The sibling trees still matched the clean
+revisions above. Reopened `tools/tusb32x_hil_runner.py`,
+`tools/hil_runner.py` in MB85RC and `tools/hil_tmp1x2_runner.py` to compare
+entry-point documentation. Retained DP8382x's plan exit 0 with
+`executed: false`, own deadline rules and exclusive JSON/transcript pair.
+
+The [offline walkthrough](../../hil-runner.md#offline-fixture-and-replay)
+now groups the registered fixture build, dry-run, execution, pair verification
+and raw transcript replay. The guide and Python docstrings distinguish
+record decoding, aggregate verdict verification and session/case replay.
+The only CLI text change is the preview help. The Unreleased entry records
+the walkthrough. The top-level README already links the runner for offline
+replay, and no public source Doxygen input or firmware behavior changed.
+
+On Windows x64 with Python 3.12.10:
+
+- `python -B -m unittest discover -s test -p test_hil_protocol.py -q`
+  passed 16/16 and the same command with `test_hil_artifacts.py` passed 12/12.
+- `python -B test/test_hil_runner.py --fixture C:/esp/build/dp8382x-loop/local-verification/host/test/cli/dp8382x_cli_fixture.exe -q`
+  passed 16/16 using the wrapper-built executable.
+- Ran the offline walkthrough using that same fixture and
+  `--out-dir build/p77-b-runner`. Dry-run printed `executed: false`.
+  The fixture, both read-only artifact checks and transcript replay exited 0.
+  `fixture-demo` and `replay-demo` each recorded five host-protocol cases
+  and identical transcripts of 5,532 bytes with SHA-256
+  `521ef7c57afce768f71cf9acd34d3a227b6fccccc3a0c172ff0b0836b8237ea8`.
+- `python tools/verify_references.py` and `git diff --check` passed.
+
+Host runner is **PASS** for this focused scope. Portable consumer, package
+consumer and SDK link are **NOT RUN** for this slice. Remote CI and physical
+remain **NOT RUN**. The host fixture exercises the shared CLI and simulated
+MDIO. The earlier acceptance records retain their own revision and scope.
+
+Continue phase b with the ownership and simplicity source audit and remaining
+maintenance-command verification. The temporary-name search identified
+`include/DP8382x/DP8382x.h`, `include/DP8382x/README.md` and
+`src/DP8382xEee.cpp` for source-backed wording review. Inspect those paths
+alongside the mask/procedure, transport/owner, CLI dispatch and SDK boundary
+sources before review. No independent reviewer was assigned to this bounded
+delivery slice.

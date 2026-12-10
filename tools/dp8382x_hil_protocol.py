@@ -1,4 +1,9 @@
-"""Decode bounded schema-1 CLI bytes and verify stated firmware identity."""
+"""Validate schema-1 records and reported firmware and board identity.
+
+The decoder accepts fragmented bytes and limits each machine record to 1024
+bytes including its line ending. The caller correlates decoded records with
+the session nonce, boot, requests and operations.
+"""
 
 from __future__ import annotations
 

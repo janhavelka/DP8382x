@@ -1,4 +1,10 @@
-"""Write and verify bounded two-file console evidence."""
+"""Store bounded raw console bytes and a schema-1 verdict in a sibling pair.
+
+The writer reserves both run paths exclusively and publishes the JSON only
+after closing the transcript and checking its byte length and SHA-256. The
+reader validates those receipts and the aggregate verdict without writing
+either file. The runner owns command and case replay.
+"""
 
 from __future__ import annotations
 
@@ -520,7 +526,13 @@ class EvidenceFiles:
             temporary.unlink(missing_ok=True)
 
     def finish(self, data: dict, deadline=None) -> dict:
-        """Close and hash stdout, then atomically publish validated outcome data."""
+        """Close stdout, verify its bytes, and replace the JSON placeholder.
+
+        Return the published data with its transcript receipt and aggregate
+        verdict. The optional deadline is an absolute monotonic time in
+        seconds for admission to publication. A failing check raises
+        EvidenceError and leaves the placeholder nonpassing.
+        """
         if self._stream is None:
             raise EvidenceError("Transcript is already closed")
         self.abort()

@@ -1526,7 +1526,7 @@ def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     modes = cli.add_subparsers(dest="mode", required=True)
     for name, description in (
-        ("dry-run", "print a host-only suite without opening files or a device"),
+        ("dry-run", "print the declared plan without running a fixture or opening a console"),
         ("verify-transcript", "verify a recorded raw stdout transcript into a new evidence pair"),
         ("run-fixture", "run the explicit compiled host CLI fixture and write a new evidence pair"),
         ("run-serial", "attach once to an explicitly qualified running serial console"),
@@ -1686,7 +1686,13 @@ def report_exit(code, status, issues, bounded):
 
 
 def main(argv=None, *, serial_factory=None):
-    """Return 0 for PASS, 1 for FAIL, 2 if incomplete, and 130 if interrupted."""
+    """Run a bounded fixture or serial session, or verify existing evidence.
+
+    Dry-run prints a plan with executed=False and reserves no files. The
+    optional serial factory injects a test backend. Return 0 for PASS or a
+    printed plan, 1 for FAIL, 2 for incomplete or invalid evidence, and 130
+    for interruption. Argument parsing handles help and usage errors.
+    """
     cli = parser()
     args = cli.parse_args(argv)
     interrupted = False

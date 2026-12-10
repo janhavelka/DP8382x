@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Document the current maintenance checks for host, version, documentation,
-  package and ESP32-P4 work.
+  package and ESP32-P4 work. Show how to prepare, run and verify the offline
+  console fixture and replay its transcript into a separate evidence pair.
 
 - Document which MSE reads preserve the cached sample, how DP83825I and
   DP83822 classify boundary values, and when DP83822 consumes PHYSTS evidence.

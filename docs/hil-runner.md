@@ -21,8 +21,9 @@ its own fixture cases and evidence.
   evidence pair. Supply the suite, expected target and the session nonce
   actually used in the recording.
 - `verify-artifacts` reads an existing JSON and its sibling transcript.
-  It checks the file receipt and case aggregate, then replays complete
-  runs against the known plan. It leaves both files untouched.
+  It checks the file receipt and case aggregate, then replays soak evidence
+  and complete non-soak runs against the known plan. It leaves both files
+  untouched.
 
 All plan modes require `--suite`, `--target`, `--backend`, `--variant`,
 `--interface` and `--address`. Use `--help` on the runner or a subcommand
@@ -32,9 +33,35 @@ for its options. For a first offline plan, run from the development checkout.
 python tools/dp8382x_hil_runner.py dry-run --suite fixture-operations --target host --backend sim-mdio --variant DP83826I --interface RMII --address 1
 ```
 
-`--out-dir` and a unique `--run` basename are required
-when creating evidence. Names start with an ASCII letter or digit followed
-by up to 95 letters, digits, dots, underscores or hyphens.
+`--out-dir` and a unique `--run` basename are required when creating
+evidence. Names start with an ASCII letter or digit followed by up to 95
+ASCII letters, digits, dots, underscores or hyphens.
+
+## Offline fixture and replay
+
+From the development checkout, run the [Release host configure command](../test/README.md#local-host-and-consumer-commands)
+for `build/host`, then build just the fixture target as shown below. Use a fresh
+`build/evidence` directory or select unused run names for each execution.
+
+```powershell
+cmake --build build/host --target dp8382x_cli_fixture
+ctest --test-dir build/host -R '^cli_hil_runner$' --output-on-failure --no-tests=error
+$fixture = 'build/host/test/cli/dp8382x_cli_fixture.exe'
+$session = @('--suite', 'fixture-operations', '--target', 'host', '--backend', 'sim-mdio', '--variant', 'DP83826I', '--interface', 'RMII', '--address', '1', '--nonce', 'fixture-demo')
+python tools/dp8382x_hil_runner.py dry-run @session
+python tools/dp8382x_hil_runner.py run-fixture $fixture @session --out-dir build/evidence --run fixture-demo
+python tools/dp8382x_hil_runner.py verify-artifacts build/evidence/fixture-demo.json
+python tools/dp8382x_hil_runner.py verify-transcript build/evidence/fixture-demo.txt @session --out-dir build/evidence --run replay-demo
+python tools/dp8382x_hil_runner.py verify-artifacts build/evidence/replay-demo.json
+```
+
+Omit the fixture's `.exe` suffix on POSIX. The original fixture receipt and
+the offline replay receipt should both report `PASS (host protocol)`. Keep
+each JSON and transcript together. A failed fixture launch or transcript
+read gets an incomplete evidence pair after valid arguments and successful
+reservation. Argument errors and output collisions return an error immediately.
+
+## Suite selection
 
 Use `--variant` to specify the expected board-declared grade. For DP83826I
 and DP83826E the revision-1 ID words match within each operating mode.
@@ -223,22 +250,6 @@ even when cleanup repeats the same action. An acknowledgment at the deadline
 is a timeout. If a late receive leaves an incomplete machine record, a
 campaign closes the session without sending a resynchronization command.
 
-```powershell
-python tools/dp8382x_hil_runner.py --help
-python tools/dp8382x_hil_runner.py dry-run --suite passive --target host --backend sim-mdio --variant DP83826I --interface RMII --address 1
-cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON
-cmake --build build/host
-ctest --test-dir build/host -R '^cli_hil_runner$' --output-on-failure --no-tests=error
-python tools/dp8382x_hil_runner.py run-fixture build/host/test/cli/dp8382x_cli_fixture.exe --suite fixture-operations --target host --backend sim-mdio --variant DP83826I --interface RMII --address 1 --nonce demo-48 --out-dir build/evidence --run fixture-48
-python tools/dp8382x_hil_runner.py verify-artifacts build/evidence/fixture-48.json
-python tools/dp8382x_hil_runner.py verify-transcript build/evidence/fixture-48.txt --suite fixture-operations --target host --backend sim-mdio --variant DP83826I --interface RMII --address 1 --nonce demo-48 --out-dir build/evidence --run replay-48
-```
-
-Use the fixture without the `.exe` suffix on POSIX. A failed fixture launch
-or transcript read gets an incomplete evidence pair after valid arguments
-and successful reservation. Argument errors and output collisions return
-an error immediately.
-
 ## Live serial attachment
 
 Supply an explicit local COM port on Windows or a local tty device path on
@@ -356,7 +367,8 @@ verifier consumes the bounded file through EOF.
 `--timeout` bounds the child lifetime from launch in seconds, with a default
 of 5 and a maximum of 120. `--closure` bounds the final drain to EOF and exit.
 It defaults to 0.5 seconds, is at most 5 seconds, and must be shorter than the
-aggregate timeout. On failure the runner requests termination, then kills
+aggregate timeout. For a compiled soak, `--timeout` also covers setup and
+publication. On child failure the runner requests termination, then kills
 if necessary and waits for the direct child in bounded steps. A failed teardown
 is recorded alongside the original error. Stdout and stderr are drained
 concurrently. A short stdin write ends the session without repeating the
@@ -400,6 +412,9 @@ Failed or interrupted finalization may leave the placeholder and captured
 prefix, which remain nonpassing. An interruption before transcript reservation
 releases the new placeholder. Offline verification checks JSON schema,
 byte length, SHA-256 and verdict, and replays complete protocol evidence.
+Keep the original filenames when moving the pair into an evidence directory.
+The verifier derives the transcript filename from the JSON basename and
+checks the run name stored in the JSON.
 
 | Exit | Meaning |
 | --- | --- |
