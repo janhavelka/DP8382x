@@ -78,8 +78,9 @@ before enabling either application on a fixture.
 - [Shared CLI](docs/cli.md) and [runner](docs/hil-runner.md) document firmware
   identity, read-only views, explicit maintenance and offline replay. Run optional
   diagnostics only under the exact-part and fixture grants described there.
-- In the development checkout, [verification](test/README.md) and
-  [implementation progress](docs/implementation-progress.md) record checks and
+- In the development checkout, [contributor checks](CONTRIBUTING.md#local-verification)
+  give the verification commands for each type of change. The [test guide](test/README.md)
+  and [implementation progress](docs/implementation-progress.md) record checks and
   evidence limits. The [reference archive](docs/reference/README.md) records
   provenance and the [implementation plan](docs/prompts/README.md) lists
   remaining engineering work.

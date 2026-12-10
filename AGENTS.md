@@ -2,7 +2,8 @@
 
 ## Scope and entry
 
-This workspace contains reference material and an executing implementation plan.
+This workspace contains the C++17 PHY driver, ESP32-P4 ESP-IDF adapter,
+examples, verification tools, reference material and the implementation plan.
 Read README, `docs/architecture.md`, `docs/variants.md` and the reference index
 before implementation. Follow parent `Projects/AGENTS.md`, with the first-set CI
 exception below. Prompt maintenance leaves implementation status unchanged.
@@ -25,7 +26,8 @@ execution and complete planning/maintenance changes.
   for a new promptset execution, unless the user asks for one. The earlier
   `promptset/dp8382x-implementation-20261028` branch was fast-forwarded into
   `main` on 2026-11-11; do not resume work on it. Resume recorded progress on
-  `main`. Prompt maintenance does not start implementation.
+  `main`. Preserve the original base recorded in
+  `docs/implementation-progress.md`. Prompt maintenance does not start implementation.
 - Commit and sync each completed prompt before reporting completion or starting
   the next. Checkpoint coherent verified intermediate units with their tests/docs
   as they become ready. A no-change review needs no empty commit.
@@ -44,18 +46,10 @@ execution and complete planning/maintenance changes.
 
 ## Verification and CI
 
-Current runnable checks are `python tools/verify_references.py`,
-`python tools/verify_ledger.py`,
-`python -m unittest discover -s test -p "test_*.py" -v` and `git diff --check`.
-Ledger tests validate research records, not executing PHY behavior. Introduce
-implementation commands with their working code.
-
-Portable checks: configure/build with `cmake -S . -B build/host -G Ninja
--DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON`, then `cmake --build build/host`
-and `ctest --test-dir build/host --output-on-failure --no-tests=error`.
-Build `test/consumer` separately with tests OFF and run its registered CTest.
-Also run `python tools/check_doxygen.py` and
-`python scripts/generate_version.py check`.
+Use `CONTRIBUTING.md` for the maintained verification entry points and
+`test/README.md` for the registered host and consumer commands. Run the
+affected checks and `git diff --check`. The reference and ledger tools verify
+research records. Use the executing CTest suites for PHY behavior evidence.
 
 ESP-IDF v6.1 (commit fff9895c) is installed side by side in `C:\esp\v6.1`. Run
 `idf.py` only through `scripts\idf.cmd` (see `scripts/README.md`), with a short
@@ -67,10 +61,11 @@ For the **first implementation execution**, remote CI dispatch, run-status
 checking and waiting belong to **prompt 71 only**. Prompts 1-70 and 72-80 use
 focused local verification, including applicable SDK/package builds. This is the
 user's exception to the parent's recurring exact-final-commit CI requirement.
-Preserve automatic triggers, hooks and required merge/release checks. At 71,
-verify the actual completed commit and record jobs/results/SHA; later stages
-retain that historical SHA and report their own local evidence. Subsequent
-executions follow parent CI policy unless the user changes it.
+Preserve the existing push, pull request and manual triggers, hooks and
+required merge/release checks. The prompt 71 report records the tested commit,
+jobs and results. Later stages retain that historical SHA and report their own
+local evidence. Subsequent executions follow parent CI policy unless the user
+changes it.
 
 Inspect workflow definitions initially and when affected; reuse actual commands,
 registered tests and pinned dependencies. Repeat checks for changed inputs,
@@ -141,12 +136,10 @@ identified authorized scope.
 Use `library.json` as version truth, generating
 `Version.h` and applicable manifests reproducibly. Keep firmware Git identity
 separate. Ordinary consumers build without Git, Python, Doxygen or sibling paths.
-For a release-version change, run `python scripts/generate_version.py sync`,
-commit the changed generated header and run the read-only `check`; do not edit
-`Version.h` by hand.
-Test clean installed/exported consumers and preserve required licenses. If
-PlatformIO is used on Windows, use the existing managed installation via a
-repository wrapper.
+For a release-version change, follow `scripts/README.md` and commit all changed
+generated outputs with `library.json`. Test clean installed/exported consumers
+and preserve required licenses. The supported paths for this execution are
+portable CMake and native ESP-IDF on ESP32-P4. PlatformIO is unsupported.
 
 ## Collaboration and completion
 
@@ -167,10 +160,6 @@ source/feature coverage, and retain explicit blocked dependencies. Continue
 independent eligible work within the requested scope. Mark completion only when
 the stage's actual outputs/checks exist; keep physical qualification separate.
 Finish with the verified commit/sync result and remaining gates.
-
-First-execution workflow policy: create automatic CI triggers at prompt 71;
-none exists yet. Preserve existing hooks and required checks. Prompts 72–80
-retain the recorded CI-tested SHA and their own local evidence.
 
 ## Commit and pull request attribution
 

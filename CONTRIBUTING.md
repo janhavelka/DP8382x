@@ -14,15 +14,30 @@ revision, toolchain and result for each check you report.
 - Identify the exact PHY, interface, register access and timing source when
   changing behavior. Include independent tests for the changed procedure and
   report simulation, firmware links and physical measurements separately.
-- Run the repository checks in [README](README.md) and review the
-  [architecture](docs/architecture.md). For version or build changes, follow
-  the [packaging guide](docs/packaging.md).
-- Configure host verification with `-DDP8382X_BUILD_TESTS=ON` and Python 3.10
-  or newer. Run `cmake --build build/host`, then `ctest --test-dir build/host --output-on-failure --no-tests=error`.
-  The [test guide](test/README.md) lists the compiled CLI and SDK-host suites.
-- For the dedicated CI checkpoint, use the push run for the synchronized
-  commit. Record the six job conclusions, run and job URLs, tool versions
-  and firmware artifact inventory in the stage report. Keep that SHA with
-  its results when committing the report. [CI checks](test/README.md#hosted-ci)
+- Review the [architecture](docs/architecture.md) and use the checks below for
+  the inputs you change.
 - Preserve the [MIT license](LICENSE) and the original terms for vendor
   references. See the [third-party notices](docs/reference/THIRD_PARTY_NOTICES.md).
+
+## Local verification
+
+Run maintenance checks from the development checkout. The portable core
+requires only CMake, a build tool and a C++17 compiler. Tests default to OFF.
+Git, Python, Doxygen and sibling projects are optional for ordinary consumers.
+The supported paths are portable CMake and native ESP-IDF on ESP32-P4.
+PlatformIO is unsupported in this execution.
+
+| Changed inputs | Check from the repository root |
+| --- | --- |
+| Portable behavior or public build inputs | Run the [Debug and Release host suites and separate tests-OFF consumer](test/README.md#local-host-and-consumer-commands). |
+| Public source documentation | Run the [strict Doxygen check](test/README.md#local-source-documentation) and inspect affected generated pages. |
+| Reference payloads, ledgers or guide links | Run the [reference and ledger checks](test/README.md#current-workspace). |
+| Release metadata | Follow the [version workflow](scripts/README.md) for all generated outputs and the read-only drift check. |
+| SDK adapter, examples or native build inputs | Use the [pinned wrapper](scripts/README.md#esp-idf-builds) and [native example builds](examples/esp_idf/README.md) with the board gates closed. |
+| Exported files or install rules | Run the [source archive and relocated install checks](docs/packaging.md#source-archive-and-version). |
+| Console protocol, runners or artifacts | Use the [runner guide](docs/hil-runner.md) for offline preparation and replay. Fixture activity requires authorization for the identified equipment and action. |
+
+Use the [CI policy](AGENTS.md#verification-and-ci). The
+[recorded checkpoint](docs/reports/implementation/71-ci-checkpoint.md#phase-d-final-verification)
+covers its exact commit. Local checks, native image links, CI and physical
+observations each have their own results.

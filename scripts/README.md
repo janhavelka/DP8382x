@@ -3,6 +3,9 @@
 `library.json` is the sole release-version source. The tool updates the committed
 `include/DP8382x/Version.h`, the root CMake project version and the top-level
 ESP-IDF component version. Ordinary consumers use those committed values.
+For an intended release-version change, edit `library.json` and run the
+commands below from the repository root. Commit the metadata and generated
+outputs together.
 See the [packaging guide](../docs/packaging.md) for supported build paths.
 
 ```sh
@@ -58,8 +61,9 @@ scripts\idf.cmd -C <example dir> -B C:\esp\build\dp8382x set-target esp32p4 buil
 The current linked fixture is `test/esp_idf/adapter_link`; use
 `C:\esp\build\dp8382x-adapter` for its build folder. Its application-owned Git
 identity refreshes on every build. The component's `idf_component.yml` pins IDF
-6.1 and ESP32-P4 without adding a second release-version value. Ordinary portable
-consumers do not load the component or these SDK tools.
+6.1 and ESP32-P4. Its component release version comes from `library.json`
+through the generator above. Ordinary portable consumers do not load the
+component or these SDK tools.
 
 The native ordinary Ethernet application is
 [`examples/esp_idf/basic`](../examples/esp_idf/basic/README.md). Build its

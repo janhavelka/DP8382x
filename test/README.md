@@ -134,6 +134,43 @@ the six checkout files for five days. The extracted build records its own
 project, component paths and archive firmware identity in the log.
 Physical boot, link and traffic require a separate authorized fixture.
 
+## Local host and consumer commands
+
+Use the development checkout with CMake and CTest 3.26 or newer, Ninja, a
+C++17 compiler and Python 3.10 or newer. From the repository root, configure
+separate directories so Debug and Release do not share cached settings.
+
+```sh
+cmake -S . -B build/host-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DDP8382X_BUILD_TESTS=ON
+cmake --build build/host-debug
+ctest --test-dir build/host-debug --output-on-failure --no-tests=error
+cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON
+cmake --build build/host
+ctest --test-dir build/host --output-on-failure --no-tests=error
+cmake -S test/consumer -B build/consumer -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=OFF -DDP8382X_BUILD_PINNED_IDF_TESTS=OFF -DCMAKE_DISABLE_FIND_PACKAGE_Python3=TRUE
+cmake --build build/consumer
+ctest --test-dir build/consumer --output-on-failure --no-tests=error
+```
+
+Assertions stay active in Release. The standalone consumer links and runs
+the production portable library with simulated direct and indirect MDIO.
+See the [native guide](../docs/esp-idf.md#reproducible-build-and-verification-layers)
+for the additional pinned SDK host configuration.
+
+## Local source documentation
+
+With Doxygen on PATH, run the strict checker and the checker tests from the
+repository root. The checker validates public pages, members and links and
+requires the five negative source fixtures to fail for their expected reasons.
+
+```sh
+python tools/check_doxygen.py
+python -B -m unittest discover -s test -p test_check_doxygen.py -v
+```
+
+The checker uses temporary output. To inspect generated pages locally, run
+`doxygen Doxyfile` and open `build/doxygen/html/index.html`.
+
 ## Host verification
 
 `operation_portable_owner` exercises the portable application's actual endpoint
@@ -370,28 +407,9 @@ reselection, competing users between frames, alias policy, reserved/recipe/EEE
 rejection, aggregate budgets and retained effects. The shared controller fake
 models selection per PHY while one lock excludes all PHY addresses. Deliberate
 corrupt reports test the driver's second check, not a conforming backend example.
-The tests use explicit checks that stay active in Release builds.
-The commands below use CTest 3.26 or newer so an empty test set fails;
-the portable target itself supports CMake 3.16 or newer.
-
-```sh
-cmake -S . -B build/host -DDP8382X_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build/host
-ctest --test-dir build/host --output-on-failure --no-tests=error
-cmake -S test/consumer -B build/consumer
-cmake --build build/consumer
-ctest --test-dir build/consumer --output-on-failure --no-tests=error
-python tools/check_doxygen.py
-```
-
-The separate consumer configures the root library with tests OFF and links the
-real portable driver plus compiling direct-read and atomic-MMD examples, using an explicitly
-simulated backend. The Doxygen command requires installed Doxygen; it generates
-to a temporary directory, checks documented pages/members/links and verifies
-that missing public comments and a bad `@param` fail. Missing Doxygen means the
-documentation check is NOT RUN/BLOCKED, never PASS. These host results do not
-execute a physical PHY or SDK. The controller model cannot qualify lock/controller
-timing or physical MDC/MDIO waveforms; see the [backend requirements](../docs/direct-access.md).
+The controller model covers transaction ordering and simulated failures.
+See the [backend requirements](../docs/direct-access.md) for lock and
+controller timing obligations on physical MDC/MDIO.
 
 ## Side-effect access and shared harness
 
