@@ -41,10 +41,11 @@ inline DP8382x::Status stopCableCapture(DP8382x::DP8382x& phy,
 
 // One scheduled owner turn, then return to the application's scheduler. Honor
 // nextPollAtUs and SharedMdioQuiet across every PHY on this controller. On error,
-// retain partial result.cable and admit restoration with its own finite budget.
+// select outputs.cable to retain partial cable evidence and admit restoration with its own finite budget.
 // Rendering uses that retained value or cableSnapshot(), never additional reads.
 inline DP8382x::Status pollCableCapture(DP8382x::DP8382x& phy, CableAttempt& attempt,
                                        SharedMdioQuiet& quiet,
-                                       uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES) noexcept {
-  return pollInitialization(phy, attempt, quiet, maxFrames);
+                                       uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES,
+                                       const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
+  return pollInitialization(phy, attempt, quiet, maxFrames, outputs);
 }

@@ -38,6 +38,7 @@ inline DP8382x::Status endBist(DP8382x::DP8382x& phy, const DP8382x::OperationBu
 // stop result separately, stops external stimulus before endBist, and explicitly
 // admits any new restoration attempt after failure. It never prints by rereading.
 inline DP8382x::Status pollBist(DP8382x::DP8382x& phy, BistAttempt& attempt,
-                               SharedMdioQuiet& quiet, uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES) noexcept {
-  return pollInitialization(phy, attempt, quiet, maxFrames);
+                               SharedMdioQuiet& quiet, uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES,
+                               const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
+  return pollInitialization(phy, attempt, quiet, maxFrames, outputs);
 }

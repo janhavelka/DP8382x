@@ -129,7 +129,16 @@ Status poll(Driver& d,Controller& b,OperationToken t,uint32_t slice=MAX_BATCH_FR
 Status drain(Driver& d,Controller& b,OperationToken t) {
   Status s={Err::IN_PROGRESS,0,"Pending"};for(unsigned n=0;n<512U && s.inProgress();++n)s=poll(d,b,t);CHECK(!s.inProgress());return s;
 }
-OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
+struct WakeDelivery : OperationResult {
+  WakeSnapshot wake{};
+};
+WakeDelivery take(Driver& driver, OperationToken token) {
+  WakeDelivery result;
+  OperationResultOutputs outputs;
+  outputs.wake = &result.wake;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void ready(Driver& d,Controller& b) {
   if (b.id2!=0xA240) b.words[23]=b.config().interface==MacInterface::RMII?0x0020U:0U;
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
@@ -149,7 +158,7 @@ OperationToken configure(Driver& d,Controller& b,const WakeSettings& s) {
   CHECK(d.startConfigureWake(s,budget(),t).inProgress());
   CHECK(t.value!=999 && b.calls==calls && b.clocks==clocks);return t;
 }
-OperationResult configured(Driver& d,Controller& b,const WakeSettings& s=settings()) {
+WakeDelivery configured(Driver& d,Controller& b,const WakeSettings& s=settings()) {
   const auto t=configure(d,b,s);CHECK(drain(d,b,t).ok());const auto r=take(d,t);
   CHECK(r.status.ok() && !r.cleanupOwed && r.persistentRestored && d.isInitialized());
   const auto view=d.wakeSnapshot();CHECK(view.desiredValid && view.trust==ConfigurationTrust::VERIFIED);

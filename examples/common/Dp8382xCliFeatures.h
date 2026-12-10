@@ -106,22 +106,84 @@ Status executeFeature(Backend& backend, const Request& request, Receipt& receipt
   return featureInvalid();
 }
 
-inline void describeFeatureResult(Feature feature, const OperationResult& result, FeatureFields& fields) {
+/// @brief Project a successfully delivered owner result into the CLI receipt.
+/// @param[in] result The immutable terminal value returned by takeResult.
+/// @param[out] receipt Result projection; existing fields for other calls are untouched.
+inline void copyOperationResult(const OperationResult& result, Receipt& receipt) noexcept {
+  receipt.result = result.status;
+  receipt.mutationCompleted = result.mutationCompleted;
+  receipt.mutationPossible = result.mutationPossible;
+  receipt.cleanupOwed = result.cleanupOwed;
+  receipt.temporary = result.temporaryMayBeActive;
+  receipt.negotiationComplete = result.negotiationComplete;
+  receipt.reset = result.reset;
+  receipt.commandRequired = result.commandRequired;
+  receipt.commandAccepted = result.commandAccepted;
+  receipt.protocolComplete = result.protocolComplete;
+  receipt.persistentRestored = result.persistentRestored;
+  receipt.clockInvalid = result.clockInvalid;
+  receipt.straps = result.straps;
+}
+
+// Keep exactly one command's evidence alive through delivery and formatting.
+// A terminal operation error can still carry valid destructive or partial reads.
+template<class Value, class Take, class Format>
+Status takeAndFormat(Value* OperationResultOutputs::* member, const Take& take, FeatureFields& out, Format format) {
+  Value evidence{};
+  OperationResultOutputs outputs{};
+  outputs.*member = &evidence;
+  const Status delivery = take(outputs);
+  if (delivery.ok()) format(evidence, out);
+  return delivery;
+}
+
+template<class Backend>
+Status takeOperationResult(Backend& backend, OperationToken token, Feature feature, Receipt& receipt) {
+  OperationResult result{};
+  const auto take = [&](const OperationResultOutputs& outputs) {
+    const auto delivery = backend.takeResult(token, result, outputs);
+    if (delivery.ok()) copyOperationResult(result, receipt);
+    return delivery;
+  };
+  using Outputs = OperationResultOutputs;
+  auto& out = receipt.featureFields;
+  const auto controlFields = [](const auto& value, FeatureFields& fields) { control_detail::format(value, fields); };
+  const auto pinFields = [](const auto& value, FeatureFields& fields) { pin_commands::fields(value, fields); };
+
   switch (feature) {
-#define FEATURE(id, name, minimum, maximum, mode, usage, summary) \
-    case Feature::id: diagnosticResult(Feature::id, result, fields); return;
-#include "Dp8382xCliDiagnosticCommands.inc"
-#undef FEATURE
-#define FEATURE(id, name, minimum, maximum, mode, usage, summary) \
-    case Feature::id: controlResult(Feature::id, result, fields); return;
-#include "Dp8382xCliControlCommands.inc"
-#include "Dp8382xCliFiberCommands.inc"
-#undef FEATURE
-#define FEATURE(id, name, minimum, maximum, mode, usage, summary) \
-    case Feature::id: pinResult(Feature::id, result, fields); return;
-#include "Dp8382xCliPinCommands.inc"
-#undef FEATURE
-    case Feature::NONE: break;
+    case Feature::NONE: {
+      Outputs outputs{};
+      outputs.nextPage = &receipt.nextPages;
+      return take(outputs);
+    }
+    case Feature::LOOPBACK_START: case Feature::LOOPBACK_STOP:
+      return takeAndFormat(&Outputs::loopback, take, out, diagnostic_detail::loopbackFields);
+    case Feature::BIST_START: case Feature::BIST_READ: case Feature::BIST_STOP:
+      return takeAndFormat(&Outputs::bist, take, out, [feature](const BistResult& value, FeatureFields& fields) {
+        diagnostic_detail::bistFields(value, fields, feature != Feature::BIST_READ || !value.measurementValid);
+      });
+    case Feature::CABLE_START: case Feature::CABLE_RAW: case Feature::CABLE_READ: case Feature::CABLE_STOP:
+    case Feature::CABLE_AUTORUN_READ:
+      return takeAndFormat(&Outputs::cable, take, out, diagnostic_detail::cableFields);
+    case Feature::CABLE_AUTORUN_CONFIGURE:
+      return takeAndFormat(&Outputs::cableAutorun, take, out, diagnostic_detail::autorunFields);
+    case Feature::COMPLIANCE_START: case Feature::COMPLIANCE_STOP: case Feature::COLLISION_START:
+    case Feature::COLLISION_STOP: case Feature::CALIBRATION_RECOVER:
+      return takeAndFormat(&Outputs::electrical, take, out, diagnostic_detail::electricalFields);
+    case Feature::IRQ_CONFIGURE: case Feature::IRQ_TEST_START: case Feature::IRQ_TEST_STOP:
+      return takeAndFormat(&Outputs::interrupts, take, out, controlFields);
+    case Feature::POWER_CONFIGURE:
+      return takeAndFormat(&Outputs::power, take, out, controlFields);
+    case Feature::EEE_CONFIGURE:
+      return takeAndFormat(&Outputs::eee, take, out, [&result](const EeeSnapshot& value, FeatureFields& fields) {
+        control_detail::eeeResultFields(value, result.identity.declaredVariant, fields);
+      });
+    case Feature::WOL_FILTER: case Feature::WOL_CONFIGURE: case Feature::WOL_ACKNOWLEDGE:
+      return takeAndFormat(&Outputs::wake, take, out, controlFields);
+    case Feature::QUALITY: return takeAndFormat(&Outputs::quality, take, out, pinFields);
+    case Feature::ANALOG: return takeAndFormat(&Outputs::analog, take, out, pinFields);
+    case Feature::P22_TUNING: return takeAndFormat(&Outputs::analog, take, out, pin_commands::tuningFields);
+    default: return take({});
   }
 }
 /// @endcond

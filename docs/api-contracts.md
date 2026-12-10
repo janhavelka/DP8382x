@@ -696,7 +696,8 @@ Tokens are interpreted only with their original nonmovable instance: zero/future
 or another active token is TOKEN_MISMATCH; with an empty slot any previously issued nonzero token returns RESULT_NOT_AVAILABLE.
 A newer occupied slot rejects every other token as TOKEN_MISMATCH. No history
 registry is needed, and equal token numbers on different objects are unrelated.
-Rejections preserve caller outputs and state. No-token output buffer is retained.
+A rejected take preserves caller outputs and slot state. The driver borrows
+selected output buffers only during the matching take.
 
 mutationAttempted/completed/possible are historical ORs for semantic target writes;
 REGCR/ADDAR selector writes do not set them. commandAccepted requires acknowledgment;
@@ -707,6 +708,8 @@ state, independently from these historical effect flags and physical link.
 
 Before overwriting the transport receipt, keep the first failing BatchSummary,
 otherwise the last; OR late/clock/effect history into the operation result.
+Its `returnedAtUs` is the raw monotonic sample after the callback when
+`returnedAtValid` is true. Cancellation before any batch leaves it invalid.
 The raw batch stays in transportSnapshot, and the collector separately keeps
 consumed partial samples. Keep the first mismatch while finishing only the
 finite verification pass; a later transport error wins within that pass. Freeze
@@ -861,12 +864,23 @@ DP8382x::Status ownerPoll(OwnerSession& owner,
 
 `takeResult` checks the slot and token before writing the destination. Passing
 `owner.delivered` directly preserves its previous contents on rejection and
-avoids a second local result object. At the start of prompt 76 on 10 December
-2026, the x64 GNU 15.1 sizes for `OperationResult`, `OperationSnapshot` and
-`OwnerSession` were 2,016, 96 and 2,136 bytes. The ESP32-P4 GNU 15.2 sizes
-were 1,920, 88 and 2,032 bytes. These are object sizes. Optimized task stack
-usage requires a separate measurement. The compact result and per-ABI ceiling
-remain open in [prompt 76](reports/implementation/76-docs-api-audit.md).
+avoids a second local result object. The common result, operation snapshot
+and OwnerSession occupy 224, 96 and 344 bytes respectively on Windows x64
+(GNU 15.1), and 192, 88 and 304 bytes on ESP32-P4 (GNU 15.2). These object
+sizes exclude the referenced core, optional caller-owned feature data and
+the compiler's task stack frame. GCC at `-O2 -fstack-usage` reports a static
+frame of 176 bytes on x64 and 128 bytes on P4 for `ownerPoll` itself. Its
+callees and the owner task's stack high-water mark are separate measurements.
+
+To retain a cable capture, declare a `CableResult capture` and an
+`OperationResultOutputs outputs{}`, set `outputs.cable = &capture` and call
+`takeResult(token, result, outputs)`. Select additional destinations in that
+same call when restoration touches several features. The core freezes evidence
+at termination, copies each selected value on successful delivery and retains
+no caller pointers. A failed operation can deliver valid partial words. Check
+the operation status and each word's validity. Keep separate storage for later
+restoration if the primary evidence must survive it. The two-argument take
+delivers just the common evidence and consumes the same slot.
 
 Construct one OwnerSession for each core instance; the core outlives that session.
 Neither the session nor the [native owner](esp-idf.md) can be copied or moved. Only their

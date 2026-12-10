@@ -126,7 +126,11 @@ void p25Modes() {
       const auto status=drain(driver,bus,token);
       OperationResult result;
       FunctionalModeSnapshot snapshot;
-      CHECK(driver.takeResult(token,result,snapshot).ok());
+      EeeSnapshot eee;
+      OperationResultOutputs outputs;
+      outputs.functionalMode = &snapshot;
+      outputs.eee = &eee;
+      CHECK(driver.takeResult(token,result,outputs).ok());
       if (cut<0) {
         CHECK(status.ok());
         unsigned count=0;
@@ -145,8 +149,8 @@ void p25Modes() {
         CHECK(snapshot.nextWritePossible==(effect && completed<32 && targets[completed]==static_cast<unsigned>(cut)));
         CHECK(!snapshot.restartCleared);
         if (static_cast<unsigned>(cut)==targets[31]) {
-          CHECK(result.eee.recipeRestartAttempted && !result.eee.recipeRestartAccepted &&
-                result.eee.recipeRestartPossible==effect);
+          CHECK(eee.recipeRestartAttempted && !eee.recipeRestartAccepted &&
+                eee.recipeRestartPossible==effect);
           bus.failFrame=-1;
           CHECK(driver.startInitialize({ResetKind::HARD},budget(),token).inProgress());
           CHECK(drain(driver,bus,token).ok() && take(driver,token).persistentRestored);
@@ -173,10 +177,10 @@ void p25Modes() {
     const auto first=bus.frames;
     CHECK(phy.startInitialize({ResetKind::EEE_PCS},budget(),token).inProgress());
     CHECK(drain(phy,bus,token).ok());
-    const auto result=take(phy,token);
+    const auto result=test::takeFeature(phy, token, &OperationResultOutputs::eee);
     CHECK(result.reset==ResetKind::EEE_PCS && result.commandAccepted && result.protocolComplete && result.persistentRestored);
-    CHECK(result.eee.pcsControlValid && result.eee.pcsControl==0x0400);
-    CHECK(result.eee.rxClock==PcsRxClock::STOPPABLE && result.eee.trust==ConfigurationTrust::VERIFIED);
+    CHECK(result.evidence.pcsControlValid && result.evidence.pcsControl==0x0400);
+    CHECK(result.evidence.rxClock==PcsRxClock::STOPPABLE && result.evidence.trust==ConfigurationTrust::VERIFIED);
     CHECK(bus.mmd3[0x16]==0 && bus.mmd7[0x3D]==0 && bus.mmd7[0x3C]==2);
     CHECK(phy.functionalModeSnapshot().established && bus.ext==vendor);
     CHECK(writes(bus,first,0x416)==0 && writes(bus,first,31)==0);
@@ -191,7 +195,9 @@ void p25Modes() {
     }
     CHECK(cmd>=first && pollFrame>cmd && ad>pollFrame && restart>ad);
     CHECK(phy.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,PcsRxClock::CONTINUOUS},budget(),token).inProgress());
-    CHECK(drain(phy,bus,token).ok() && take(phy,token).eee.pcsControl==0);
+    CHECK(drain(phy,bus,token).ok());
+    const auto eee=test::takeFeature(phy, token, &OperationResultOutputs::eee).evidence;
+    CHECK(eee.pcsControl==0);
     CHECK(phy.functionalModeSnapshot().established && phy.functionalModeSnapshot().completedWrites==32);
     bus.mmd3[0]=0x0400; // Same binding, external RX-clock disagreement.
     CHECK(phy.startVerify(budget(),token).inProgress());
@@ -221,10 +227,10 @@ void p25Modes() {
         CHECK(phy.startInitialize({ResetKind::HARD},budget(),token).inProgress());
       }
       CHECK(drain(phy,bus,token).ok());
-      const auto result=take(phy,token);
-      CHECK(result.eee.controlValid && result.eee.control==expected && result.eee.trust==ConfigurationTrust::VERIFIED);
-      CHECK(result.eee.desired.disableNextPageReception==settings.disableNextPageReception);
-      CHECK(result.eee.desired.shutdownRxDuringQuiet==settings.shutdownRxDuringQuiet);
+      const auto result=test::takeFeature(phy, token, &OperationResultOutputs::eee);
+      CHECK(result.evidence.controlValid && result.evidence.control==expected && result.evidence.trust==ConfigurationTrust::VERIFIED);
+      CHECK(result.evidence.desired.disableNextPageReception==settings.disableNextPageReception);
+      CHECK(result.evidence.desired.shutdownRxDuringQuiet==settings.shutdownRxDuringQuiet);
       unsigned table=0, restart=0, policy=0, total=0;
       for (unsigned i=first;i<bus.frames;++i) {
         const auto& w=bus.trace[i];
@@ -388,10 +394,10 @@ void p25Modes() {
       OperationToken token;
       CHECK(phy.startConfigurePower(request,budget(),token).inProgress());
       const auto status=drain(phy,bus,token);
-      const auto result=take(phy,token);
-      CHECK(result.power.observedBmcrPowerDown && result.mutationCompleted);
+      const auto result=test::takeFeature(phy, token, &OperationResultOutputs::power);
+      CHECK(result.evidence.observedBmcrPowerDown && result.mutationCompleted);
       if (cut<0) {
-        CHECK(status.ok() && result.power.deepWriteCompleted && result.power.deepWritePossible);
+        CHECK(status.ok() && result.evidence.deepWriteCompleted && result.evidence.deepWritePossible);
         for (unsigned i=first;i<bus.frames;++i) {
           if (semantic(bus.trace[i]) && bus.trace[i].target==0x428) { deepOffset=i-first-4; }
         }
@@ -400,10 +406,10 @@ void p25Modes() {
         }
         CHECK(deepOffset && deepCall);
       } else {
-        CHECK(!status.ok() && result.cleanupOwed && result.power.trust==ConfigurationTrust::DIRTY);
-        CHECK(result.power.deepWriteAttempted==(cut>=4));
-        CHECK(result.power.deepWriteCompleted==(cut==5));
-        CHECK(result.power.deepWritePossible==(cut==5 || (cut==4 && effect)));
+        CHECK(!status.ok() && result.cleanupOwed && result.evidence.trust==ConfigurationTrust::DIRTY);
+        CHECK(result.evidence.deepWriteAttempted==(cut>=4));
+        CHECK(result.evidence.deepWriteCompleted==(cut==5));
+        CHECK(result.evidence.deepWritePossible==(cut==5 || (cut==4 && effect)));
       }
     }
   }
@@ -422,7 +428,7 @@ void p25Modes() {
     OperationToken token;
     CHECK(phy.startInitialize({ResetKind::EEE_PCS},budget(),token).inProgress());
     const auto status=drain(phy,bus,token);
-    const auto result=take(phy,token);
+    const auto result=test::takeFeature(phy, token, &OperationResultOutputs::eee);
     if (cut<0) {
       CHECK(status.ok());
       for (unsigned i=first;i<bus.frames;++i) {
@@ -436,7 +442,7 @@ void p25Modes() {
     } else {
       CHECK(!status.ok() && result.commandAccepted==(cut==4));
       CHECK(result.mutationAttempted==(cut>=3) && result.cleanupOwed==(cut>=3));
-      if (cut==4) { CHECK(result.eee.pcsControlValid && result.eee.pcsControl==0 && !result.protocolComplete); }
+      if (cut==4) { CHECK(result.evidence.pcsControlValid && result.evidence.pcsControl==0 && !result.protocolComplete); }
     }
   }
   Controller leader;

@@ -14,10 +14,11 @@ inline DP8382x::Status beginElectricalFixture(DP8382x::DP8382x& phy,
   return phy.startCompliance(admittedTx100Fixture(),budget,token);
 }
 inline DP8382x::Status pollElectricalFixture(DP8382x::DP8382x& phy,
-    DP8382x::OperationToken token,DP8382x::OperationResult& retained) noexcept {
+    DP8382x::OperationToken token,DP8382x::OperationResult& retained,
+    const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
   const auto status=phy.pollOperation(token,DP8382x::MAX_BATCH_FRAMES);
   if(status.inProgress()) { return status; }
-  const auto taken=phy.takeResult(token,retained);
+  const auto taken=phy.takeResult(token,retained,outputs);
   return taken.ok()?status:taken;
 }
 inline DP8382x::Status stopElectricalFixture(DP8382x::DP8382x& phy,

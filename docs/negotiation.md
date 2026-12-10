@@ -88,7 +88,7 @@ does not write a sampled toggle back as a command.
 
 The exchange owns destructive ANER acquisition so another public collector
 request cannot steal page evidence while it is active. Each consumed valid
-sample is retained immediately. `OperationResult.nextPage` retains requested,
+sample is retained immediately. Select `OperationResultOutputs::nextPage` to retain requested,
 base-page event receipt, partner refusal, completion and possible remaining NP
 flags. `baseReceived` records the consumed event; `basePageValid` separately
 records a returned base-page payload. `receivedPages` counts consumed next-page

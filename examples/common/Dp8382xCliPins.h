@@ -547,14 +547,4 @@ Status pinFeature(Access& io, Feature feature, const FeatureArgs& args, FeatureF
   }
 }
 
-/// @brief Format retained cooperative profile proof after the core token is consumed.
-/// @param[in] feature Original command, for correlation with its terminal row.
-/// @param[in] result Frozen core result, including valid partial observations.
-/// @param[out] out Result fields. Other feature families leave it untouched.
-inline void pinResult(Feature feature, const OperationResult& result, FeatureFields& out) {
-  if (feature == Feature::QUALITY) pin_commands::fields(result.quality, out);
-  if (feature == Feature::ANALOG) pin_commands::fields(result.analog, out);
-  if (feature == Feature::P22_TUNING) pin_commands::tuningFields(result.analog, out);
-}
-
 } // namespace DP8382x::Cli

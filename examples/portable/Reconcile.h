@@ -22,16 +22,15 @@ inline DP8382x::Status beginVerification(DP8382x::DP8382x& phy,
 // they cannot replace the stale aggregate tuple with a verified profile.
 inline DP8382x::Status pollVerification(DP8382x::DP8382x& phy,
                                        VerificationAttempt& attempt,
-                                       uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES) noexcept {
+                                       uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES,
+                                       const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
   if (attempt.resultAvailable) { return attempt.result.status; }
   const auto status = phy.pollOperation(attempt.token, maxFrames);
   if (status.inProgress()) { return status; }
-  DP8382x::OperationResult result;
-  const auto taken = phy.takeResult(attempt.token, result);
+  const auto taken = phy.takeResult(attempt.token, attempt.result, outputs);
   if (!taken.ok()) { return taken; }
-  attempt.result = result;
   attempt.resultAvailable = true;
-  return result.status;
+  return attempt.result.status;
 }
 
 // If the owner elects to restore unchanged intent, call beginInitialization

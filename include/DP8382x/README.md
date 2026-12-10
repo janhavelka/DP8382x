@@ -18,14 +18,13 @@ and backend obligations. No cooperative operation stubs are shipped.
 See [architecture](../../docs/architecture.md) and the accepted
 [ownership/call-chain decisions](../../docs/design-decisions.md).
 
-Prompt 6 selects one framework-independent C++17 core, one borrowed terminal
-MDIO batch callback, and one retained operation/result slot. Prompt 7's
-[API contract](../../docs/api-contracts.md) now freezes exact foundational values
-and direct signatures; prompt 8 completes cooperative lifetimes. The remaining
-method signatures are design contracts until implemented at their owning stage.
-`bind`/`end` and cached snapshots are local, but still require owner serialization.
-Invalid replacement binding preserves the existing valid binding. `end` rejects an active callback. Cached evidence is binding-scoped; copy it
-before ending. Future operation results/cleanup add their own teardown guards.
+One driver instance owns one cooperative operation/result slot. The application
+serializes starts, polls, cancellations, terminal delivery and cached reads.
+Invalid replacement binding preserves the existing binding. Teardown requires
+an idle slot and disposition of outstanding cleanup. Copy binding-scoped
+snapshots before ending. On a successful take, the common result and any
+selected feature outputs belong to the caller and survive teardown.
+[Operation ownership and results](../../docs/api-contracts.md#operation-acceptance-scenarios-and-examples)
 
 Implemented C22 and MMD access each use one complete bounded batch. MMD RMW
 uses five frames with a masked write

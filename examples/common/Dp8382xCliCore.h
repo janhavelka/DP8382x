@@ -22,26 +22,6 @@ inline Status idleSlot(const OperationSnapshot& operation) noexcept {
   return Status::Ok();
 }
 
-/// @brief Project a successfully delivered owner result into the CLI receipt.
-/// @param[in] result The immutable terminal value returned by takeResult.
-/// @param[out] receipt Result projection; existing fields for other calls are untouched.
-inline void copyOperationResult(const OperationResult& result, Receipt& receipt) noexcept {
-  receipt.result = result.status;
-  receipt.mutationCompleted = result.mutationCompleted;
-  receipt.mutationPossible = result.mutationPossible;
-  receipt.cleanupOwed = result.cleanupOwed;
-  receipt.temporary = result.temporaryMayBeActive;
-  receipt.negotiationComplete = result.negotiationComplete;
-  receipt.nextPages = result.nextPage;
-  receipt.reset = result.reset;
-  receipt.commandRequired = result.commandRequired;
-  receipt.commandAccepted = result.commandAccepted;
-  receipt.protocolComplete = result.protocolComplete;
-  receipt.persistentRestored = result.persistentRestored;
-  receipt.clockInvalid = result.clockInvalid;
-  receipt.straps = result.straps;
-}
-
 /// @brief Copy this collector call's valid prefix from the audited transport receipt.
 /// @param[in,out] receipt Six-frame collector report and unpopulated event fields.
 /// @note The first incomplete frame ends the prefix. Cached values are never consulted.
@@ -166,7 +146,7 @@ public:
       case Action::CANCEL:
         return _driver.cancel(request.token);
       case Action::TAKE:
-        return takeResult(request.token, request.feature, receipt);
+        return owner_detail::takeOperationResult(_driver, request.token, request.feature, receipt);
       case Action::FEATURE: {
         if (featureMode(request.feature) != FeatureMode::CACHED) {
           const auto status = owner_detail::idleSlot(_driver.operationSnapshot());
@@ -207,16 +187,6 @@ private:
       default:
         return false;
     }
-  }
-
-  Status takeResult(OperationToken token, Feature feature, Receipt& receipt) noexcept {
-    OperationResult result{};
-    const Status status = _driver.takeResult(token, result);
-    if (status.ok()) {
-      owner_detail::copyOperationResult(result, receipt);
-      if (feature != Feature::NONE) owner_detail::describeFeatureResult(feature, result, receipt.featureFields);
-    }
-    return status;
   }
 
   Status idleAction(const Request& request, Receipt& receipt) {

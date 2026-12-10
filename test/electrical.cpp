@@ -147,7 +147,16 @@ Status poll(Driver& d,Controller& b,OperationToken t,uint32_t slice=MAX_BATCH_FR
 Status drain(Driver& d,Controller& b,OperationToken t) {
   Status s={Err::IN_PROGRESS,0,"Pending"};for(unsigned n=0;n<512U && s.inProgress();++n)s=poll(d,b,t);CHECK(!s.inProgress());return s;
 }
-OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
+struct ElectricalDelivery : OperationResult {
+  ElectricalSnapshot electrical{};
+};
+ElectricalDelivery take(Driver& driver, OperationToken token) {
+  ElectricalDelivery result;
+  OperationResultOutputs outputs;
+  outputs.electrical = &result.electrical;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void initialized(Driver& d,Controller& b) {
   b.words[23]=b.boardInterface==MacInterface::MII?0x0041:0x0061;
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
@@ -164,7 +173,7 @@ OperationToken start(Driver& d,Controller& b,const ComplianceOptions& value) {
   OperationToken t;const auto frames=b.frames,clocks=b.clocks;
   CHECK(d.startCompliance(value,budget(),t).inProgress());CHECK(b.frames==frames && b.clocks==clocks);return t;
 }
-OperationResult complete(Driver& d,Controller& b,OperationToken t) {
+ElectricalDelivery complete(Driver& d,Controller& b,OperationToken t) {
   const auto status=drain(d,b,t);
   if(!status.ok())std::fprintf(stderr,"electrical finish %d/%d: %s\n",static_cast<int>(status.code),status.detail,status.msg);
   CHECK(status.ok());return take(d,t);

@@ -232,6 +232,10 @@ half/full modes remain available; the board's 100/full policy is external.
 
 ## Configuration, public reconciliation and raw entry
 
+The native owner accepts `takeResult(token, result, outputs)` through its
+ordinary control gate. Set the optional destinations before taking the token
+to keep frozen feature evidence on success or operation failure.
+
 After successful core result delivery, call `reconcileSdkState(deadlineUs)` while
 stopped. The shared core already applied/read back the complete profile, including
 advertisement, routing and stable BMCR fields. Reconciliation calls public

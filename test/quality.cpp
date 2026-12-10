@@ -1,5 +1,6 @@
 #include "support/PartSelection.h"
 #include "support/Check.h"
+#include "support/FeatureDelivery.h"
 #include <DP8382x/DP8382x.h>
 #include "../examples/portable/Quality.h"
 #include <array>
@@ -146,7 +147,16 @@ Status poll(Driver& d,Controller& b,OperationToken t,uint32_t slice=MAX_BATCH_FR
 Status drain(Driver& d,Controller& b,OperationToken t) {
   Status s={Err::IN_PROGRESS,0,"Pending"};for(unsigned n=0;n<512U && s.inProgress();++n)s=poll(d,b,t);CHECK(!s.inProgress());return s;
 }
-OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
+struct QualityDelivery : OperationResult {
+  QualitySnapshot quality{};
+};
+QualityDelivery take(Driver& driver, OperationToken token) {
+  QualityDelivery result;
+  OperationResultOutputs outputs;
+  outputs.quality = &result.quality;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void initialized(Driver& d,Controller& b) {
   b.words[23]=b.boardInterface==MacInterface::MII?0x0041:0x0061;
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
@@ -172,7 +182,7 @@ OperationToken start(Driver& d,Controller& b,const QualitySettings& s) {
   if(!status.inProgress())std::fprintf(stderr,"quality start %d/%d: %s\n",static_cast<int>(status.code),status.detail,status.msg);
   CHECK(status.inProgress() && b.frames==frames && b.clocks==clocks);return t;
 }
-OperationResult configured(Driver& d,Controller& b,const QualitySettings& s) {
+QualityDelivery configured(Driver& d,Controller& b,const QualitySettings& s) {
   const auto t=start(d,b,s);const auto status=drain(d,b,t);
   if(!status.ok())std::fprintf(stderr,"quality finish %d/%d: %s\n",static_cast<int>(status.code),status.detail,status.msg);
   CHECK(status.ok());const auto r=take(d,t);
@@ -304,7 +314,9 @@ void p22Procedures() {
     bus.ext[0x0403]=0x9D00; bus.ext[0x0461]=0xA581;
     auto tune=[&](Dp83822TuningField field,uint16_t code) {
       CHECK(driver.startConfigureDp83822Tuning({field,code,true,true},budget(),token).inProgress());
-      CHECK(drain(driver,bus,token).ok()); CHECK(take(driver,token).analog.trust==ConfigurationTrust::VERIFIED);
+      CHECK(drain(driver,bus,token).ok());
+      const auto analog=test::takeFeature(driver, token, &OperationResultOutputs::analog).evidence;
+      CHECK(analog.trust==ConfigurationTrust::VERIFIED);
     };
     for (uint8_t i=0;i<16;++i) {
       tune(Dp83822TuningField::TX_SWING,i);
@@ -368,9 +380,9 @@ void p22Copper() {
   pages.nextPages.pageCount=1; pages.nextPages.pages[0]={1,true,true};
   CHECK(driver.startConfigure(profile,pages,budget(),token).inProgress());
   CHECK(drain(driver,bus,token).ok());
-  const auto page=take(driver,token);
-  CHECK(page.nextPage.complete && page.nextPage.basePage==0xC101 && page.nextPage.receivedPages==1 &&
-        page.nextPage.pages[0].valid && page.nextPage.pages[0].raw==0x7801 && bus.words[7]==0x3001);
+  const auto page=test::takeFeature(driver, token, &OperationResultOutputs::nextPage);
+  CHECK(page.evidence.complete && page.evidence.basePage==0xC101 && page.evidence.receivedPages==1 &&
+        page.evidence.pages[0].valid && page.evidence.pages[0].raw==0x7801 && bus.words[7]==0x3001);
   CHECK((bus.words[4]&0x8000U)==0U && (bus.words[10]&0x0040U)!=0U);
   const auto firstRestart=bus.frames;
   CHECK(driver.restartAutoNegotiation({1000000,3}).ok());

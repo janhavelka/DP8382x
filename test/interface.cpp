@@ -1,4 +1,5 @@
 #include "support/Check.h"
+#include "support/FeatureDelivery.h"
 #include <DP8382x/DP8382x.h>
 #include "../examples/portable/Interface.h"
 #include <array>
@@ -171,7 +172,22 @@ Status poll(Driver& d,Controller& b,OperationToken t,uint32_t slice=MAX_BATCH_FR
 Status drain(Driver& d,Controller& b,OperationToken t) {
   Status s={Err::IN_PROGRESS,0,"Pending"};for(unsigned n=0;n<512U && s.inProgress();++n)s=poll(d,b,t);CHECK(!s.inProgress());return s;
 }
-OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
+struct InterfaceDelivery : OperationResult {
+  InterfaceSnapshot interfaceState{};
+  PinSnapshot pins{};
+  InterruptSnapshot interrupts{};
+  WakeSnapshot wake{};
+};
+InterfaceDelivery take(Driver& driver, OperationToken token) {
+  InterfaceDelivery result;
+  OperationResultOutputs outputs;
+  outputs.interfaceState = &result.interfaceState;
+  outputs.pins = &result.pins;
+  outputs.interrupts = &result.interrupts;
+  outputs.wake = &result.wake;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void initialized(Driver& d,Controller& b) {
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
 }
@@ -492,7 +508,6 @@ void routeDependencies() {
   for(unsigned owner=0;owner<4U;++owner)for(unsigned fault=0;fault<3U;++fault) {
     Controller b;Driver d;setup(d,b,owner);const auto pinsBefore=d.pinsSnapshot();
     const auto irqBefore=d.interruptSnapshot();const auto wakeBefore=d.wakeSnapshot();OperationToken token;
-    OperationResult cancelled;
     if(fault<2U) {
       b.failFrame=static_cast<int>(b.frames+offsets[fault]);InterfaceResult failed;
       CHECK(d.configureInterface(clock,failed,{1000000,2048}).is(Err::MDIO_TIMEOUT));
@@ -503,7 +518,8 @@ void routeDependencies() {
         const auto first=b.frames;CHECK(poll(d,b,token).inProgress());
         for(unsigned i=first;i<b.frames;++i)if(b.trace[i].target==0x0302 && semantic(b.trace[i]))routeWritten=true;
       }
-      CHECK(routeWritten);const auto frames=b.frames;CHECK(d.cancel(token).ok() && b.frames==frames);cancelled=take(d,token);
+      CHECK(routeWritten);const auto frames=b.frames;CHECK(d.cancel(token).ok() && b.frames==frames);
+      const auto cancelled=take(d,token);
       CHECK(cancelled.status.is(Err::CANCELLED) && cancelled.cleanupOwed);
       CHECK(cancelled.pins.trust==ConfigurationTrust::DIRTY && cancelled.pins.observedStale);
       if(owner==1U || owner==3U)CHECK(cancelled.interrupts.trust==ConfigurationTrust::DIRTY && cancelled.interrupts.observedStale);

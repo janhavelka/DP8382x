@@ -164,7 +164,16 @@ Status drain(Driver& d,Controller& b,OperationToken token) {
   for(unsigned n=0;n<1024U && s.inProgress();++n) s=pollOne(d,b,token);
   CHECK(!s.inProgress()); return s;
 }
-OperationResult take(Driver& d,OperationToken token) { OperationResult r; CHECK(d.takeResult(token,r).ok()); return r; }
+struct CableDelivery : OperationResult {
+  CableResult cable{};
+};
+CableDelivery take(Driver& driver, OperationToken token) {
+  CableDelivery result;
+  OperationResultOutputs outputs;
+  outputs.cable = &result.cable;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 CableSettings settings(uint8_t mask=0x3F) {
   CableSettings s; s.runMask=mask; s.maintenanceAdmitted=s.peerQuiet=s.allowHardResetExit=true; return s;
 }
@@ -529,12 +538,19 @@ void lifecycle() {
     CHECK(failed.status.is(cancelStop?Err::CANCELLED:Err::MDIO_TIMEOUT));
   }
   Controller b;Driver d;ready(d,b);const auto t=start(d,b,settings(1));
-  OperationResult sentinel;sentinel.cable.requestedMask=0xEE;
-  CHECK(d.takeResult(t,sentinel).is(Err::RESULT_NOT_AVAILABLE) && sentinel.cable.requestedMask==0xEE);
+  OperationResult sentinel; sentinel.token.value=999;
+  CableResult cableSentinel; cableSentinel.requestedMask=0xEE;
+  OperationResultOutputs outputs; outputs.cable=&cableSentinel;
+  CHECK(d.takeResult(t,sentinel,outputs).is(Err::RESULT_NOT_AVAILABLE));
+  CHECK(sentinel.token.value==999 && cableSentinel.requestedMask==0xEE);
   CHECK(d.pollOperation({t.value+1}).is(Err::TOKEN_MISMATCH));CHECK(drain(d,b,t).ok());
   const auto calls=b.calls,clocks=b.clocks;CHECK(d.bind(b.config()).is(Err::BUSY));CHECK(d.end().is(Err::BUSY));
   CHECK(d.pollOperation(t).ok() && b.calls==calls && b.clocks==clocks);
-  const auto first=take(d,t);CHECK(d.takeResult(t,sentinel).is(Err::RESULT_NOT_AVAILABLE));
+  CHECK(d.takeResult({t.value+1},sentinel,outputs).is(Err::TOKEN_MISMATCH));
+  CHECK(sentinel.token.value==999 && cableSentinel.requestedMask==0xEE);
+  const auto first=take(d,t);
+  CHECK(d.takeResult(t,sentinel,outputs).is(Err::RESULT_NOT_AVAILABLE));
+  CHECK(sentinel.token.value==999 && cableSentinel.requestedMask==0xEE);
   CHECK(d.end().is(Err::BUSY));OperationToken other;
   CHECK(d.startInitialize({ResetKind::NONE},allowance(),other).is(Err::BUSY));
   CHECK(d.startCableTest(settings(1),allowance(),other).is(Err::BUSY));
@@ -549,9 +565,12 @@ void lifecycle() {
   const auto second=start(d,b,settings(1));CHECK(second.value!=t.value);CHECK(drain(d,b,second).ok());take(d,second);
   CHECK(first.cable.session.value==t.value && first.cable.complete);
   CHECK(d.startInitialize({ResetKind::HARD},allowance(),other).inProgress());CHECK(drain(d,b,other).ok());CHECK(take(d,other).persistentRestored);restored(d,b);
-  const auto third=start(d,b,settings(1));CHECK(drain(d,b,third).ok());take(d,third);
+  const auto third=start(d,b,settings(1));CHECK(drain(d,b,third).ok());
   const auto before=b.calls;CHECK(d.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());CHECK(b.calls==before);
   CHECK(d.cableSnapshot().result.stale && !d.cableSnapshot().temporaryMayBeActive);
+  const auto frozen=take(d,third);
+  CHECK(frozen.cable.session.value==third.value && frozen.cable.complete && !frozen.cable.stale);
+  CHECK(frozen.cleanupOwed && !d.operationSnapshot().cleanupOwed && b.calls==before);
   CHECK(!d.startCableAcquire(allowance(),other).inProgress());
   Controller abandoned;Driver effects;ready(effects,abandoned);
   const auto owned=start(effects,abandoned,settings(1));CHECK(drain(effects,abandoned,owned).ok());take(effects,owned);

@@ -67,6 +67,12 @@ inline const char* loopMode(LoopbackMode mode) noexcept {
   return index < sizeof(names) / sizeof(names[0]) ? names[index] : "unknown";
 }
 
+inline void loopbackFields(const LoopbackResult& loop, FeatureFields& out) {
+  out.set(" mode=%s speed_mbps=%u controls_verified=%u stopped=%u hard_exit=%u physts_valid=%u physts=%u",
+          loopMode(loop.mode), mbps(loop.speed), unsigned(loop.controlsVerified), unsigned(loop.stopped),
+          unsigned(loop.hardResetExit), unsigned(loop.phystsValid), unsigned(loop.rawPhysts));
+}
+
 inline void bistFields(const BistResult& result, FeatureFields& out, bool stale,
                        const BistSnapshot* snapshot = nullptr) {
   constexpr const char* outcomes[] = {"inconclusive", "errors_observed", "single_packet_observed", "disabled"};
@@ -364,32 +370,6 @@ Status diagnosticFeature(Access& io, Feature feature, const FeatureArgs& args, F
       return status;
     }
     default: return Status::Error(Err::UNSUPPORTED, "Unknown diagnostic feature");
-  }
-}
-
-/// @brief Serialize per-operation diagnostic evidence, including partial results.
-/// @param[in] feature Command that started this operation.
-/// @param[in] result Frozen result for that operation token.
-/// @param[out] out Bounded extra machine fields. The shared record owns status and OP-9 debt.
-inline void diagnosticResult(Feature feature, const OperationResult& result, FeatureFields& out) {
-  using namespace diagnostic_detail;
-  switch (feature) {
-    case Feature::LOOPBACK_START: case Feature::LOOPBACK_STOP: {
-      const auto& loop = result.loopback;
-      out.set(" mode=%s speed_mbps=%u controls_verified=%u stopped=%u hard_exit=%u physts_valid=%u physts=%u",
-              loopMode(loop.mode), mbps(loop.speed), unsigned(loop.controlsVerified), unsigned(loop.stopped),
-              unsigned(loop.hardResetExit), unsigned(loop.phystsValid), unsigned(loop.rawPhysts));
-      break;
-    }
-    case Feature::BIST_START: case Feature::BIST_READ: case Feature::BIST_STOP:
-      bistFields(result.bist, out, feature != Feature::BIST_READ || !result.bist.measurementValid);
-      break;
-    case Feature::CABLE_START: case Feature::CABLE_RAW: case Feature::CABLE_READ: case Feature::CABLE_STOP:
-    case Feature::CABLE_AUTORUN_READ: cableFields(result.cable, out); break;
-    case Feature::CABLE_AUTORUN_CONFIGURE: autorunFields(result.cableAutorun, out); break;
-    case Feature::COMPLIANCE_START: case Feature::COMPLIANCE_STOP: case Feature::COLLISION_START:
-    case Feature::COLLISION_STOP: case Feature::CALIBRATION_RECOVER: electricalFields(result.electrical, out); break;
-    default: break;
   }
 }
 

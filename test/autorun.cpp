@@ -106,7 +106,18 @@ Status drain(Driver& d, Controller& b, OperationToken t) {
   for(unsigned n=0;n<512U && s.inProgress();++n) s=poll(d,b,t);
   CHECK(!s.inProgress()); return s;
 }
-OperationResult take(Driver& d, OperationToken t) { OperationResult r; CHECK(d.takeResult(t,r).ok()); return r; }
+struct CableDelivery : OperationResult {
+  CableResult cable{};
+  CableAutorunSnapshot cableAutorun{};
+};
+CableDelivery take(Driver& driver, OperationToken token) {
+  CableDelivery result;
+  OperationResultOutputs outputs;
+  outputs.cable = &result.cable;
+  outputs.cableAutorun = &result.cableAutorun;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void ready(Driver& d, Controller& b) {
   CHECK(d.bind(b.config()).ok()); OperationToken t;
   CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress()); CHECK(drain(d,b,t).ok()); take(d,t);

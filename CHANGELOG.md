@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reduce the caller's common operation result to 224 bytes on Windows x64
+  and 192 bytes on ESP32-P4. Migrate reads of embedded feature fields to
+  `takeResult(token, result, outputs)` with caller-owned typed destinations.
+  The same take delivers frozen feature evidence and the common outcome.
+
 - Give four ESP-IDF link observation failures stable numeric reasons. The
   shared CLI exposes the cached reason and owner stop obligation through
   `cached observation`. The Doxygen checker also verifies rendered enum values

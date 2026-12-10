@@ -59,20 +59,19 @@ inline DP8382x::ConfigureOptions nullPageExchange() noexcept {
 // when valid. maxFrames is a slice, so a short slice yields before a whole batch.
 inline DP8382x::Status pollConfiguration(DP8382x::DP8382x& phy,
                                         ConfigureAttempt& attempt,
-                                        uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES) noexcept {
+                                        uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES,
+                                        const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
   if (attempt.resultAvailable) { return attempt.result.status; }
   const auto status = phy.pollOperation(attempt.token, maxFrames);
   if (status.is(DP8382x::Err::IN_PROGRESS)) { return status; }
-  DP8382x::OperationResult result;
-  const auto taken = phy.takeResult(attempt.token, result);
+  const auto taken = phy.takeResult(attempt.token, attempt.result, outputs);
   if (!taken.ok()) { return taken; } // A stale token is not this attempt's result.
-  attempt.result = result;
   attempt.resultAvailable = true;
-  return result.status;
+  return attempt.result.status;
 }
 
 // After resultAvailable, inspect result.status before consuming its ordinary
-// outcome; partial evidence and nextPage flags remain diagnostic on failure.
+// outcome; partial evidence and any selected nextPage flags remain diagnostic on failure.
 // If cleanupOwed is true, retain this ConfigureAttempt and use a separate
 // InitializeAttempt from Initialize.h with a fresh budget. Never replace the
 // original failure with restoration success. Cancellation itself performs no I/O.

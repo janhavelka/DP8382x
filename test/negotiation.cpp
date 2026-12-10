@@ -227,9 +227,14 @@ Status drain(Driver& driver, Controller& bus, OperationToken token, unsigned lim
   CHECK(!status.is(Err::IN_PROGRESS));
   return status;
 }
-OperationResult take(Driver& driver, OperationToken token) {
-  OperationResult result;
-  CHECK(driver.takeResult(token, result).ok());
+struct NegotiationDelivery : OperationResult {
+  NextPageResult nextPage{};
+};
+NegotiationDelivery take(Driver& driver, OperationToken token) {
+  NegotiationDelivery result;
+  OperationResultOutputs outputs;
+  outputs.nextPage = &result.nextPage;
+  CHECK(driver.takeResult(token, result, outputs).ok());
   return result;
 }
 void initialize(Driver& driver, Controller& bus, ResetKind reset = ResetKind::NONE) {
@@ -743,7 +748,13 @@ void pageFailures() {
     CHECK(driver.evidenceSnapshot().samples[static_cast<unsigned>(EvidenceSource::ANER)].samples > sampleCount);
     bus.failFrame = static_cast<int>(bus.frames);
     CHECK(drain(driver, bus, token).is(Err::MDIO_TIMEOUT));
+    // The failed data read follows a destructive ANER event. Invalidation while
+    // the token is pending changes the current barrier but not the receipt.
+    const auto frames = bus.frames;
+    CHECK(driver.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
+    CHECK(!driver.operationSnapshot().cleanupOwed);
     const auto result = take(driver, token);
+    CHECK(result.status.is(Err::MDIO_TIMEOUT) && result.token.value == token.value && bus.frames == frames);
     CHECK(result.nextPage.pagePayloadMissing && result.nextPage.receivedPages == 1);
     CHECK(!result.nextPage.pages[0].valid);
     CHECK(result.cleanupOwed && result.nextPage.npMayRemainSet);

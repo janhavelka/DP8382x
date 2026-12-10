@@ -117,11 +117,20 @@ void pollOne(Driver& d, Bus& b, OperationToken t) {
   if (op.busQuietValid) b.now = std::max(b.now,op.busQuietUntilUs);
   d.pollOperation(t);
 }
-OperationResult finish(Driver& d, Bus& b, OperationToken t) {
+struct DiagnosticDelivery : OperationResult {
+  BistResult bist{};
+  LoopbackResult loopback{};
+};
+DiagnosticDelivery finish(Driver& d, Bus& b, OperationToken t) {
   for (unsigned n = 0; n < 400 && d.operationSnapshot().state == OperationState::RUNNING; ++n) {
     pollOne(d,b,t);
   }
-  OperationResult r; CHECK(d.takeResult(t,r).ok()); return r;
+  DiagnosticDelivery result;
+  OperationResultOutputs outputs;
+  outputs.bist = &result.bist;
+  outputs.loopback = &result.loopback;
+  CHECK(d.takeResult(t, result, outputs).ok());
+  return result;
 }
 void ready(Driver& d, Bus& b, Variant grade, unsigned role = 0, bool optical = false) {
   CHECK(d.bind(b.board(grade,role,optical)).ok());

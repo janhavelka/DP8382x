@@ -232,7 +232,7 @@ def validate_expected_identity(expected: dict[str, object]) -> None:
 
 
 def observed_identity(record: Record) -> dict[str, object]:
-    """Copy the identity stated on the wire without assigning verification strength."""
+    """Copy the wire identity and mark its firmware revision unverified."""
     fields = record.fields
     if (fields.get("cmd") not in {"session", "version", "local.board"} or
             fields.get("primary") != "OK" or fields.get("state") != "terminal"):

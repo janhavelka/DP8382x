@@ -68,6 +68,8 @@ before enabling either application on a fixture.
   users. The application supplies pins, clocks, timing, scheduling and recovery.
 - [API contracts](docs/api-contracts.md) and [architecture](docs/architecture.md)
   describe callback lifetimes, live and cached results, and finite operations.
+  A terminal take copies the common result. Supply `OperationResultOutputs`
+  to keep selected feature evidence, including partial reads on failure.
   The [native guide](docs/esp-idf.md) covers SDK timing and retained RX resources.
   On ESP-IDF, `cached observation` reports the last native link query and whether
   the owner must stop, without reading the PHY.

@@ -130,7 +130,12 @@ class Session:
         self.issued += 1
 
     def accept(self, record):
-        """Accept one decoded record, or reject it before changing case evidence."""
+        """Correlate one decoded record with the outstanding command.
+
+        On ProtocolError, stop the session. A rejected handshake can retain the
+        observed identity, and a rejected record can advance clock history.
+        Only a correlated terminal appends a Response.
+        """
         check_payload(record, self.identity.get("variant"))
         if self.identity.get("medium") == "fiber" and record.primary == "OK":
             if record.cmd == "cached.link" and record.fields.get("change_tracked") != "0":

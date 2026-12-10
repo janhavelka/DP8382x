@@ -123,16 +123,6 @@ private:
     return status;
   }
 
-  static Status take(EspIdf::Phy& phy, OperationToken token, Feature feature, Receipt& receipt) {
-    OperationResult result{};
-    const auto taken = phy.takeResult(token, result);
-    if (taken.ok()) {
-      owner_detail::copyOperationResult(result, receipt);
-      if (feature != Feature::NONE) owner_detail::describeFeatureResult(feature, result, receipt.featureFields);
-    }
-    return taken;
-  }
-
   static Status raw(EspIdf::Phy& phy, const Request& request, Receipt& receipt) {
     EspIdf::RawBatchReceipt evidence{};
     const auto& budget = request.budget.io;
@@ -223,7 +213,7 @@ private:
       case Action::START_INITIALIZE: return phy.startInitialize({request.reset, request.functionalMode, request.rxClock}, request.budget, receipt.token);
       case Action::POLL: return phy.pollOperation(request.token, request.budget.io.maxFrames);
       case Action::CANCEL: return phy.cancel(request.token);
-      case Action::TAKE: return take(phy, request.token, request.feature, receipt);
+      case Action::TAKE: return owner_detail::takeOperationResult(phy, request.token, request.feature, receipt);
       case Action::FEATURE: return owner_detail::executeFeature(phy, request, receipt, bridge.featureAttestation, bridge.context);
       case Action::OBSERVE_LINK: return phy.readLinkStatus(receipt.link, request.budget.io);
       case Action::ABANDON:

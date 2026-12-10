@@ -136,7 +136,16 @@ Status poll(Driver& d,Controller& b,OperationToken t,uint32_t slice=MAX_BATCH_FR
 Status drain(Driver& d,Controller& b,OperationToken t) {
   Status s={Err::IN_PROGRESS,0,"Pending"};for(unsigned n=0;n<512U && s.inProgress();++n)s=poll(d,b,t);CHECK(!s.inProgress());return s;
 }
-OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
+struct AnalogDelivery : OperationResult {
+  AnalogSnapshot analog{};
+};
+AnalogDelivery take(Driver& driver, OperationToken token) {
+  AnalogDelivery result;
+  OperationResultOutputs outputs;
+  outputs.analog = &result.analog;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void initialized(Driver& d,Controller& b) {
   b.words[23]=b.boardInterface==MacInterface::MII?0x0041:0x0061;
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());
@@ -159,7 +168,7 @@ OperationToken start(Driver& d,Controller& b,const AnalogSettings& s) {
   if(!status.inProgress())std::fprintf(stderr,"analog start %d/%d: %s\n",static_cast<int>(status.code),status.detail,status.msg);
   CHECK(status.inProgress() && b.frames==frames && b.clocks==clocks);return t;
 }
-OperationResult configured(Driver& d,Controller& b,const AnalogSettings& s) {
+AnalogDelivery configured(Driver& d,Controller& b,const AnalogSettings& s) {
   const auto t=start(d,b,s);const auto status=drain(d,b,t);
   if(!status.ok())std::fprintf(stderr,"analog finish %d/%d: %s\n",static_cast<int>(status.code),status.detail,status.msg);
   CHECK(status.ok());const auto r=take(d,t);

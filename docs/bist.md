@@ -102,7 +102,7 @@ read's bit 15 is a counter MSB, never a command-completion flag. The library doe
 not poll it clear or invent a write-zero unlatch protocol. Baseline raw data is
 retained by the collector but cannot satisfy the current typed acquisition.
 
-`OperationResult::bist` retains each successfully returned status/counter word
+The caller selects `OperationResultOutputs::bist` to retain each successfully returned status/counter word
 even if a later frame, release or timestamp check fails. `measurementValid` means
 a complete successful raw acquisition in this session. It is separate from
 `counterValid`, time validity, operation Status, test outcome and restoration.

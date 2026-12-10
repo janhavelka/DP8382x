@@ -47,10 +47,13 @@ inline DP8382x::Status beginInitialization(DP8382x::DP8382x& phy,
 // return to the application's scheduler; operationSnapshot().nextPollAtUs, when
 // valid, is the earliest next action, not a promise that the owner runs then.
 // maxFrames is a slice: the driver yields before any batch that cannot fit.
+// Supply the desired feature destinations on each turn. The terminal take fills
+// them once. Later polls of this attempt only return its saved operation status.
 inline DP8382x::Status pollInitialization(DP8382x::DP8382x& phy,
                                           InitializeAttempt& attempt,
                                           SharedMdioQuiet& sharedQuiet,
-                                          uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES) noexcept {
+                                          uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES,
+                                          const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
   if (attempt.resultAvailable) { return attempt.result.status; }
   if (attempt.reset == DP8382x::ResetKind::HARD &&
       !attempt.hardCommandPhaseSeen &&
@@ -69,17 +72,15 @@ inline DP8382x::Status pollInitialization(DP8382x::DP8382x& phy,
   if (phy.transportSnapshot().clockInvalid) sharedQuiet.unanchored = true;
   if (status.is(DP8382x::Err::IN_PROGRESS)) { return status; }
   // A token/lifetime rejection must not be presented as this operation's result.
-  DP8382x::OperationResult result;
-  const auto taken = phy.takeResult(attempt.token, result);
+  const auto taken = phy.takeResult(attempt.token, attempt.result, outputs);
   if (!taken.ok()) { return taken; }
-  attempt.result = result;
   attempt.resultAvailable = true;
-  if (result.reset == DP8382x::ResetKind::HARD &&
-      (result.mutationAttempted || result.mutationPossible)) {
+  if (attempt.result.reset == DP8382x::ResetKind::HARD &&
+      (attempt.result.mutationAttempted || attempt.result.mutationPossible)) {
     if (snapshot.busQuietValid) attempt.hardFloorCaptured = true;
     if (!attempt.hardFloorCaptured) sharedQuiet.unanchored = true;
   }
-  return result.status;
+  return attempt.result.status;
 }
 
 // When restoration fails, keep both InitializeAttempt values. The owner closes

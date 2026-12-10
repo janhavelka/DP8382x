@@ -533,8 +533,11 @@ void timing() {
     CHECK(!drain(driver, bus, failing).ok());
     const auto result = take(driver, failing);
     CHECK(result.commandAccepted && result.cleanupOwed);
-    if (late) CHECK(result.late && driver.operationSnapshot().busQuietValid);
-    else {
+    if (late) {
+      CHECK(result.late && driver.operationSnapshot().busQuietValid);
+      CHECK(result.failingBatch.returnedAtValid && result.failingBatch.returnedAtUs == bus.now);
+    } else {
+      CHECK(!result.failingBatch.returnedAtValid && result.failingBatch.returnedAtUs == 0);
       CHECK(result.clockInvalid && !driver.operationSnapshot().busQuietValid);
       uint16_t word = 0xCAFE;
       CHECK(driver.readClause22(2, word, {100000, 1}).detail == static_cast<int32_t>(ConfigDetail::CLOCK_CONTRACT));

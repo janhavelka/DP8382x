@@ -59,8 +59,10 @@ The [typed diagnostic CLI](cli.md#typed-diagnostics) exposes manual recipe and r
 `startCableTest`, `startCableAcquire` and `stopCableTest` use the existing
 operation slot, terminal MDIO batches and application owner. Admission calls
 neither the clock nor the bus. Poll at most one complete batch per owner turn;
-consume each retained result before admitting another operation. `cableSnapshot()`
-copies evidence without I/O. These diagnostic operations are RAW transport
+consume each retained result before admitting another operation. To keep the
+measurement, set `OperationResultOutputs::cable` to a caller-owned `CableResult`
+for the terminal take. Keep that value across the separate stop or restoration
+attempt. `cableSnapshot()` copies the current session evidence without I/O. These diagnostic operations are RAW transport
 activity, separate from managed health and chip event/error counts.
 
 Start requires exact accepted DP83826I identity, initialization and a VERIFIED

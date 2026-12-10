@@ -406,9 +406,9 @@ static bool configurationExamples() noexcept {
   loopOptions.mode = DP8382x::LoopbackMode::PCS_INPUT;
   loopOptions.speed = DP8382x::LinkSpeed::MBPS_10;
   loopOptions.maintenanceAdmitted = true;
-  const auto runLoop = [&](LoopbackAttempt& attempt) {
+  const auto runLoop = [&](LoopbackAttempt& attempt, const DP8382x::OperationResultOutputs& outputs = {}) {
     for (unsigned turn = 0; turn < 100 && !attempt.resultAvailable; ++turn) {
-      pollLoopback(phy, attempt, quiet);
+      pollLoopback(phy, attempt, quiet, DP8382x::MAX_BATCH_FRAMES, outputs);
       const auto pending = phy.operationSnapshot();
       if (pending.nextPollValid && pending.nextPollAtUs > controller.timeUs) controller.timeUs = pending.nextPollAtUs;
       if (pending.busQuietValid && pending.busQuietUntilUs > controller.timeUs) controller.timeUs = pending.busQuietUntilUs;
@@ -427,18 +427,24 @@ static bool configurationExamples() noexcept {
       !phy.operationSnapshot().temporaryMayBeActive) return false;
   controller.failVodWrite = false; // Explicit new owner decision, separate retained result.
   LoopbackAttempt stopRetry;
+  DP8382x::LoopbackResult stopRetryEvidence;
+  DP8382x::OperationResultOutputs stopRetryOutputs;
+  stopRetryOutputs.loopback = &stopRetryEvidence;
   if (!beginLoopbackStop(phy, {{100000, 128}, 1000, 20}, stopRetry).inProgress() ||
-      !runLoop(stopRetry) || !stopRetry.result.status.ok() || !stopRetry.result.loopback.stopped ||
+      !runLoop(stopRetry, stopRetryOutputs) || !stopRetry.result.status.ok() || !stopRetryEvidence.stopped ||
       !failedStop.result.status.is(DP8382x::Err::MDIO_TIMEOUT) ||
       phy.operationSnapshot().temporaryMayBeActive || phy.operationSnapshot().cleanupOwed) return false;
   DP8382x::BistOptions bistOptions;
   bistOptions.loopback.maintenanceAdmitted = true;
   BistAttempt bistStart, acquisition, bistStop;
+  DP8382x::BistResult acquisitionEvidence;
+  DP8382x::OperationResultOutputs acquisitionOutputs;
+  acquisitionOutputs.bist = &acquisitionEvidence;
   if (!beginBist(phy, bistOptions, {{100000, 128}, 1000, 20}, bistStart).inProgress() ||
       !runLoop(bistStart) || !bistStart.result.status.ok()) return false;
   if (!acquireBist(phy, {}, {{100000, 16}, 1000, 20}, acquisition).inProgress() ||
-      !runLoop(acquisition) || !acquisition.result.status.ok() || !acquisition.result.bist.measurementValid ||
-      acquisition.result.bist.outcome != DP8382x::BistOutcome::INCONCLUSIVE) return false;
+      !runLoop(acquisition, acquisitionOutputs) || !acquisition.result.status.ok() || !acquisitionEvidence.measurementValid ||
+      acquisitionEvidence.outcome != DP8382x::BistOutcome::INCONCLUSIVE) return false;
   // Two independent rendering consumers copy the same acquisition without I/O.
   const auto framesBeforeViews = controller.frames;
   const auto firstBistView = phy.bistSnapshot(), secondBistView = phy.bistSnapshot();
@@ -446,7 +452,7 @@ static bool configurationExamples() noexcept {
       firstBistView.stale || controller.frames != framesBeforeViews) return false;
   if (!endBist(phy, {{100000, 128}, 1000, 20}, bistStop).inProgress() ||
       !runLoop(bistStop) || !bistStop.result.status.ok() || !bistStop.result.persistentRestored ||
-      !acquisition.result.bist.measurementValid || !phy.bistSnapshot().stale) return false;
+      !acquisitionEvidence.measurementValid || !phy.bistSnapshot().stale) return false;
   return forced.resultAvailable && forced.result.status.ok() &&
       controller.anar == 0x0101 && controller.bmcr == 0x2100 &&
       controller.cr1 == 0x0020 && controller.phycr == 0 && controller.vodWrites == 6 &&

@@ -161,8 +161,15 @@ Status drain(Driver& driver, Controller& bus, OperationToken token) {
   }
   CHECK(!status.inProgress()); return status;
 }
-OperationResult take(Driver& driver, OperationToken token) {
-  OperationResult result; CHECK(driver.takeResult(token, result).ok()); return result;
+struct BistDelivery : OperationResult {
+  BistResult bist{};
+};
+BistDelivery take(Driver& driver, OperationToken token) {
+  BistDelivery result;
+  OperationResultOutputs outputs;
+  outputs.bist = &result.bist;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
 }
 LinkSettings profile(bool forced = false, bool fast = true, bool full = true) {
   LinkSettings s;

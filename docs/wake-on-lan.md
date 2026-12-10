@@ -4,7 +4,7 @@ The [typed control CLI](cli.md#typed-controls) exposes policy, explicit observat
 
 `startConfigureWake` admits a complete `WakeSettings` into the existing operation
 slot. Starts are bus/clock silent; the application polls with finite frame slices
-and consumes the retained `OperationResult::wake`. `acknowledgeWake` starts a
+and takes the frozen `WakeSnapshot` using `OperationResultOutputs::wake`. `acknowledgeWake` starts a
 separate operation with a separate budget/result. `readWakeStatus` acquires live
 evidence once; `wakeSnapshot` is passive. The application serializes every call
 and all participants honor complete MDIO transaction exclusion.

@@ -275,7 +275,8 @@ void admission() {
   CHECK(bus.clocks == 0 && bus.calls == 0);
   CHECK(driver.cancel(active).ok());
   CHECK(driver.startInitialize({}, budget(), token).detail == static_cast<int32_t>(BusyDetail::RESULT_PENDING));
-  take(driver, active);
+  const auto cancelled = take(driver, active);
+  CHECK(!cancelled.failingBatch.returnedAtValid && cancelled.failingBatch.returnedAtUs == 0);
 
   // Poll slices yield without splitting the four-frame indirect batch.
   const auto sliced = start(driver);

@@ -103,14 +103,15 @@ OperationBudget budget() noexcept { return {{1000000, 2048}, 10, 8}; }
 
 // Finite simulated owner turns. A real application schedules each turn instead
 // of advancing this fake clock. The same loop drives initialization and capture.
-bool finish(Driver& phy, Controller& bus, CableAttempt& attempt, SharedMdioQuiet& quiet) noexcept {
+bool finish(Driver& phy, Controller& bus, CableAttempt& attempt, SharedMdioQuiet& quiet,
+            const OperationResultOutputs& outputs = {}) noexcept {
   for (unsigned turn = 0; turn < 256 && !attempt.resultAvailable; ++turn) {
     const auto state = phy.operationSnapshot();
     if (state.nextPollValid && bus.now < state.nextPollAtUs) bus.now = state.nextPollAtUs;
     if (bus.now < quiet.untilUs) bus.now = quiet.untilUs;
     if (!quiet.canIssue(bus.now)) return false;
     const auto before = bus.callbacks;
-    const auto status = pollCableCapture(phy, attempt, quiet);
+    const auto status = pollCableCapture(phy, attempt, quiet, MAX_BATCH_FRAMES, outputs);
     if (bus.callbacks > before + 1U || bus.locked) return false;
     if (!status.inProgress()) return status.ok() && attempt.resultAvailable;
     ++bus.now;
@@ -136,29 +137,38 @@ int main() {
   // disable for manual handoff. This host model has no physical link-down event.
   CableAutorunOptions autorun; autorun.enabled = true; autorun.maintenanceAdmitted = true;
   CableAttempt policy;
+  CableAutorunSnapshot policyEvidence;
+  OperationResultOutputs policyOutputs;
+  policyOutputs.cableAutorun = &policyEvidence;
   if (!configureCableAutorun(phy, autorun, budget(), policy).inProgress() ||
-      !finish(phy, bus, policy, quiet)) return 13;
-  if ((bus.words[9] & 0x0100U) == 0U || !policy.result.cableAutorun.observed ||
-      policy.result.cableAutorun.trust != ConfigurationTrust::VERIFIED || bus.triggers != 0U) return 14;
+      !finish(phy, bus, policy, quiet, policyOutputs)) return 13;
+  if ((bus.words[9] & 0x0100U) == 0U || !policyEvidence.observed ||
+      policyEvidence.trust != ConfigurationTrust::VERIFIED || bus.triggers != 0U) return 14;
   const auto policyCalls = bus.callbacks, policyClocks = bus.clockCalls;
   const auto policyOne = phy.cableAutorunSnapshot(), policyTwo = phy.cableAutorunSnapshot();
   if (!policyOne.desired || !policyTwo.observed || bus.callbacks != policyCalls || bus.clockCalls != policyClocks) return 15;
   CableAttempt observation;
+  CableResult observationEvidence;
+  OperationResultOutputs observationOutputs;
+  observationOutputs.cable = &observationEvidence;
   if (!acquireCableAutorun(phy, budget(), observation).inProgress() ||
-      !finish(phy, bus, observation, quiet)) return 16;
+      !finish(phy, bus, observation, quiet, observationOutputs)) return 16;
   if (bus.callbacks != policyCalls + 5U || bus.triggers != 0U || bus.hardResets != 0U ||
-      !observation.result.cable.complete || !observation.result.cable.stale ||
-      !observation.result.cable.autorun || observation.result.cable.statusChanged ||
-      !observation.result.cable.samples[0].index.valid ||
-      observation.result.cable.samples[0].freshnessObserved) return 17;
+      !observationEvidence.complete || !observationEvidence.stale ||
+      !observationEvidence.autorun || observationEvidence.statusChanged ||
+      !observationEvidence.samples[0].index.valid ||
+      observationEvidence.samples[0].freshnessObserved) return 17;
   CableDiagnosis autorunSentinel; autorunSentinel.metres = 777;
-  if (interpretCable(observation.result.cable, 4.6, autorunSentinel).ok() || autorunSentinel.metres != 777) return 18;
+  if (interpretCable(observationEvidence, 4.6, autorunSentinel).ok() || autorunSentinel.metres != 777) return 18;
   autorun.enabled = false;
   CableAttempt handoff;
+  CableAutorunSnapshot handoffEvidence;
+  OperationResultOutputs handoffOutputs;
+  handoffOutputs.cableAutorun = &handoffEvidence;
   if (!configureCableAutorun(phy, autorun, budget(), handoff).inProgress() ||
-      !finish(phy, bus, handoff, quiet)) return 19;
-  if ((bus.words[9] & 0x0100U) != 0U || handoff.result.cableAutorun.observed ||
-      handoff.result.cableAutorun.trust != ConfigurationTrust::VERIFIED) return 20;
+      !finish(phy, bus, handoff, quiet, handoffOutputs)) return 19;
+  if ((bus.words[9] & 0x0100U) != 0U || handoffEvidence.observed ||
+      handoffEvidence.trust != ConfigurationTrust::VERIFIED) return 20;
 
   // This host-only permission models an admitted board; no real IRQ wire is assumed.
   InterruptSettings irq; irq.maintenanceAdmitted = irq.pinAvailable = true;
@@ -184,24 +194,31 @@ int main() {
   settings.controls.channel = CableChannel::B_TO_A;
   settings.maintenanceAdmitted = settings.peerQuiet = settings.allowHardResetExit = true;
   CableAttempt capture;
+  CableResult captureEvidence;
+  OperationResultOutputs captureOutputs;
+  captureOutputs.cable = &captureEvidence;
   if (!beginCableCapture(phy, settings, budget(), capture).inProgress() ||
-      !finish(phy, bus, capture, quiet)) return 4;
-  const auto& row = capture.result.cable.samples[0];
-  if (!capture.result.cable.complete || !row.index.valid || row.index.raw != 21 ||
+      !finish(phy, bus, capture, quiet, captureOutputs)) return 4;
+  const auto& row = captureEvidence.samples[0];
+  if (!capture.result.failingBatch.returnedAtValid || capture.result.failingBatch.returnedAtUs != bus.now ||
+      !captureEvidence.complete || !row.index.valid || row.index.raw != 21 ||
       !row.amplitude.valid || row.amplitude.raw != 34 || !row.peak.valid || row.peak.raw != 0x0800) return 5;
   const auto reads = bus.callbacks, clocks = bus.clockCalls;
   const auto viewOne = phy.cableSnapshot(), viewTwo = phy.cableSnapshot();
   if (!viewOne.result.complete || !viewTwo.result.complete || bus.callbacks != reads || bus.clockCalls != clocks) return 6;
   CableDiagnosis sentinel; sentinel.metres = 999;
-  if (interpretCable(capture.result.cable, 4.6, sentinel).ok() || sentinel.metres != 999) return 7;
+  if (interpretCable(captureEvidence, 4.6, sentinel).ok() || sentinel.metres != 999) return 7;
 
   CableAttempt reread;
   if (!reacquireCableCapture(phy, budget(), reread).inProgress() || !finish(phy, bus, reread, quiet) || bus.triggers != 1U) return 8;
   CableAttempt restoration;
-  if (!stopCableCapture(phy, budget(), restoration).inProgress() || !finish(phy, bus, restoration, quiet)) return 9;
-  if (!restoration.result.persistentRestored || !restoration.result.cable.stopped ||
+  CableResult restorationEvidence;
+  OperationResultOutputs restorationOutputs;
+  restorationOutputs.cable = &restorationEvidence;
+  if (!stopCableCapture(phy, budget(), restoration).inProgress() || !finish(phy, bus, restoration, quiet, restorationOutputs)) return 9;
+  if (!restoration.result.persistentRestored || !restorationEvidence.stopped ||
       phy.operationSnapshot().cleanupOwed || bus.hardResets != 1U || bus.violated || !phy.isInitialized()) return 10;
-  if (!capture.result.cable.complete || capture.result.cable.stale || !capture.result.cleanupOwed) return 11;
+  if (!captureEvidence.complete || captureEvidence.stale || !capture.result.cleanupOwed) return 11;
   const auto replayed = phy.cableAutorunSnapshot();
   if (!replayed.desiredValid || replayed.desired || replayed.observed ||
       replayed.trust != ConfigurationTrust::VERIFIED || (bus.words[9] & 0x0100U) != 0U) return 21;
@@ -210,13 +227,19 @@ int main() {
   PowerSettings power; power.activeSleep = true;
   power.maintenanceAdmitted = power.managementClockAvailable = power.clockLossApproved = true;
   PowerAttempt sleepPolicy;
+  PowerSnapshot sleepPolicyEvidence;
+  OperationResultOutputs sleepPolicyOutputs;
+  sleepPolicyOutputs.power = &sleepPolicyEvidence;
   if (!beginPowerPolicy(phy,power,budget(),sleepPolicy).inProgress()) return 30;
-  if (!finish(phy,bus,sleepPolicy,quiet)) return 35;
-  if (sleepPolicy.result.power.state != PowerState::NORMAL_INDICATED) return 36;
+  if (!finish(phy, bus, sleepPolicy, quiet, sleepPolicyOutputs)) return 35;
+  if (sleepPolicyEvidence.state != PowerState::NORMAL_INDICATED) return 36;
   power.request = PowerRequest::IEEE_POWER_DOWN; power.disablePll = true;
   PowerAttempt down;
-  if (!beginPowerPolicy(phy,power,budget(),down).inProgress() || !finish(phy,bus,down,quiet) ||
-      !down.result.power.requestedPowerDown || (bus.words[17]&0x8000U)==0U) return 31;
+  PowerSnapshot downEvidence;
+  OperationResultOutputs downOutputs;
+  downOutputs.power = &downEvidence;
+  if (!beginPowerPolicy(phy,power,budget(),down).inProgress() || !finish(phy, bus, down, quiet, downOutputs) ||
+      !downEvidence.requestedPowerDown || (bus.words[17]&0x8000U)==0U) return 31;
   power.request = PowerRequest::NORMAL; power.disablePll = false;
   PowerAttempt wake;
   if (!beginPowerPolicy(phy,power,budget(),wake).inProgress() || !finish(phy,bus,wake,quiet)) return 32;

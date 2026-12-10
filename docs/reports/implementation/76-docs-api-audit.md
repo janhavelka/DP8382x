@@ -109,7 +109,7 @@ Logs are in `build/p76-b` and `build/p76-b-doxy`.
 - **Remote CI NOT RUN for 76.** Prompt 71's six hosted jobs passed for `9dbea9972dc41058bcfbad81177cd6cb1544c27b` in run 47338367682, attempt 1. [CI checkpoint](71-ci-checkpoint.md#phase-d-final-verification)
 - **Physical NOT RUN (0 cases).** The identified assembly, electrically verified board, matched image/console and cold-boot grant remain outstanding. Q4 requires that boot, released LEDs, replayable acquisition, decoded MDIO and restoration authorization. All thirteen decisions remain open, including Q14 optical and Q15 RMII. Original DP83826 SFD configuration needs exact-part TI clarification. Native reusable teardown still needs RX quiescence proof.
 
-### Remaining phase b work
+### Handoff from the first phase b checkpoint
 
 Compact the retained result toward 256 bytes with explicit host/target ceilings.
 The freeze in `_finishOperation`, including shared restoration tails and
@@ -121,3 +121,137 @@ example. Complete the exported declaration and procedure-comment walk,
 including the Python session/protocol/artifact contracts. Repeat affected
 SDK/package links and strict documentation checks on that interface. Phase c
 review and final wrapper acceptance follow the finished implementation.
+
+## Compact result checkpoint, 10 December 2026
+
+The wrapper synchronized the previous edit at `91a45201af45344074b84f9c98dcf6154599c02c`
+at 08:52:03 Prague time. Its native receipt `20261210-084801-native-62472` passed
+656/656 on the preceding edit based on `c1e2633`. The measurements and focused
+checks below used the new working tree based on `91a4520`.
+
+### What the owner retains
+
+The common `OperationResult` carries the status, token, identity, raw straps,
+configuration mismatch, mutation and cleanup evidence, pre-write settings and
+last or failing batch. The batch records the raw post-callback sample in
+microseconds when valid. Cancelling before the first callback produces no
+sample. A regressed clock invalidates that batch timestamp. A late return on
+a valid clock retains its time and deadline violation.
+
+The driver keeps the existing single operation slot. It holds a full frozen
+set for the pending token because one restoration can touch several features,
+and live snapshots may go stale before delivery. The size reduction applies
+to caller storage and the result copy. The pending slot still reserves space
+for large measurements. The owner selects the `OperationResultOutputs` it
+needs at take time. Neither callbacks nor deferred writes to caller buffers
+are involved. Rejected takes preserve the common and selected outputs.
+A successful take of a failed operation publishes the operation error and
+each valid partial sample. Retaining those objects across a later operation
+requires only separate caller storage for the later result. The exact-part
+mode and wake-filter overloads use the same delivery path.
+
+| Object or static frame, bytes | Windows x64 GCC 15.1 | ESP32-P4 GCC 15.2 |
+| --- | ---: | ---: |
+| Common result before and after | 2,016 to 224 | 1,920 to 192 |
+| Compiled common-result ceiling | 224 | 192 |
+| Optional cable measurement | 520 | 520 |
+| Operation snapshot | 96 | 88 |
+| OwnerSession before and after | 2,136 to 344 | 2,032 to 304 |
+| `ownerPoll` static frame, `-O2` | 176 | 128 |
+
+The per-ABI static assertions in `src/DP8382x.cpp` use the measured sizes,
+both below the 256-byte target. The optional cable measurement retains all
+word validity and timestamps. The frame excludes called functions. No target
+task stack high-water mark was measured. Recompiled the guide's unchanged
+example block in `build/p76-b/owner-layout.cpp` with
+`g++ -std=c++17 -Iinclude -O2 -fstack-usage -c` and the P4 compiler with
+`@C:/esp/build/dp8382x-loop/76bb/toolchain/cxxflags -std=gnu++17 -Iinclude -O2 -fstack-usage -c`.
+The `nm -C` template symbols and compiler `.su` files are under `build/p76-b2`.
+The extracted OwnerSession harness also passed wrong-token and cancelled delivery.
+
+### Source, regressions and reproduction
+
+Two disjoint workers migrated the feature test consumers and the shared
+portable/native CLI. The lead owned the public headers, core and SDK
+implementation, portable examples, checkout consumers and integration.
+Two fresh read-only reviewers used the current model for independent
+lifetime/ABI and CLI/consumer checks. Both found no blocking defect.
+The first traced all 16 destinations through validation and the pending slot,
+inspected the compiler symbols and ran the cable lifecycle, DP83825I partial
+page, BIST acquisition-failure and cable consumer executables. The second
+compared old and new rendered fields, checked the example and both compiler
+objects. The lead added the suggested note in `Initialize.h` explaining
+that a repeat poll returns the saved status after the take has filled the
+original destinations.
+
+- **Portable feature regressions PASS.** Ninja Release, GCC 15.1,
+  `cmake -S . -B build/p76-b2-tests -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=ON`.
+  Scoped executables and final build logs are in `build/p76-b2-tests`.
+  CTest ran 144/144 with `-R '^(analog_|autorun_|bist_|cable_|eee_|electrical_|interface_|interrupt_|loopback_|negotiation_|pins_|quality_|wol_|p22_(cable($|_break_failures$)|clock$|collector$|copper_|eee$|loop_bist_|power_pins_sfd$|quality_tuning$|wol$)|p25_(core$|diagnostics$|events$|functional_modes$|negotiation_|outputs$|profiles$))'`.
+  Tests retain partial ANER evidence across external invalidation, a frozen
+  cable capture across restoration, sentinels through three rejected takes,
+  and simultaneous mode/EEE and pin/interrupt/wake evidence. Built
+  `dp8382x_operation_tests dp8382x_reset_tests` in the same directory.
+  `ctest --test-dir build/p76-b2-tests -R '^(operation_admission|reset_timing)$' --output-on-failure --no-tests=error`
+  passed 2/2 timestamp cases. The wrapper owns the standard native suite.
+- **CLI and pinned host PASS.** In `build/p76-b2-cli/portable`, CTest ran
+  `-R '^cli_(processor_(retention|routes|operation_edges)|(fiber|fixture|diagnostic|control|pin|selftest)_transcript)$'`,
+  9/9. In `build/p76-b2-cli/pinned` it ran
+  `-R '^native_cli_(admission|reconciliation|cross_entry_boundaries|link_events|lifecycle|features|feature_admission|blocked_poll)$'`,
+  8/8. In `build/p76-b2-tests/pinned` the native factory delivery test
+  passed 1/1. Pinned checks use `cmake -S test/esp_idf` with the same Release
+  profile and `-D DP8382X_PINNED_IDF_PATH=C:/esp/v6.1/esp-idf`.
+- **Portable checkout consumers PASS.** `cmake --build build/p76-b/consumer`
+  and `ctest --test-dir build/p76-b/consumer --output-on-failure --no-tests=error`
+  passed 2/2 with tests OFF in the library. The cable consumer holds the primary
+  capture through a separate HARD restoration and checks the raw return time.
+- **ESP32-P4 checkout links PASS.** Both board-disabled examples linked on
+  SDK `fff9895c82d744c7237be8847347bdd1b07c6643`, firmware `91a4520 / dirty`.
+  Reused `scripts\idf.cmd -C examples/esp_idf/<app> -B <dir> --no-ccache -D IDF_TARGET=esp32p4 -D SDKCONFIG=<dir>/sdkconfig build`,
+  the process-local ownership and clangd setup above, and `76bb` and `76bo`
+  under `C:/esp/build/dp8382x-loop`. Basic BIN, 800,032 bytes, SHA-256
+  `3e2b7437370cb9f514b64af8c0e897491bc49178bf811af286667cbb9f85c63e`.
+  Owner BIN, 674,976 bytes, SHA-256
+  `22a58833dc8f0381c086c6539dbb3d458e10e43adc1d157190a78d3b189a972a`.
+- **Python contracts PASS.** Compared `Session.issue/accept/finish`,
+  `Decoder.feed/finish`, wire identity validation, and
+  `EvidenceFiles.write/abort/finish` with their callers and tests.
+  Corrected two docstrings. A rejected handshake retains the stated identity
+  with unverified firmware strength for the failure artifact. The corresponding
+  legacy-console test asserts the observed boot, request, firmware and
+  strength. The decoder counts noise in its stream budget, closes on a
+  malformed machine record and leaves correlation to the session. Artifact
+  finalization checks the byte limit, size and digest before atomic replacement.
+  No protocol grammar or artifact schema changed. Ran
+  `python -B test/test_hil_runner.py --fixture build/p76-b2-cli/portable/test/cli/dp8382x_cli_fixture.exe -v`
+  (16/16), and `python -B -m unittest discover -s test -p <pattern> -v`
+  for `test_hil_protocol.py` (16/16) and `test_hil_artifacts.py` (12/12).
+- **Documentation PASS.** `python -B tools/check_doxygen.py` checked 328
+  generated pages and five rejected source fixtures. The checker suite
+  passed 8/8. In a separate temporary output under `build/p76-b2`, inspected
+  the common result, optional outputs and batch timing pages. The private
+  pending type is marked private in XML and has no public HTML
+  type page. Both temporary outputs were removed.
+- **Version and coverage.** `python -B scripts/generate_version.py check`
+  matched the generated release files. `python -B tools/verify_ledger.py`
+  passed. `python -B tools/verify_references.py` verified 29 vendor artifacts,
+  27 extracts and 2,761 local links in 299 Markdown files. `git diff --check`
+  passed. The feature guide now points to the delivery contract. No register
+  mask, procedure assignment, firmware release version or board gate changed.
+
+### Next phase b slice
+
+Finish the semantic walk of the remaining declarations in `Status.h`,
+`Config.h`, `CommandTable.h`, `DP8382x.h`, `Dp83822Cable.h`, `Fiber.h`,
+generated `Version.h` and SDK `Phy.h` against the implementation. Use the
+existing source/feature matrix and targeted regressions. Record each family's
+no-change reason or fix. Check masks, order and side-effect citations beside
+the procedures. The Python and retained-result work above provides the
+baseline for that continuation.
+
+**Exact archive consumers pending.** After the wrapper commits and synchronizes
+this interface, use the actual Git archive and `tools/check_package.py` with
+`--consumers` for extraction/relocation and `--sdk` for the archived P4
+link. The checker verifies the archive against the committed tree. Repeat
+affected checks if the source walk changes an export. Phase c and d remain
+open. Remote CI and physical qualification retain the dispositions above.

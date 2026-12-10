@@ -158,6 +158,17 @@ Status observe(Access& io, FeatureFields& out) {
   if (status.ok()) format(view, out);
   return status;
 }
+
+inline void eeeResultFields(const EeeSnapshot& eee, Variant variant, FeatureFields& out) noexcept {
+  const char* restart = "";
+  if (isA(variant)) {
+    if (eee.recipeRestartAccepted) restart = " recipe_restart=accepted";
+    else if (eee.recipeRestartPossible) restart = " recipe_restart=uncertain";
+    else if (eee.recipeRestartAttempted) restart = " recipe_restart=attempted";
+    else restart = " recipe_restart=none";
+  }
+  format(eee, out, restart);
+}
 /// @endcond
 } // namespace control_detail
 
@@ -429,29 +440,4 @@ Status controlFeature(Access& io, Feature feature, const FeatureArgs& args, Feat
   }
 }
 
-/// @brief Project only the selected control's retained operation evidence.
-/// @param[in] feature Command that started the operation, including an explicit stop.
-/// @param[in] result Delivered result, including partial effects after failure.
-/// @param[out] out Bounded feature fields. Wake match values are always omitted.
-inline void controlResult(Feature feature, const OperationResult& result, FeatureFields& out) noexcept {
-  switch (feature) {
-    case Feature::IRQ_CONFIGURE: case Feature::IRQ_TEST_START: case Feature::IRQ_TEST_STOP:
-      control_detail::format(result.interrupts, out); break;
-    case Feature::POWER_CONFIGURE: control_detail::format(result.power, out); break;
-    case Feature::EEE_CONFIGURE: {
-      const auto& eee = result.eee;
-      const char* restart = "";
-      if (isA(result.identity.declaredVariant)) {
-        if (eee.recipeRestartAccepted) restart = " recipe_restart=accepted";
-        else if (eee.recipeRestartPossible) restart = " recipe_restart=uncertain";
-        else if (eee.recipeRestartAttempted) restart = " recipe_restart=attempted";
-        else restart = " recipe_restart=none";
-      }
-      control_detail::format(eee, out, restart);
-      break;
-    }
-    case Feature::WOL_FILTER: case Feature::WOL_CONFIGURE: case Feature::WOL_ACKNOWLEDGE: control_detail::format(result.wake, out); break;
-    default: break;
-  }
-}
 } // namespace DP8382x::Cli

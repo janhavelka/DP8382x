@@ -11,6 +11,10 @@
 namespace DP8382x {
 namespace {
 
+// Keep the caller's common result within the measured storage budget on each ABI.
+static_assert(sizeof(void*) != 8 || sizeof(OperationResult) <= 224, "64-bit operation result grew");
+static_assert(sizeof(void*) != 4 || sizeof(OperationResult) <= 192, "32-bit operation result grew");
+
 Status configError(ConfigDetail detail) noexcept {
   return Status::Error(Err::INVALID_CONFIG, "Invalid binding or clock contract",
                        static_cast<int32_t>(detail));
@@ -651,12 +655,12 @@ Status DP8382x::bind(const Config& config) noexcept {
   _bist = {};
   _cable = {};
   _interrupts = {}; _interruptService = {};
-  _functionalMode = {}; _terminalMode = {};
+  _functionalMode = {};
   _power = {};
   _powerWorking = _powerTailPending = _powerVerifyOnly = _powerPreparingReset = _powerPreparationDone = false;
   _eee = {};
   _sfd = {}; _sfdWorking = _sfdPending = _sfdOwnsWake = false; _sfdMuxOwned = 0;
-  _wake = {}; _p22Wake = {}; _terminalP22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
+  _wake = {}; _p22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
   _quality = {}; _signalQuality = {}; _qualityWorking = _qualityTailPending = false;
   _vodTrimAccepted = false;
@@ -712,12 +716,12 @@ Status DP8382x::end() noexcept {
   _bist = {};
   _cable = {};
   _interrupts = {}; _interruptService = {};
-  _functionalMode = {}; _terminalMode = {};
+  _functionalMode = {};
   _power = {};
   _powerWorking = _powerTailPending = _powerVerifyOnly = _powerPreparingReset = _powerPreparationDone = false;
   _eee = {};
   _sfd = {}; _sfdWorking = _sfdPending = _sfdOwnsWake = false; _sfdMuxOwned = 0;
-  _wake = {}; _p22Wake = {}; _terminalP22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
+  _wake = {}; _p22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
   _quality = {}; _signalQuality = {}; _qualityWorking = _qualityTailPending = false;
   _vodTrimAccepted = false;
@@ -2453,7 +2457,7 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
   if (_sfdWorking && !status.ok()) { _sfd.trust = ConfigurationTrust::DIRTY; }
   _sfdWorking = false;
   _result.wake = wakeSnapshot();
-  _terminalP22Wake = _p22Wake;
+  _result.wakeFilter = _p22Wake;
   _result.pins = pinsSnapshot();
   _result.interrupts = interruptSnapshot();
   if (_cableWorking && (_cableStep == CableStep::POLICY_WRITE || _cableStep == CableStep::POLICY_VERIFY ||
@@ -2464,7 +2468,7 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
   _result.cableAutorun = _autorun;
   // A partial verification keeps its mismatch evidence separately. The error
   // that interrupts the pass remains the terminal outcome, including its detail.
-  _terminalMode = _functionalMode;
+  _result.functionalMode = _functionalMode;
   _operation.state = OperationState::RESULT_PENDING;
   _operation.phase = OperationPhase::COMPLETE;
   _operation.nextPollValid = false;
@@ -3007,7 +3011,8 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
     bool effect = false;
     for (const auto& frame : receipt.frames) { effect = effect || frame.effectPossible; }
     _result.failingBatch = {_operation.phase, frames.attempted, frames.completed, effect,
-                           status, classifyReport(receipt, frames).release, _transport.violation, _transport.late};
+                           status, classifyReport(receipt, frames).release, _transport.violation, _transport.late,
+                           !_transport.clockInvalid, _transport.clockInvalid ? 0U : _lastTimeUs};
     _result.late = _result.late || _transport.late;
     if (isDp83822(_config.variant) && !_configuring && !_featureProcedureActive() &&
         (_initStep == InitStep::SOR1 || _initStep == InitStep::RESOR1)) {
@@ -3313,17 +3318,37 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
 }
 
 Status DP8382x::takeResult(OperationToken token, OperationResult& result, Dp83822WakeSnapshot& filter) noexcept {
-  const auto status = takeResult(token, result);
-  if (status.ok()) { filter = _terminalP22Wake; }
-  return status;
+  OperationResultOutputs outputs;
+  outputs.wakeFilter = &filter;
+  return takeResult(token, result, outputs);
 }
 
 Status DP8382x::takeResult(OperationToken token, OperationResult& result) noexcept {
+  return takeResult(token, result, OperationResultOutputs{});
+}
+
+Status DP8382x::takeResult(OperationToken token, OperationResult& result, const OperationResultOutputs& outputs) noexcept {
   if (_active || _polling) { return busy(BusyDetail::OPERATION_ACTIVE); }
   const auto valid = _checkToken(token);
   if (!valid.ok()) { return valid; }
   if (_operation.state != OperationState::RESULT_PENDING) { return Status::Error(Err::RESULT_NOT_AVAILABLE, "Operation running"); }
   result = _result;
+  if (outputs.nextPage) { *outputs.nextPage = _result.nextPage; }
+  if (outputs.loopback) { *outputs.loopback = _result.loopback; }
+  if (outputs.bist) { *outputs.bist = _result.bist; }
+  if (outputs.cable) { *outputs.cable = _result.cable; }
+  if (outputs.cableAutorun) { *outputs.cableAutorun = _result.cableAutorun; }
+  if (outputs.eee) { *outputs.eee = _result.eee; }
+  if (outputs.wake) { *outputs.wake = _result.wake; }
+  if (outputs.pins) { *outputs.pins = _result.pins; }
+  if (outputs.analog) { *outputs.analog = _result.analog; }
+  if (outputs.electrical) { *outputs.electrical = _result.electrical; }
+  if (outputs.quality) { *outputs.quality = _result.quality; }
+  if (outputs.interfaceState) { *outputs.interfaceState = _result.interfaceState; }
+  if (outputs.power) { *outputs.power = _result.power; }
+  if (outputs.interrupts) { *outputs.interrupts = _result.interrupts; }
+  if (outputs.functionalMode) { *outputs.functionalMode = _result.functionalMode; }
+  if (outputs.wakeFilter) { *outputs.wakeFilter = _result.wakeFilter; }
   const bool owed = _operation.cleanupOwed;
   const bool temporary = _operation.temporaryMayBeActive;
   const auto quietUntil = _operation.busQuietUntilUs;

@@ -4,7 +4,9 @@ The [software admission table](variants.md#software-admission) identifies
 the exact grades, revisions, interfaces and media. The procedure rows give
 the implemented routes, executing tests and remaining gates. Follow the
 [hardware validation guide](hardware-validation.md) for controlled stimulus
-and measurement. The reports preserve dated results for specific revisions.
+and measurement. Terminal feature evidence in the procedure rows is delivered
+through caller-selected destinations in the [operation contract](api-contracts.md#operation-acceptance-scenarios-and-examples).
+The reports preserve dated results for specific revisions.
 
 - **Implemented.** Typed procedures own programming, readback and partial
   effects. For example, the original DP83826I/E EEE procedure owns the

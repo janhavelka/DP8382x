@@ -138,7 +138,18 @@ Status poll(Driver& d,Controller& b,OperationToken t,uint32_t slice=MAX_BATCH_FR
 Status drain(Driver& d,Controller& b,OperationToken t) {
   Status s={Err::IN_PROGRESS,0,"Pending"};for(unsigned n=0;n<512U && s.inProgress();++n)s=poll(d,b,t);CHECK(!s.inProgress());return s;
 }
-OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
+struct InterruptDelivery : OperationResult {
+  InterruptSnapshot interrupts{};
+  InterfaceSnapshot interfaceState{};
+};
+InterruptDelivery take(Driver& driver, OperationToken token) {
+  InterruptDelivery result;
+  OperationResultOutputs outputs;
+  outputs.interrupts = &result.interrupts;
+  outputs.interfaceState = &result.interfaceState;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void ready(Driver& d,Controller& b) {
   const auto mode=b.config().interface;
   b.words[23]=mode==MacInterface::RGMII?0x0241U:mode==MacInterface::RMII?0x0020U:0U;

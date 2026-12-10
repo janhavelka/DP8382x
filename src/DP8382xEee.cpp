@@ -293,9 +293,9 @@ Status DP8382x::_advanceFunctionalMode(Status status,bool called,const MdioBatch
 }
 
 Status DP8382x::takeResult(OperationToken token, OperationResult& result, FunctionalModeSnapshot& mode) noexcept {
-  const auto status = takeResult(token, result);
-  if (status.ok()) { mode = _terminalMode; }
-  return status;
+  OperationResultOutputs outputs;
+  outputs.functionalMode = &mode;
+  return takeResult(token, result, outputs);
 }
 
 Status DP8382x::_validateEee(const EeeSettings& settings) const noexcept {

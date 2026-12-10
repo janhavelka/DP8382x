@@ -35,8 +35,8 @@ void p25LoopbackVectors(bool follower) {
     options.reverseFifoDepth = entry.mode == LoopbackMode::REVERSE ? 3 : 0;
     CHECK(driver.startLoopback(options, budget(), token).inProgress());
     CHECK(drain(driver, bus, token).ok());
-    const auto on = take(driver, token);
-    CHECK(on.loopback.controlsVerified && !on.loopback.hardResetExit && on.cleanupOwed);
+    const auto on = test::takeFeature(driver, token, &OperationResultOutputs::loopback);
+    CHECK(on.evidence.controlsVerified && !on.evidence.hardResetExit && on.cleanupOwed);
     CHECK((bus.words[0] & 0x7100U) == entry.bmcr);
     CHECK((bus.words[22] & 0x705FU) == entry.biscr);
     if (entry.mode == LoopbackMode::REVERSE) CHECK((bus.words[17] & 0x300U) == 0x300U);
@@ -76,9 +76,9 @@ void p25BistVectors(bool follower) {
     CHECK((bus.words[22] & 0x705FU) == control && bus.words[27] == 255 && bus.words[28] == 0xFFFF);
     bus.bistErrors=0x7C;
     CHECK(driver.startBistAcquire({}, allowance, token).inProgress() && drain(driver, bus, token).ok());
-    const auto result=take(driver, token);
-    CHECK(result.bist.counterValid && result.bist.errorBytes==0x7C && result.bist.wrapPossible==wrap);
-    CHECK(result.bist.rawCounter == 0x7CFF && !result.bist.historyLost && bus.bistErrors==0);
+    const auto result=test::takeFeature(driver, token, &OperationResultOutputs::bist);
+    CHECK(result.evidence.counterValid && result.evidence.errorBytes==0x7C && result.evidence.wrapPossible==wrap);
+    CHECK(result.evidence.rawCounter == 0x7CFF && !result.evidence.historyLost && bus.bistErrors==0);
     // Freeze/clear succeeded, the count read failed. The previous epoch cannot
     // fill this hole, even if the application retries acquisition.
     bus.bistErrors=2;
@@ -86,8 +86,8 @@ void p25BistVectors(bool follower) {
     CHECK(poll(driver,bus,token).inProgress());
     bus.failFrame=static_cast<int>(bus.frames+1U);
     CHECK(poll(driver,bus,token).is(Err::MDIO_TIMEOUT));
-    const auto partial=take(driver,token);
-    CHECK(partial.bist.historyLost && !partial.bist.counterValid && bus.bistErrors==0);
+    const auto partial=test::takeFeature(driver, token, &OperationResultOutputs::bist);
+    CHECK(partial.evidence.historyLost && !partial.evidence.counterValid && bus.bistErrors==0);
     bus.failFrame=-1;
     CHECK(driver.stopBist(allowance, token).inProgress() && drain(driver, bus, token).ok());
     CHECK(take(driver, token).persistentRestored && bus.words[27]==0x25 && bus.words[28]==0xFDFE);
@@ -121,9 +121,9 @@ void p25CableVectors(bool follower) {
     request.controls.locationThreshold=19;
     request.controls.pulseWidth=5;
     CHECK(driver.startCableTest(request, budget(), token).inProgress() && drain(driver, bus, token).ok());
-    const auto result=take(driver, token);
-    const auto& first=result.cable.samples[0];
-    CHECK(result.cable.complete && first.triggerAccepted && first.freshnessObserved && first.failed==bus.cableFails);
+    const auto result=test::takeFeature(driver, token, &OperationResultOutputs::cable);
+    const auto& first=result.evidence.samples[0];
+    CHECK(result.evidence.complete && first.triggerAccepted && first.freshnessObserved && first.failed==bus.cableFails);
     CHECK(first.index.valid && first.index.raw==0xA5 && first.amplitude.raw==0x71 && first.peak.raw==0x0820);
     CHECK(bus.ext[0x170]==uint16_t((channel<<13U) | 0x1802U | (average<<8U) | (uint32_t{segment}<<4U)));
     CHECK(bus.ext[0x173]==0x0D07 && bus.ext[0x175]==0x1004 && bus.ext[0x176]==0x13 &&
@@ -200,7 +200,7 @@ void p25CableFaults(bool follower) {
       OperationToken token;
       CHECK(driver.startCableTest(options,budget(),token).inProgress());
       const auto status=drain(driver,bus,token);
-      const auto result=take(driver,token);
+      const auto result=test::takeFeature(driver, token, &OperationResultOutputs::cable);
       if (faultType==0) {
         CHECK(status.ok());
         frames=bus.frames-start; calls=bus.calls-startCall;
@@ -214,9 +214,9 @@ void p25CableFaults(bool follower) {
         CHECK(firstIndex<firstAmplitude && firstAmplitude<firstPeak && firstPeak<frames);
         continue;
       }
-      CHECK(status.is(faultType==1?Err::MDIO_TIMEOUT:Err::MDIO_ERROR) && !result.cable.complete);
+      CHECK(status.is(faultType==1?Err::MDIO_TIMEOUT:Err::MDIO_ERROR) && !result.evidence.complete);
       const unsigned completed=bus.frames-start-(faultType==1?1U:0U);
-      const auto& sample=result.cable.samples[0];
+      const auto& sample=result.evidence.samples[0];
       CHECK(sample.index.valid==(completed>=firstIndex));
       CHECK(sample.amplitude.valid==(completed>=firstAmplitude));
       CHECK(sample.peak.valid==(completed>=firstPeak));
@@ -240,7 +240,7 @@ void p25CableFaults(bool follower) {
   bus.words[30]=3; bus.ext[0x180]=8; bus.ext[0x185]=11; bus.ext[0x18A]=32;
   const auto start=bus.frames;
   CHECK(driver.startCableAutorunAcquire(budget(),token).inProgress() && drain(driver,bus,token).ok());
-  const auto raw=take(driver,token).cable;
+  const auto raw=test::takeFeature(driver, token, &OperationResultOutputs::cable).evidence;
   CHECK(raw.autorun && raw.complete && raw.stale && raw.samples[0].failed && !raw.samples[0].triggerAccepted);
   CHECK(raw.samples[0].index.raw==8 && raw.samples[0].amplitude.raw==11 && raw.samples[0].peak.raw==32);
   CHECK(writes(bus,start,30)==0);
@@ -264,8 +264,8 @@ void p25ElectricalVectors(bool follower) {
       const auto first=bus.frames;
       CHECK(driver.startCompliance(request,budget(),token).inProgress());
       CHECK(drain(driver,bus,token).ok());
-      const auto active=take(driver,token);
-      CHECK(active.electrical.controlsVerified && active.temporaryMayBeActive);
+      const auto active=test::takeFeature(driver, token, &OperationResultOutputs::electrical);
+      CHECK(active.evidence.controlsVerified && active.temporaryMayBeActive);
       const bool highSpeed=mode==ComplianceMode::TX100 || mode==ComplianceMode::COUNT100;
       CHECK((bus.words[0]&0xFF80U)==(highSpeed?0x2100U:0x0100U));
       CHECK(bool(bus.words[17]&0x800U)==request.scramblerBypass);
@@ -287,7 +287,8 @@ void p25ElectricalVectors(bool follower) {
       if(mode==ComplianceMode::PATTERN10) CHECK((bus.ext[0x27]&0x1FU)==(0x10U|code));
       if(mode==ComplianceMode::PRBS10) CHECK((bus.words[22]&0x705FU)==0x7001);
       CHECK(driver.stopCompliance(budget(),token).inProgress() && drain(driver,bus,token).ok());
-      CHECK(take(driver,token).electrical.stopped && bus.ext[0x428]==0 && (bus.words[17]&0x800U)==0U);
+      const auto stopped=test::takeFeature(driver, token, &OperationResultOutputs::electrical).evidence;
+      CHECK(stopped.stopped && bus.ext[0x428]==0 && (bus.words[17]&0x800U)==0U);
       CHECK(driver.startInitialize({ResetKind::NONE},budget(),token).inProgress() && drain(driver,bus,token).ok());
       CHECK(take(driver,token).persistentRestored);
     }
@@ -303,7 +304,8 @@ void p25ElectricalVectors(bool follower) {
     settings.tx10.squelchCode=static_cast<uint8_t>(code);
     OperationToken token;
     CHECK(driver.startConfigureQuality(settings,budget(),token).inProgress() && drain(driver,bus,token).ok());
-    CHECK(take(driver,token).quality.trust==ConfigurationTrust::VERIFIED);
+    const auto quality=test::takeFeature(driver, token, &OperationResultOutputs::quality).evidence;
+    CHECK(quality.trust==ConfigurationTrust::VERIFIED);
     CHECK(bus.words[0x1A]==(0x2081U|(code<<9U)));
   }
   CollisionOptions collision;
@@ -314,9 +316,11 @@ void p25ElectricalVectors(bool follower) {
   CHECK(driver.startCollisionTest(collision,budget(),token).is(Err::INVALID_CONFIG) && bus.calls==before);
   collision.registerOnly=true;
   CHECK(driver.startCollisionTest(collision,budget(),token).inProgress() && drain(driver,bus,token).ok());
-  CHECK(take(driver,token).electrical.controlsVerified && (bus.words[0]&0x80U));
+  const auto active=test::takeFeature(driver, token, &OperationResultOutputs::electrical).evidence;
+  CHECK(active.controlsVerified && (bus.words[0]&0x80U));
   CHECK(driver.stopCollisionTest(budget(),token).inProgress() && drain(driver,bus,token).ok());
-  CHECK(take(driver,token).electrical.stopped && (bus.words[0]&0x80U)==0);
+  const auto stopped=test::takeFeature(driver, token, &OperationResultOutputs::electrical).evidence;
+  CHECK(stopped.stopped && (bus.words[0]&0x80U)==0);
 }
 
 // Re-run from a fresh device for every transfer in the count ladder. A failed
@@ -342,7 +346,7 @@ void p25CountFaults(bool follower) {
       OperationToken token;
       CHECK(driver.startCompliance(request,budget(),token).inProgress());
       const auto status=drain(driver,bus,token);
-      const auto result=take(driver,token);
+      const auto result=test::takeFeature(driver, token, &OperationResultOutputs::electrical);
       if(fault==0) {
         CHECK(status.ok());
         for(unsigned i=origin;i<bus.frames;++i) {
@@ -355,12 +359,13 @@ void p25CountFaults(bool follower) {
         continue;
       }
       CHECK(status.is(perFrame?Err::MDIO_TIMEOUT:Err::MDIO_ERROR));
-      CHECK(!result.electrical.controlsVerified && result.temporaryMayBeActive && result.cleanupOwed);
+      CHECK(!result.evidence.controlsVerified && result.temporaryMayBeActive && result.cleanupOwed);
       CHECK((bus.ext[0x428]&4U)==0);
       if(perFrame) {
         bus.failFrame=-1;
         CHECK(driver.stopCompliance(budget(),token).inProgress() && drain(driver,bus,token).ok());
-        CHECK(take(driver,token).electrical.stopped && bus.ext[0x428]==0 && bus.ext[0x27]==0);
+        const auto stopped=test::takeFeature(driver, token, &OperationResultOutputs::electrical).evidence;
+        CHECK(stopped.stopped && bus.ext[0x428]==0 && bus.ext[0x27]==0);
         CHECK(driver.startInitialize({ResetKind::NONE},budget(),token).inProgress() && drain(driver,bus,token).ok());
         CHECK(take(driver,token).persistentRestored);
       }
@@ -401,12 +406,12 @@ void p25DspControls(bool follower) {
   for (size_t i=0;i<address.size()+preflight;++i) CHECK(poll(driver,bus,token).inProgress());
   bus.ext[0x308]|=0x0102U;
   CHECK(drain(driver,bus,token).ok());
-  auto result=take(driver,token);
-  CHECK(result.analog.trust==ConfigurationTrust::VERIFIED && (result.analog.validMask&0xFE0U)==0xFE0);
+  auto result=test::takeFeature(driver, token, &OperationResultOutputs::analog);
+  CHECK(result.evidence.trust==ConfigurationTrust::VERIFIED && (result.evidence.validMask&0xFE0U)==0xFE0);
   for (size_t i=0;i<address.size();++i) {
     const uint16_t other=i==0?0x0B12:0x0A12;
     const auto expected=static_cast<uint16_t>((other&~masks[i])|values[i]);
-    CHECK(bus.ext[address[i]]==expected && result.analog.raw[5+i]==expected);
+    CHECK(bus.ext[address[i]]==expected && result.evidence.raw[5+i]==expected);
     const auto rowCall=firstCall+1U+static_cast<unsigned>(address.size()+2U*i);
     const auto frame=bus.firstFrame[rowCall];
     CHECK(bus.firstFrame[rowCall+1U]-frame==5);
@@ -429,7 +434,8 @@ void p25DspControls(bool follower) {
       CHECK(!driver.startConfigureAnalog(settings,budget(),token).ok());
     } else {
       CHECK(driver.startConfigureAnalog(settings,budget(),token).inProgress() && drain(driver,bus,token).ok());
-      CHECK(take(driver,token).analog.trust==ConfigurationTrust::VERIFIED && (bus.ext[0x404]&0xE0U)==code<<5U);
+      const auto analog=test::takeFeature(driver, token, &OperationResultOutputs::analog).evidence;
+      CHECK(analog.trust==ConfigurationTrust::VERIFIED && (bus.ext[0x404]&0xE0U)==code<<5U);
     }
   }
   CHECK(driver.startInitialize({ResetKind::HARD},budget(),token).inProgress() && drain(driver,bus,token).ok());
@@ -457,12 +463,12 @@ void p25DspFaults(bool follower) {
     else bus.releaseCall=static_cast<int>(bus.calls);
     bus.acceptedFailure=accepted;
     CHECK(!poll(driver,bus,token).ok());
-    const auto failure=take(driver,token);
+    const auto failure=test::takeFeature(driver, token, &OperationResultOutputs::analog);
     CHECK(failure.status.is(cut<5U?Err::MDIO_TIMEOUT:Err::MDIO_ERROR));
     CHECK(failure.mutationCompleted==(cut==5U));
     CHECK(failure.mutationPossible==(cut==5U || (cut==4U && accepted)));
     CHECK(bus.ext[0x30F]==((cut==5U || (cut==4U && accepted))?0x04E4:0x0464));
-    CHECK(failure.analog.trust==ConfigurationTrust::DIRTY && failure.analog.observedStale);
+    CHECK(failure.evidence.trust==ConfigurationTrust::DIRTY && failure.evidence.observedStale);
     if(cut<5U) {
       bus.failFrame=-1;
       CHECK(driver.startInitialize({ResetKind::NONE},budget(),token).inProgress() && drain(driver,bus,token).ok());
@@ -510,8 +516,8 @@ void p25DiagnosticOwnership(bool follower) {
     const auto bmcr=bus.words[0];
     const auto before=bus.mutations;
     CHECK(drain(driver,bus,token).is(Err::CONFIG_MISMATCH));
-    const auto result=take(driver,token);
-    CHECK(!result.electrical.controlsVerified && result.temporaryMayBeActive==stopping);
+    const auto result=test::takeFeature(driver, token, &OperationResultOutputs::electrical);
+    CHECK(!result.evidence.controlsVerified && result.temporaryMayBeActive==stopping);
     CHECK(bus.words[0]==bmcr && bus.mutations==before);
   }
 }

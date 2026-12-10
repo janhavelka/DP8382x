@@ -952,6 +952,8 @@ struct BatchSummary {
   Status release{Err::RESULT_NOT_AVAILABLE, 0, "No batch"}; ///< Normalized release outcome.
   TransportViolation violation{TransportViolation::NONE}; ///< Callback contract violation.
   bool late{false}; ///< Raw post-return clock reached the exclusive deadline.
+  bool returnedAtValid{false}; ///< The submitted callback returned with a valid clock sample.
+  uint64_t returnedAtUs{0}; ///< Raw monotonic microseconds sampled after callback return, when valid.
 };
 /// @brief Exact LED/GPIO role; unsupported pin-specific choices reject before I/O.
 enum class PinFunction : uint8_t {
@@ -1588,20 +1590,6 @@ struct OperationResult {
   StrapEvidence straps{}; ///< Captured raw straps with historical validity.
   ConfigurationMismatch mismatch{}; ///< First mismatch; an interrupted pass retains its terminal error separately.
   BatchSummary failingBatch{}; ///< First failure, otherwise latest batch.
-  NextPageResult nextPage{}; ///< Exchange evidence, including partial consumption.
-  LoopbackResult loopback{}; ///< Selected path and activation/stop evidence, never packet proof.
-  BistResult bist{}; ///< Current diagnostic evidence, separate from primary/stop outcomes.
-  CableResult cable{}; ///< Non-destructive cable words; primary and restoration results remain separate.
-  CableAutorunSnapshot cableAutorun{}; ///< Retained policy evidence; success never proves engine quiescence.
-  EeeSnapshot eee{}; ///< Retained EEE intent and partial acquisition evidence.
-  WakeSnapshot wake{}; ///< Retained WoL intent, control/credential prefixes and status acquisition.
-  PinSnapshot pins{}; ///< Retained pin profile and partial verification during shared restoration.
-  AnalogSnapshot analog{}; ///< Retained electrical profile proof.
-  ElectricalSnapshot electrical{}; ///< Retained stimulus/contingency evidence.
-  QualitySnapshot quality{}; ///< Retained quality policy proof, including partial acquisition.
-  InterfaceSnapshot interfaceState{}; ///< Interface/clock/isolation proof from the shared restoration pass.
-  PowerSnapshot power{}; ///< Retained power intent, partial observations and transition outcome.
-  InterruptSnapshot interrupts{}; ///< Retained policy and transient test effects, independent of restoration result.
   uint16_t savedAnar{0}; ///< Pre-mutation advertisement, never a rollback instruction.
   uint16_t savedBmcr{0}; ///< Pre-mutation control, never a rollback instruction.
   bool savedAnarValid{false}; ///< Pre-mutation advertisement was captured.
@@ -1614,6 +1602,28 @@ struct OperationResult {
   bool savedPhycrValid{false}; ///< Pre-mutation PHYCR was captured.
   bool savedCr3Valid{false}; ///< Pre-mutation CR3 was captured.
   bool savedCr2Valid{false}; ///< Pre-mutation CR2 was captured.
+};
+/// @brief Optional caller-owned destinations for one terminal result delivery.
+/// @details Set the destinations needed for this operation. Each receives the feature's
+/// frozen evidence with its own validity fields, even after an unsuccessful operation.
+/// Null skips a copy. Destinations must be distinct writable objects through the call.
+struct OperationResultOutputs {
+  NextPageResult* nextPage{nullptr}; ///< Exchange evidence, including partial consumption.
+  LoopbackResult* loopback{nullptr}; ///< Selected path and activation/stop evidence, never packet proof.
+  BistResult* bist{nullptr}; ///< Current diagnostic evidence, separate from primary/stop outcomes.
+  CableResult* cable{nullptr}; ///< Non-destructive cable words; primary and restoration results remain separate.
+  CableAutorunSnapshot* cableAutorun{nullptr}; ///< Retained policy evidence; success never proves engine quiescence.
+  EeeSnapshot* eee{nullptr}; ///< Retained EEE intent and partial acquisition evidence.
+  WakeSnapshot* wake{nullptr}; ///< Retained WoL intent, control/credential prefixes and status acquisition.
+  PinSnapshot* pins{nullptr}; ///< Retained pin profile and partial verification during shared restoration.
+  AnalogSnapshot* analog{nullptr}; ///< Retained electrical profile proof.
+  ElectricalSnapshot* electrical{nullptr}; ///< Retained stimulus/contingency evidence.
+  QualitySnapshot* quality{nullptr}; ///< Retained quality policy proof, including partial acquisition.
+  InterfaceSnapshot* interfaceState{nullptr}; ///< Interface/clock/isolation proof from the shared restoration pass.
+  PowerSnapshot* power{nullptr}; ///< Retained power intent, partial observations and transition outcome.
+  InterruptSnapshot* interrupts{nullptr}; ///< Retained policy and transient test effects, independent of restoration result.
+  FunctionalModeSnapshot* functionalMode{nullptr}; ///< Exact-part functional mode at termination.
+  Dp83822WakeSnapshot* wakeFilter{nullptr}; ///< Exact-part wake filter at termination.
 };
 /// @brief Bus/clock-silent operation progress, without a copy of the retained result.
 struct OperationSnapshot {
@@ -1714,6 +1724,12 @@ public:
   /// @param[out] result Assigned once on OK; unchanged on rejection.
   /// @return OK, RESULT_NOT_AVAILABLE, TOKEN_MISMATCH or BUSY during a callback.
   Status takeResult(OperationToken token, OperationResult& result) noexcept;
+  /// @brief Deliver common and selected frozen feature evidence together without bus or clock access.
+  /// @param[in] token Exact pending operation token.
+  /// @param[out] result Caller-owned common evidence, assigned on successful delivery.
+  /// @param[in] outputs Writable destinations borrowed only during this call. Rejection leaves all outputs unchanged.
+  /// @return Delivery status. On OK the slot is released and result.status holds the operation outcome.
+  Status takeResult(OperationToken token, OperationResult& result, const OperationResultOutputs& outputs) noexcept;
   /// @brief Cancel locally and freeze evidence; never perform restoration I/O.
   /// @param[in] token Exact occupied token; repeated cancel of pending result is OK.
   /// @return OK or token/lifetime error; terminal outcome is retained separately.
@@ -1851,7 +1867,7 @@ public:
                                    OperationToken& token) noexcept;
   /// @brief Admit one bounded raw autorun observation using the shared cable result path.
   /// @param[in] budget Finite allowance for 14 frames in 5 indivisible callbacks.
-  /// @param[out] token Assigned only on admission; words are retained in result.cable.
+  /// @param[out] token Assigned only on admission; words are retained in the selected CableResult.
   /// @return IN_PROGRESS or lifecycle, temporary-session, initialization or budget error.
   /// @note SNLS647I tables 8-47/61/66/71: read CDCR,0180,0185,018A,CDCR once.
   /// No trigger, wait or retry. Even equal
@@ -2575,7 +2591,7 @@ private:
   Status _admitSfd(const IoBudget& budget,uint64_t upper) const noexcept;
   void _sfdPassCost(uint32_t& frames,uint32_t& callbacks) const noexcept;
   WakeSnapshot _wake{};
-  Dp83822WakeSnapshot _p22Wake{}, _terminalP22Wake{};
+  Dp83822WakeSnapshot _p22Wake{};
   Status _startConfigureWake(const WakeSettings&,const Dp83822WakeFilter&,const OperationBudget&,OperationToken&) noexcept;
   WakeStep _wakeStep{WakeStep::IDENTIFY};
   uint8_t _wakeWord{0};
@@ -2597,7 +2613,7 @@ private:
   enum class EeeStep : uint8_t { CAPABILITY, RECIPE, ADVERTISEMENT_CHECK, SET_ADVERTISEMENT,
     SET_CONTROL, VERIFY_ADVERTISEMENT, VERIFY_CONTROL, MODE_WRITE, MODE_WAIT, PCS_CHECK, PCS_CLOCK, PCS_VERIFY,
     P22_READ_PTP_ROUTING, P22_READ_MUX, P22_READ_COL_CONTROL, P22_SET_PTP_PIN, P22_VERIFY_PTP_PIN, P22_SET_TX_ER, P22_VERIFY_TX_ER };
-  FunctionalModeSnapshot _functionalMode{}, _terminalMode{};
+  FunctionalModeSnapshot _functionalMode{};
   bool _modeAppliedThisPass{false}, _pcsClockChecked{false}, _pcsResetChecked{false};
   Status _admitFunctionalMode(const IoBudget& budget, uint64_t raw) const noexcept;
   Status _validateFunctionalMode(const InitializeOptions& options) const noexcept;
@@ -2758,7 +2774,25 @@ private:
     REIDENTIFY, RESOR1, RESOR2, APPLY, VERIFY, COPPER_MEDIUM, RECHECK_MEDIUM, CHECK_MMD3, WAIT_MMD3, P22_INTERFACE_MODE, SELECT_MEDIUM
   };
   OperationSnapshot _operation{};
-  OperationResult _result{};
+  // One pending slot. Common-only callers never copy the feature evidence.
+  struct PendingResult : OperationResult {
+    NextPageResult nextPage{};
+    LoopbackResult loopback{};
+    BistResult bist{};
+    CableResult cable{};
+    CableAutorunSnapshot cableAutorun{};
+    EeeSnapshot eee{};
+    WakeSnapshot wake{};
+    PinSnapshot pins{};
+    AnalogSnapshot analog{};
+    ElectricalSnapshot electrical{};
+    QualitySnapshot quality{};
+    InterfaceSnapshot interfaceState{};
+    PowerSnapshot power{};
+    InterruptSnapshot interrupts{};
+    FunctionalModeSnapshot functionalMode{};
+    Dp83822WakeSnapshot wakeFilter{};
+  } _result{};
   OperationBudget _operationBudget{};
   enum class P22ModeStep : uint8_t { READ_MODE, READ_MUX, WRITE_MODE, WRITE_MUX, RESTART, WAIT_RESTART, RESTORE_MUX, VERIFY_MUX, VERIFY_MODE };
   P22ModeStep _p22ModeStep{P22ModeStep::READ_MODE};

@@ -64,11 +64,11 @@ struct Fixture {
         assert(!status.inProgress());
         return status;
     }
-    OperationResult finish(OperationToken token) {
+    OperationResult finish(OperationToken token, const OperationResultOutputs& outputs = {}) {
         const auto status = pollToResult(token);
         if (!status.ok()) std::cerr << "operation failure " << static_cast<int>(status.code) << " " << status.detail << "\n";
         assert(status.ok());
-        OperationResult result; assert(owner->takeResult(token, result).ok()); return result;
+        OperationResult result; assert(owner->takeResult(token, result, outputs).ok()); return result;
     }
     void initialize(uint8_t technology = LINK_100_FULL) {
         OperationToken token;
@@ -444,7 +444,10 @@ void factory() {
         normal.managementClockAvailable=normal.maintenanceAdmitted=true;
         normal.deepExit=DeepExitSelection::MS_50;
         assert(f.owner->startFeature<&Core::startConfigurePower>(allowance,token,normal).inProgress());
-        assert(f.finish(token).power.rawDeep==8);
+        PowerSnapshot power;
+        OperationResultOutputs outputs; outputs.power = &power;
+        f.finish(token, outputs);
+        assert(power.rawDeep == 8);
         Dp83822WakeSettings wake;
         wake.wake.maintenanceAdmitted=wake.wake.receiveTrafficQuiesced=true;
         assert(f.owner->startFeature<&Core::startConfigureDp83822Wake>(allowance,token,wake).inProgress());

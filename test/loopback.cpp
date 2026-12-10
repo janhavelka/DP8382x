@@ -153,8 +153,15 @@ Status drain(Driver& driver, Controller& bus, OperationToken token) {
   }
   CHECK(!status.inProgress()); return status;
 }
-OperationResult take(Driver& driver, OperationToken token) {
-  OperationResult result; CHECK(driver.takeResult(token, result).ok()); return result;
+struct LoopbackDelivery : OperationResult {
+  LoopbackResult loopback{};
+};
+LoopbackDelivery take(Driver& driver, OperationToken token) {
+  LoopbackDelivery result;
+  OperationResultOutputs outputs;
+  outputs.loopback = &result.loopback;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
 }
 LinkSettings profile(bool forced = false, bool fast = true, bool full = true) {
   LinkSettings s;

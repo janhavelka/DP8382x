@@ -147,6 +147,10 @@ class RunnerTests(unittest.TestCase):
                 status, _, data = self.recorded(text, option[2:], (option, value))
                 self.assertEqual(status, 2)
                 self.assertIn("firmware identity mismatch", data["issues"][0])
+                self.assertEqual(data["identity"]["boot"], 42)
+                self.assertEqual(data["identity"]["session_req"], 1)
+                self.assertEqual(data["identity"]["firmware"], "unknown")
+                self.assertEqual(data["identity"]["firmware_strength"], "unverified")
 
     def test_clock_revival_and_inconsistent_cached_health_cannot_pass(self):
         for name, old, new in (

@@ -135,7 +135,16 @@ Status poll(Driver& d,Controller& b,OperationToken t,uint32_t slice=MAX_BATCH_FR
 Status drain(Driver& d,Controller& b,OperationToken t) {
   Status s={Err::IN_PROGRESS,0,"Pending"};for(unsigned n=0;n<512U && s.inProgress();++n)s=poll(d,b,t);CHECK(!s.inProgress());return s;
 }
-OperationResult take(Driver& d,OperationToken t) { OperationResult r;CHECK(d.takeResult(t,r).ok());return r; }
+struct EeeDelivery : OperationResult {
+  EeeSnapshot eee{};
+};
+EeeDelivery take(Driver& driver, OperationToken token) {
+  EeeDelivery result;
+  OperationResultOutputs outputs;
+  outputs.eee = &result.eee;
+  CHECK(driver.takeResult(token, result, outputs).ok());
+  return result;
+}
 void initialized(Driver& d,Controller& b) {
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
 }

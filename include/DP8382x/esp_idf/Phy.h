@@ -374,11 +374,17 @@ public:
   /// @param[in] maxFrames Physical frames allowed in this call, zero is bookkeeping only.
   /// @return Core progress/terminal error, or BUSY for native admission.
   Status pollOperation(OperationToken token, uint32_t maxFrames = MAX_BATCH_FRAMES) noexcept;
-  /// @brief Deliver a full terminal core result; only successful take releases control admission.
+  /// @brief Deliver a common terminal core result; only successful take releases control admission.
   /// @param[in] token Exact token, never another instance's serial.
-  /// @param[out] output Complete result on OK; unchanged on failure.
+  /// @param[out] output Common result on OK; unchanged on failure.
   /// @return Core delivery status; OK does not mean the delivered operation succeeded.
   Status takeResult(OperationToken token, OperationResult& output) noexcept;
+  /// @brief Deliver common and selected frozen feature evidence together under native admission.
+  /// @param[in] token Exact pending operation token.
+  /// @param[out] output Caller-owned common evidence, assigned on successful delivery.
+  /// @param[in] outputs Writable destinations borrowed only during this call. Rejection leaves all outputs unchanged.
+  /// @return Delivery status. On OK the slot is released and output.status holds the operation outcome.
+  Status takeResult(OperationToken token, OperationResult& output, const OperationResultOutputs& outputs) noexcept;
   /// @brief Deliver a terminal core result with the frozen exact-part match evidence.
   /// @param[in] token Matching admitted operation token.
   /// @param[out] output Terminal core result when delivery succeeds.
@@ -683,7 +689,6 @@ private:
         &DP8382x::startConfigureEee, &DP8382x::startConfigureDp83822Sfd, &DP8382x::startCompliance, &DP8382x::stopCompliance,
         &DP8382x::startCalibrationRecovery>();
   }
-  Status takeFeatureResult(OperationToken token, OperationResult& output, Dp83822WakeSnapshot* filter) noexcept;
   bool verifiedSettings() const noexcept;
   void refreshAgreement() noexcept;
   template<class Call> Status stoppedRaw(RawBatchReceipt* receipt, Call call) noexcept;

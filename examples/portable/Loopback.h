@@ -40,8 +40,9 @@ inline DP8382x::Status beginLoopbackStop(DP8382x::DP8382x& phy,
 // One owner turn. Before each call the shared owner excludes all other bus
 // users; afterward it honors SharedMdioQuiet and schedules the next turn.
 inline DP8382x::Status pollLoopback(DP8382x::DP8382x& phy, LoopbackAttempt& attempt,
-                                   SharedMdioQuiet& quiet, uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES) noexcept {
-  return pollInitialization(phy, attempt, quiet, maxFrames);
+                                   SharedMdioQuiet& quiet, uint32_t maxFrames = DP8382x::MAX_BATCH_FRAMES,
+                                   const DP8382x::OperationResultOutputs& outputs = {}) noexcept {
+  return pollInitialization(phy, attempt, quiet, maxFrames, outputs);
 }
 
 // After a successful start and result consumption, the operation slot is free.
