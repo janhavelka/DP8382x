@@ -295,7 +295,7 @@ enum class OperationKind : uint8_t {
   INTERRUPT_TEST_START, ///< Establish a retained software interrupt stimulus.
   INTERRUPT_TEST_STOP, ///< Clear and verify the owned software interrupt stimulus.
   POWER_CONFIGURE, ///< Apply owned active-sleep, IEEE power intent and PLL control.
-  EEE_CONFIGURE, ///< Reset-bearing exact EEE recipe and shared owned-state replay.
+  EEE_CONFIGURE, ///< Apply the exact-part EEE policy. DP83826 grades and DP83825I use a HARD baseline.
   WOL_CONFIGURE, ///< Quiesced match/control update with detector disabled until verification.
   WOL_ACKNOWLEDGE, ///< Explicit W0C acknowledgement after collector harvest; never replayed.
   PIN_CONFIGURE, ///< Direct pin-profile mutation owns restoration debt; no retained operation token.
@@ -1749,13 +1749,12 @@ public:
   /// @return IN_PROGRESS, or syntax, binding, slot, clock, temporary-state,
   /// initialization/capability or zero-budget error without changing evidence.
   /// @pre Initialized with fresh accepted identity and serialized application ownership.
-  /// @note SNLS647I tables 8-19/21/22/23/28/29/30/43/81. Two identity reads,
-  /// on DP83826 grades a four-frame VOD read, then six AN or five forced
-  /// stable-field reads when desired settings exist. Only indirect selectors are written; no reset,
-  /// restart, VOD write, negotiation wait, retry or escalation. Forced skips ANAR.
-  /// A complete matching profile restores verified trust, never cleanupOwed.
-  /// Without desired settings only mandatory state is checked; profile trust
-  /// stays unverified. Partial/mismatched raw words remain diagnostic evidence.
+  /// @note On DP83826 grades the base pass reads identity and VOD, then six AN or
+  /// five forced-profile words if link settings are owned (SNLS647I tables 8-19/21/22/23/28/29/30/43/81).
+  /// Other owned controls add verification reads. Only indirect selectors and addresses
+  /// are written. Reads of interrupt status can consume events retained by the collector.
+  /// A complete matching profile restores verified trust. Existing cleanup debt persists.
+  /// Partial and mismatched raw words remain diagnostic evidence.
   /// A changed accepted identity requires explicit initialization; an observed
   /// active BMCR reset invalidates readiness and terminates without waiting.
   Status startVerify(const OperationBudget& budget, OperationToken& token) noexcept;
@@ -1989,9 +1988,12 @@ public:
   /// @brief Read the raw channel MSE. DP83825I and DP83822 require a fresh, connected copper link in normal power.
   /// @param[out] snapshot Unchanged unless the complete terminal read succeeds.
   /// @param[in] budget Aggregate allowance for four MMD frames and, on DP83822, two link/medium reads.
-  /// @return Transport/admission status; failure leaves cached sample stale at its old time.
-  /// @note Does not read destructive counters or convert raw MSE to SNR; cached
-  /// link context carries its own timestamp. DP83822 uses the inclusive SNLA437A good band.
+  /// @return OK on acquisition, otherwise the admission or transport error. NOT_BOUND
+  /// and early BUSY/OPERATION_ACTIVE leave the cache unchanged. Other failures record
+  /// their status and mark the previous sample stale at its original time.
+  /// @note The link context retains its own timestamp. On DP83822 the collector retains
+  /// returned PHYSTS latch evidence even if the final CR2 read fails. DP83822 includes
+  /// both endpoints of the SNLA437A good band. DP83825I leaves the endpoints unclassified.
   Status readSignalQuality(SignalQualitySnapshot& snapshot, const IoBudget& budget) noexcept;
   /// @brief Passive raw quality observation; no I/O or clock read.
   /// @return Retained raw value, validity, staleness and original context.

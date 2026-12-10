@@ -37,7 +37,8 @@ application requests LED1 after enabling EEE.
 
 ## One reset-bearing procedure
 
-Starts are bus/clock silent. Polls perform one complete terminal batch, yielding
+The following sequence applies to DP83826I/E. Admission uses no bus or clock
+callbacks. Polls perform one complete terminal batch, yielding
 before an indivisible MMD transaction if the slice is too short. The shared MDIO
 owner includes every PHY and observes the persistent HARD silence floor.
 
@@ -64,7 +65,7 @@ Actual late owner polling can still exhaust the aggregate deadline. No nominal
 EEE sleep/wake interval is used as a completion maximum.
 
 Disable uses HARD plus shared persistent replay, then verifies advertisement
-clear. There is no inverse opaque recipe. Once EEE policy is owned, each
+clear. There is no inverse opaque recipe. With owned EEE on DP83826 grades, each
 `startInitialize` restores it through exactly one effective HARD, including a
 caller request of NONE, PCS or RESTART. `OperationResult.reset` reports that
 actual kind; requests without owned EEE retain the earlier reset semantics.

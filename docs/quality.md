@@ -85,14 +85,19 @@ and reset-bearing power/EEE recovery share the same quality pass, after interfac
 restoration and before output activation/final power policy. `startVerify` reads
 owned fields without writing controls and cannot discharge a cleanup obligation.
 
-`readSignalQuality` performs one bounded, four-frame DEVAD 31 read of the
-datasheet's MSE word. It stages ordinary output; failure leaves it unchanged and
-marks the retained prior sample stale at its original timestamp. The snapshot
-includes cached identity and link context, whose own validity/time remain
-independent: this is not simultaneous sampling. Zero is a valid raw value, not
-infinite SNR. No conversion to dB, distance or quality class is exposed. The
-datasheet/app-note address discrepancy, scaling and update-time questions remain
-under `mse_address`; no speculative alternate-address probe is made.
+`readSignalQuality` reads vendor 31:0218h in one controller hold. DP83826
+grades and DP83825I use four frames. DP83822 adds PHYSTS and CR2 for six.
+Only a successful acquisition replaces the caller's output. An unbound
+instance or an early OPERATION_ACTIVE rejection preserves the cache.
+Other failures record their status and mark the prior sample stale at its
+original time. Cached identity and link context have independent validity.
+
+DP83826 grades report the raw word, including zero, with the class
+UNCLASSIFIED. Their address, scaling and update-time questions remain under
+`mse_address`. The driver uses 0218h and reports the raw value without conversion.
+On DP83825I, SDAA081 table 2-6 rates values below 020Ah excellent and above
+033Bh poor. Values strictly between the endpoints are good and both endpoints
+remain unclassified. DP83822 uses the inclusive band described below.
 
 The [portable example](../examples/portable/Quality.h) shows explicit MII policy
 and one acquisition rendered through multiple cached views. The shared CLI
@@ -120,7 +125,8 @@ timestamp with the rejection status.
 
 Read a current copper link with `readLinkStatus` before `readSignalQuality`.
 The latter holds the controller for six frames to sample vendor 0218, PHYSTS
-and CR2. A lost link, changed medium or temporary diagnostic stimulus
+and CR2. The collector retains returned PHYSTS latch evidence even if the
+final CR2 read fails. A lost link, changed medium or temporary diagnostic stimulus
 invalidates the measurement. SNLA437A table 2-11 classifies raw values below
 020A as excellent, 020A through 033B inclusive as good and higher values as
 poor. `signalQualitySnapshot()` copies the retained value and timestamps.

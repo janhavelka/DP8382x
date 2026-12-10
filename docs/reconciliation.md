@@ -1,7 +1,7 @@
 # Verification and explicit restoration
 
-`startVerify(budget, token)` checks the current identity, mandatory VOD setup
-and any validated desired link profile through the existing operation slot.
+`startVerify(budget, token)` checks the current identity, mandatory state for
+the declared part and the owned settings through the existing operation slot.
 It requires initialization and fresh accepted identity. Admission is bus/clock
 silent; each `pollOperation` executes at most one complete admitted batch.
 `takeResult` delivers its immutable result once. The application owns scheduling,
@@ -13,19 +13,18 @@ restoration. `reconcileSdkState` acknowledges verified settings through stopped
 SDK controls; it does not rerun this chip procedure or rewrite its retained
 result. Raw/external mutation withdraws both hardware proof and SDK agreement.
 
-Verification changes no semantic register or command. Its VOD read writes only
-the three indirect selector/address frames, under the same controller ownership
-as the data read. It does not write VOD, restart AN, wait for negotiation, clear
-events, issue reset or escalate after a mismatch. Forced profiles never read
-ANAR. This finite pass is evidence collected at different times, not an atomic
-silicon snapshot: the owner must exclude other writers and report external
-reset/power changes through `invalidateDeviceState`.
+Verification writes only indirect selectors and addresses. Reads can consume
+events when checking owned interrupt policy. The collector retains those
+observations even when a later read fails. Forced profiles skip ANAR.
+The owner must exclude other writers throughout the pass and report external
+reset or power changes through `invalidateDeviceState`.
 
 ## Exact bounded read plan
 
-The plan is identity (two C22 reads), VOD_CFG3 (one complete four-frame DEVAD 31
-read), then ANAR/CR1/PHYCR/CR3/CR2/BMCR for negotiated intent or
-CR1/PHYCR/CR3/CR2/BMCR for forced intent. There are no hidden retries or resamples.
+For DP83826 grades the table covers the base pass with optional link settings.
+It reads identity (two C22 frames) and VOD_CFG3 (four DEVAD 31 frames).
+Negotiated intent adds ANAR/CR1/PHYCR/CR3/CR2/BMCR. Forced intent adds
+CR1/PHYCR/CR3/CR2/BMCR. Other owned controls add their own verification reads.
 
 | Owned desired profile | Successful callbacks | Physical frames |
 | --- | --- | --- |

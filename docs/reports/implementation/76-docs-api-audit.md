@@ -368,3 +368,76 @@ prompt delta from `c1e2633` through the synchronized checkpoint and repeat the
 exact archive consumer and SDK checks on that revision. The wrapper owns
 standard native checks and final phase d acceptance. Remote CI and physical
 qualification retain the earlier dispositions. No completion marker is due.
+
+## Phase c independent review and fixes
+
+The wrapper synchronized `main` at `5ad887d442b420f2fda6ec95be454e86156e0ded`
+on 10 December at 09:30:27 Prague time. Its 656/656 native receipt
+(`20261210-092607-native-3140`) covers the precommit edits based on `b98425b`.
+Two fresh read-only reviewers examined the integrated changes since `c1e2633`
+in parallel. Both used the session model for the cross-module source review.
+The three sibling precedents listed above still had clean trees at the recorded revisions.
+
+- **Result delivery and native observation.** The reviewer traced the 16 destinations
+  from validation through copying and slot release, checked the ABI objects, and
+  compared native detail codes with CLI rendering and Python decoding. No correction
+  was needed. The protocol tests passed 16/16. The observation-details and cable
+  lifecycle cases passed using their phase b binaries.
+- **Exact-part contracts and Doxygen.** The second reviewer traced the HARD-reset
+  floor through cancellation, result delivery and clock failure, and ran all eight
+  Doxygen checker adverse tests. The quality guide contradicted its DP83822 section
+  on frame count and classification. The public comment also promised stale data
+  after an early admission rejection. The lead checked `readSignalQuality` and the
+  original tables. SDAA081 table 2-6 (p8) excludes 020Ah and 033Bh from its good
+  band on DP83825I. SNLA437A table 2-11 (p14) includes both on DP83822.
+- **Corrections.** The header and quality guide now describe the four- and six-frame
+  reads, partial PHYSTS collection, classification and cache lifetime. New assertions
+  in `test/quality.cpp` verify that early NOT_BOUND and BUSY preserve the cache and
+  caller output, and a final CR2 failure preserves the preceding PHYSTS sample.
+  The lead also qualified the DP83826 VOD verification plan, interrupt read effects,
+  and the reset used for owned EEE in the public header, example and affected guides.
+  The existing literal tests cover the per-part boundaries, EEE recipes and verification
+  traces. The corrections describe existing driver behavior. The README already links
+  the maintained contracts. The feature assignments and source gates still apply.
+
+### Phase c checks
+
+- **Focused host PASS, 10/10.** Used the Windows x64 GCC 15.1 Release/Ninja build.
+  Logs for this phase are in `build/p76-c`.
+
+```text
+cmake --build build/p76-b2-tests --parallel 3 --target dp8382x_quality_tests dp8382x_interface_tests dp8382x_verify_tests dp8382x_interrupt_tests dp8382x_eee_tests
+ctest --test-dir build/p76-b2-tests -R "^(quality_raw|p22_quality_tuning|p25_diagnostics|eee_recipe|p22_eee|p25_profiles|verify_traces|interrupt_replay)$" --output-on-failure --no-tests=error
+ctest --test-dir build/p76-b2-tests -R "^(ai|ae)_quality_raw$" --output-on-failure --no-tests=error
+```
+
+- **Exported consumers PASS on synchronized `5ad887d`.** The archive matched all
+  174 files and parent directories. The 986,278-byte gzip has SHA-256
+  `187e407ab708a895c8c83f26a41ed4c219db7b51b8963567e066699acfb93eae`.
+  Extracted-source and relocated installed consumers each built and ran with
+  CMake 4.0.1, Ninja 1.12.1 and GCC 15.1.
+- **Archived ESP32-P4 link PASS on the same archive.** The first attempt stopped
+  at Git ownership verification. The retry used process-local safe-directory
+  entries for the repository and SDK. The archived basic application linked
+  20 component units on SDK `fff9895c82d744c7237be8847347bdd1b07c6643` with
+  board readiness disabled and firmware identity unknown / unknown. BIN 799,984
+  bytes, SHA-256 `0d54bdfb89d69ac5cb9f52486696dccb359aa67c6f2aed80cc0a2a6c1754666b`.
+  ELF SHA-256 `4cfb48f618112baed6fd0815251e1747dc71f6e039e31cce560fac7cb84e0e08`.
+
+```text
+git archive --format=tar.gz -o build/p76-c/DP8382x.tar.gz 5ad887d442b420f2fda6ec95be454e86156e0ded
+python -B tools/check_package.py build/p76-c/DP8382x.tar.gz --consumers --work-dir build/p76-c
+python -B tools/check_package.py build/p76-c/DP8382x.tar.gz --sdk --windows-clangd-archive C:/esp/v6.1/tools/dist/clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz --work-dir C:/esp/build/dp8382x-loop
+```
+
+- **Documentation PASS.** `python -B tools/check_doxygen.py` checked 328 public
+  pages and rejected five source fixtures. `python -B tools/verify_references.py`
+  verified 29 vendor artifacts, 27 extracts and 2,761 local links.
+  `python -B tools/verify_ledger.py` and `git diff --check` passed.
+- **Remote CI NOT RUN for 76.** Prompt 71 retains its six passing jobs on
+  `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. **Physical NOT RUN** (zero
+  cases). The board, cold boot, acquisition, restoration and source gates recorded
+  above remain open.
+
+Phase d requires the wrapper's clean acceptance receipt for the synchronized
+review fixes. This checkpoint leaves prompt 76 in progress.

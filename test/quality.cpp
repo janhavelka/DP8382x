@@ -277,9 +277,13 @@ void p22Procedures() {
   for (int offset=0;offset<6;++offset) {
     Controller b; Driver d; startP22(d,b); LinkSnapshot link; SignalQualitySnapshot sample;
     CHECK(d.readLinkStatus(link,{1000000,32}).ok());
+    const auto source = static_cast<unsigned>(EvidenceSource::PHYSTS);
+    const auto phystsSamples = d.evidenceSnapshot().samples[source].samples;
     b.failFrame=static_cast<int>(b.frames)+offset;
     CHECK(d.readSignalQuality(sample,{1000000,6}).is(Err::MDIO_TIMEOUT));
     CHECK(!sample.valid && d.signalQualitySnapshot().stale && b.calls==b.releases);
+    // The fifth frame returned PHYSTS before the sixth frame failed.
+    CHECK(d.evidenceSnapshot().samples[source].samples == phystsSamples + (offset == 5 ? 1U : 0U));
   }
   for (int offset=0;offset<16;++offset) {
     Controller b; Driver d; startP22(d,b); OperationToken token;
@@ -828,6 +832,28 @@ void raw() {
   CHECK((phy.evidenceSnapshot().samples[static_cast<unsigned>(EvidenceSource::ANER)].observedOnes&2U)!=0U);
   const auto acquired=view.frames;QualityViews views;CHECK(acquireQualityViews(phy,views,{1000000,4}).ok() && view.frames==acquired+4U);
   CHECK((views.events.samples[static_cast<unsigned>(EvidenceSource::BTSCR)].observedOnes&0x10U)!=0U);
+
+  // An early admission rejection preserves the preceding sample and its status.
+  Driver unbound;
+  out.rawMse = 0xCAFE;
+  CHECK(unbound.readSignalQuality(out, {1000000,4}).is(Err::NOT_BOUND));
+  CHECK(unbound.signalQualitySnapshot().lastStatus.is(Err::RESULT_NOT_AVAILABLE) && out.rawMse == 0xCAFE);
+  OperationToken reset;
+  CHECK(phy.startInitialize({ResetKind::RESTART}, budget(), reset).inProgress());
+  for (unsigned turn = 0; turn < 16 && phy.operationSnapshot().phase != OperationPhase::WAIT; ++turn) {
+    CHECK(poll(phy, view, reset).inProgress());
+  }
+  CHECK(phy.operationSnapshot().phase == OperationPhase::WAIT);
+  const auto before = phy.signalQualitySnapshot();
+  const auto frameCount = view.frames;
+  const auto clocks = view.clocks;
+  const auto denied = phy.readSignalQuality(out, {1000000,4});
+  const auto after = phy.signalQualitySnapshot();
+  CHECK(denied.is(Err::BUSY) && denied.detail == static_cast<int32_t>(BusyDetail::OPERATION_ACTIVE));
+  CHECK(view.frames == frameCount && view.clocks == clocks && out.rawMse == 0xCAFE);
+  CHECK(before.valid && after.valid && before.stale == after.stale && before.rawMse == after.rawMse);
+  CHECK(before.observedAtUs == after.observedAtUs && before.lastStatus.code == after.lastStatus.code);
+  CHECK(drain(phy, view, reset).ok() && take(phy, reset).status.ok());
 }
 template<Variant grade> void aQuality() {
   // SNLS783A tables 8-5/6, 8-31/34/36/53/54/88. Inject distinct

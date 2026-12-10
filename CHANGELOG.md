@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Document which MSE reads preserve the cached sample, how DP83825I and
+  DP83822 classify boundary values, and when DP83822 consumes PHYSTS evidence.
+
 - Fix shared MDIO admission in the portable owner example. Canceling a digital
   loopback stop before its HARD write preserves restoration debt and lets other
   PHYs continue. An attempted reset still enforces the published quiet interval,

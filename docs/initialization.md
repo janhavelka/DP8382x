@@ -266,10 +266,10 @@ disable before resetting retained vendor state; HARD reloads it itself. Mandator
 VOD and other persistent owners run before final power replay. Power failure
 retains earlier initialization effects and OP-9 debt; no retry or silent wake.
 
-With explicitly owned [EEE policy](eee.md), initialization selects one effective
-HARD even for NONE/PCS/RESTART requests. The result reports HARD. This source-backed
-reset/reapply prefix precedes VOD/profile and ordinary replay, and cannot recurse.
-Without owned EEE, all earlier reset-kind semantics remain unchanged.
+On DP83826 grades, an explicitly owned [EEE policy](eee.md) selects one
+effective HARD even for NONE/PCS/RESTART requests. The result records HARD.
+On DP83825I the established functional mode constrains reset admission.
+On DP83822 an owned copper EEE policy is replayed with the selected reset.
 
 A retained forced-TX-LPI session requires explicit HARD restoration or its
 bounded [stop call](lpi.md). Shared initialization never replays temporary LPI;

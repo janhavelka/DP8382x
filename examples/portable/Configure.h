@@ -25,7 +25,7 @@ struct ConfigureAttempt {
   bool resultAvailable{false};
 };
 
-// Initialize first: it performs mandatory VOD setup. Admission below is local
+// Initialize first for the board-declared part. Admission below is local
 // and copies a valid profile into desired intent; it does not issue MDIO.
 // The application supplies its own absolute deadline, total frames and polling
 // policy, and serializes this call with every other access to the instance.
