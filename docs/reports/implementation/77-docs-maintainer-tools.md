@@ -281,6 +281,52 @@ filter matching zero registrations. Logs and receipts are under `build/p77-c`.
 ctest --test-dir <dir> -R '^((ai_|ae_)?(cable_|electrical_)|p25_diagnostics$|p22_cable$|dp8382x_(cable|electrical)_tests_failure_path$)' --output-on-failure --no-tests=error
 ```
 
-Independent review and fixes are complete. Phase d requires a wrapper
-acceptance receipt for the new checkpoint and its prompt-specific package
-and SDK verification. Prompt 77 remains in progress.
+The wrapper committed the reviewed fixes at `7405573`. Phase d verified
+that commit from a clean checkout.
+
+## Phase d acceptance
+
+Prompt 77 is **COMPLETE**. On 11 December 2026 the wrapper verified that
+`main` and `origin/main` both pointed to
+`7405573053c30f0aa66950841221770bb8b543d5`. The clean acceptance receipt is
+`local-checks/20261211-003118-acceptance-55452/receipt.json`. Its source and
+working-tree fingerprints match. The two independent reviews and their
+regressions are recorded above. The closeout changes only this report and the
+progress row.
+
+| Layer | Acceptance at `7405573` |
+| --- | --- |
+| Host | **PASS.** The wrapper configured and built Release with tests ON in `C:/esp/build/dp8382x-loop/local-verification/host`. All 656 CTests and the whitespace check passed. The separate pinned SDK host build passed all ten phase c cases. |
+| Portable checkout | **PASS, 2/2.** Both tests-OFF Release consumers ran with exceptions disabled in `build/p77-b-noexceptions`. |
+| Clean package consumers | **PASS.** All 174 archive files matched the commit. The extracted portable application and the relocated installed `find_package` consumer both built and ran with GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1 on Windows x64. The 988,233-byte archive has SHA-256 `c5a412d7dbcf2ef9fd567036b1d778af901143831d4bfcc4eeef1a82e6fd99aa`. |
+| ESP32-P4 SDK link | **PASS, 3/3.** Both checkout images embed the full tested SHA and have clean identity headers. The archive checker verified all 20 component compilation units and the extracted basic image with `unknown / unknown` Git identity. All three builds disabled `CONFIG_DP8382X_BOARD_READY` and used ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`. |
+| Documentation and tools | **PASS.** Doxygen 1.13.2 verified 328 pages and rejected five negative source fixtures. The checker, version and primary ledger regression suites passed 8/8, 19/19 and 41/41 with Python 3.12.10. Version drift, reference integrity, ledger and local link checks passed. |
+| Remote CI | **NOT RUN** for prompt 77. The six successful prompt 71 jobs cover `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. |
+| Physical | **NOT RUN, 0 cases.** The identified, electrically verified DP83826IRHBR assembly, matched firmware/console and cold-boot grant remain prerequisites for prompt 72. Prompt 73 Q4 also needs released LED outputs, replayable acquisition, decoded MDIO and restoration authorization. All thirteen decisions remain open, alongside the exact-part SFD clarification, optical and RMII measurements, and native RX quiescence evidence. |
+
+| Board-disabled image | BIN bytes | BIN SHA-256 | ELF SHA-256 |
+| --- | ---: | --- | --- |
+| Checkout basic | 800,128 | `1d3640ae1841dc76a2ea27ddd589c3e1536179bfe32dd61210794a01c5354a0a` | `803568c2cdb8441334cf98e49cfe6dd4104171d95eab6588340011a1a6ff2c4e` |
+| Checkout owner | 675,072 | `19fc68e4f20401ed2a3c4b9c50eee36a0523fdcc34344b01b762331b70fb7307` | `3648f7a408ef0663ebca1d7a7b1029d75788f749d14af5c710c7ea0970552af1` |
+| Extracted basic | 800,064 | `d2c33c0e836a24c94a6851321db2ceb09d609d6e2bd9183dcf0b064a00f6c367` | `fb2b14dfb409500d614132e20a50004a6f6973bdcf2a3182b657aed65575dce4` |
+
+The first checkout links reported unknown identity and the first archive SDK
+check stopped at Git exit 128. The process-local Git configuration for the SDK
+had replaced the checkout's existing safe-directory entries. A further wrapper
+attempt stopped at its SDK revision check. The successful runs preserved the
+inherited entries and appended the exact SDK checkout path in the child
+environment. The final image checks verified the project name, ESP32-P4 chip ID,
+ROM checksum, validation hash, embedded source SHA and matching ELF digest
+for both checkout images. `readelf -h` confirmed both were 32-bit RISC-V
+executables.
+
+The phase d logs are in `build/p77-d`. The two checkout links used the phase b
+`scripts\idf.cmd` commands and short build directories. The exported SDK build
+used `build/p77-d/tool-temp` for `TMPDIR`, `TEMP` and `TMP`. The pinned host
+cases and tests-OFF consumers used the phase c targets and selection.
+
+```text
+git archive --format=tar.gz -o build/p77-d/DP8382x.tar.gz 7405573053c30f0aa66950841221770bb8b543d5
+python -B tools/check_package.py build/p77-d/DP8382x.tar.gz --consumers --work-dir build/p77-d
+python -B tools/check_package.py build/p77-d/DP8382x.tar.gz --sdk --windows-clangd-archive C:/esp/v6.1/tools/dist/clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz --work-dir C:/esp/build/dp8382x-loop
+```
