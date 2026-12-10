@@ -441,3 +441,59 @@ python -B tools/check_package.py build/p76-c/DP8382x.tar.gz --sdk --windows-clan
 
 Phase d requires the wrapper's clean acceptance receipt for the synchronized
 review fixes. This checkpoint leaves prompt 76 in progress.
+
+## Phase d acceptance
+
+**COMPLETE, 10 December 2026.** The wrapper committed the ten phase c files
+at `d45d483c9636513ebb9c05fad15464619cea50ac` and verified equality of
+`main` and `origin/main` at 09:44:36 Prague time. Its acceptance receipt
+`local-checks/20261210-094438-acceptance-64004/receipt.json` identifies that
+commit as clean and records exit 0 for whitespace, configure, build and all
+656 host tests. The earlier `20261210-094029-native-56036` receipt ran before
+the commit. Phase d required only the report and progress-row updates.
+The closeout passed the reference check for 29 vendor artifacts, 27 extracts
+and 2,761 local links, and passed `git diff --check`.
+
+The eight-header audit covered 2,245 entries. The common result passed its
+compiled 224-byte x64 and 192-byte ESP32-P4 ceilings. The caller can retain
+partial feature evidence through subsequent operations. The two independent
+phase c reviews and their corrections are recorded above. Final checks used
+Windows x64, GCC 15.1, Ninja 1.12.1, CMake 4.0.1 and the pinned ESP-IDF v6.1
+checkout at `fff9895c82d744c7237be8847347bdd1b07c6643`.
+
+| Layer | Acceptance evidence on `d45d483` |
+| --- | --- |
+| Native host | **PASS, 656/656.** Wrapper Release build in `C:/esp/build/dp8382x-loop/local-verification/host`. The suite included the revised MSE tests and compiled CLI fixtures. |
+| Pinned SDK host | **PASS, 7/7.** Rebuilt `dp8382x_native_host_tests` and `dp8382x_native_cli_tests` in `build/p76-b2-tests/pinned`. CTest exercised native factory delivery, bus contention, miss bounds, reset trust, publication admission, peer board failure and the CLI's four observation details. |
+| Portable checkout | **PASS, 2/2** in `build/p76-b/consumer`. The same two tests passed with GCC undefined-behavior trap instrumentation in `build/p76-d/ubsan-consumer`. Both consumers configured the library with tests OFF. |
+| Exported package | **PASS.** All 174 archive files and parent directories matched the tested commit. Both the extracted source consumer and the relocated installed consumer built and ran. The gzip was 986,508 bytes, SHA-256 `1472a5fc940cb35b944c18088f7ea5487a1ab0e3550a3ba591ddbec03f64707e`. |
+| ESP32-P4 SDK link | **PASS.** Basic and owner linked from the checkout with firmware identity `d45d483 / clean`. The archived basic application linked 20 component units with identity `unknown / unknown`. All three sdkconfigs disabled board readiness. Image identities are listed below. |
+| Documentation and tools | **PASS.** Doxygen 1.13.2 checked 328 public HTML pages and rejected five source fixtures. The checker adverse suite passed 8/8 and Python protocol tests passed 16/16. The generated-version and ledger checks passed. |
+| Remote CI | **NOT RUN for 76.** Prompt 71 retains six passing jobs on `9dbea9972dc41058bcfbad81177cd6cb1544c27b`, run `47338367682`, attempt 1. |
+| Physical | **NOT RUN, 0 cases.** Prompt 72 still needs the identified, electrically verified DP83826IRHBR assembly, matched firmware/console and cold-boot grant. Prompt 73 Q4 also needs released LEDs, replayable acquisition, decoded MDIO and restoration authorization. All thirteen decisions remain open, including Q14 optical and Q15 RMII. Original DP83826 SFD configuration needs exact-part TI clarification. Native reusable teardown still needs RX quiescence evidence. |
+
+| ESP32-P4 application | BIN bytes | BIN SHA-256 | ELF SHA-256 |
+| --- | ---: | --- | --- |
+| Checkout basic | 800,048 | `2285b23c188e1a491c86bd78449aad211488b49394e80c76b36c9e4cccdb74eb` | `59e45e3dddae0351a96e4132f68c82ec4b25db623f26226821ff1bd18dfc7bf4` |
+| Checkout owner | 674,992 | `79d248da29b3fe0a56f7b0f0934bb5e500c666edb07c93667f999d768c1cad45` | `faf0f85f3829eb4c2fa885b4fe5df27d2ec086ee5d0aa7acd430b8e41dcb7b92` |
+| Archived basic | 799,984 | `6ba8d713b232c2d75e48677595f65b4ddd638435c03cfb10a9e3ae23ee7a4080` | `ea493eb508eda089a4e923f2b405872014f31751fe354cebb7008632654ac8c3` |
+
+The phase d logs are in `build/p76-d`. The checkout SDK builds used
+`scripts\idf.cmd` with the phase b commands and the existing short `76bb`
+and `76bo` build directories. Exact archive, host and checker commands follow.
+
+```text
+git archive --format=tar.gz -o build/p76-d/DP8382x.tar.gz d45d483c9636513ebb9c05fad15464619cea50ac
+python -B tools/check_package.py build/p76-d/DP8382x.tar.gz --consumers --work-dir build/p76-d
+python -B tools/check_package.py build/p76-d/DP8382x.tar.gz --sdk --windows-clangd-archive C:/esp/v6.1/tools/dist/clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz --work-dir C:/esp/build/dp8382x-loop
+cmake --build build/p76-b2-tests/pinned --parallel 3 --target dp8382x_native_host_tests dp8382x_native_cli_tests
+ctest --test-dir build/p76-b2-tests/pinned -R "^native_(cli_observation_details|factory|peer_board_failure_observation|observation_(miss_bound|reset_trust|publication_admission|bus_contention))$" --output-on-failure --no-tests=error
+cmake --build build/p76-b/consumer --parallel 3
+ctest --test-dir build/p76-b/consumer --output-on-failure --no-tests=error
+cmake -S test/consumer -B build/p76-d/ubsan-consumer -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=OFF "-DCMAKE_CXX_FLAGS=-fsanitize=undefined -fsanitize-undefined-trap-on-error"
+cmake --build build/p76-d/ubsan-consumer --parallel 3
+ctest --test-dir build/p76-d/ubsan-consumer --output-on-failure --no-tests=error
+python -B tools/check_doxygen.py
+python -B -m unittest discover -s test -p test_check_doxygen.py -v
+python -B -m unittest discover -s test -p test_hil_protocol.py -v
+```
