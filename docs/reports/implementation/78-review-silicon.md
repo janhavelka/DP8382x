@@ -5,7 +5,7 @@
 Five defects reproduced against the clean source at
 `ea8430b888d8fbc8bb9f8e4813acb9401c89eea2` on 11 December 2026.
 The fixes below have executing host regressions. Phase c reviewed the
-integrated patch. Clean acceptance of the review fixes remains pending.
+integrated patch. Phase d accepted the fixes on clean, synchronized `22010f6`.
 
 The wrapper supplied clean, equal `main` and `origin/main` at entry. The
 two-file prompt 77 closeout is `e6dfaa3fba64791a349f314550211b61de26cc2a`.
@@ -211,8 +211,8 @@ ctest --test-dir build/p76-b2-tests/pinned -R "^(p25_native_observation_mode_dri
 ```
 
 Include `dp8382x_negotiation_tests` in the Release build before that selection.
-Phase d needs the wrapper acceptance receipt on the synchronized review fix,
-the exact-revision SDK host/checkout links and the clean archive consumers/P4 link.
+The phase d results below cover the clean wrapper run, pinned SDK host tests,
+checkout links and exported consumers after the wrapper retry.
 
 ### Phase c retry after the wrapper's native failure
 
@@ -253,5 +253,38 @@ in the anchored CTest expression. For the SDK host suite use
 `cmake --build build/p76-b2-tests/pinned --parallel 4`, then
 `ctest --test-dir build/p76-b2-tests/pinned --output-on-failure --no-tests=error -j 4`.
 The portable, documentation and checkout firmware commands and build directories
-are recorded in phase b. The wrapper must verify and synchronize the revised
-checkpoint before the phase d clean acceptance receipt.
+are recorded in phase b.
+
+## Phase d acceptance
+
+**Complete on `22010f6982cea3c9d882563b47a02d2d1d883376`.** The review
+closed 12 reproduced software defects and two documentation findings. The
+five phase b fixes are in `4927e88`. All 28 paths in the phase c request
+matched the commit above. The wrapper verified `main` and `origin/main`
+equal at 00:31:22 on 12 December 2026. Clean acceptance used that exact
+commit. Only the report and progress row changed at closeout.
+
+| Evidence layer | Result on the accepted revision |
+| --- | --- |
+| Host driver, CLI and offline runner | **PASS, 656/656.** Windows x64 Release CTest with tests ON. Wrapper receipt `20261212-003124-acceptance-58204` records clean source, whitespace, configure, build and test success. It includes `interface_vectors`, `p22_cable`, `p25_link_forced`, BMCR maintenance and CLI transcript/replay. The preceding 656-test pass in `20261212-002702-native-56144` was the pre-commit retry. |
+| Pinned SDK host | **PASS, 411/411.** The build verified 45 SDK inputs against ESP-IDF v6.1 `fff9895c82d744c7237be8847347bdd1b07c6643`. The suite included DP83825I mode drift and MAC isolation with full and partial observations. |
+| Portable checkout and package | **PASS.** Both tests-OFF Release checkout consumers ran with exceptions disabled. All 174 archive files matched the accepted Git blobs. Both the extracted example and the relocated installed `find_package` consumer built and ran with GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1. Archive size 991,516 bytes, SHA-256 `8489b1e3b5f57c4e9c988d83e973cec61edfe8a1350967ba59ec56ca120274dd`. |
+| ESP32-P4 SDK link | **PASS, 3/3.** Both checkout BIN/ELF pairs contained the full accepted SHA and their generated identity headers reported `clean`. The archive linked the basic application from 20 exported component units with `unknown / unknown` firmware Git identity. All three builds kept board readiness disabled. |
+| Documentation and source records | **PASS.** Doxygen validated 328 pages and rejected five negative fixtures. Checker unit tests passed 8/8 and ledger tests 121/121. The ledger and reference validators passed, including hashes for 29 vendor artifacts and 27 text extracts. |
+| Remote CI | **NOT RUN** for prompt 78. The six successful prompt 71 jobs tested `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. |
+| Physical | **NOT RUN, 0 cases.** The prompt 72/73 fixture and authorization gates remain open. The 13 physical decisions, original DP83826 SFD clarification, optical Q14, RMII Q15 and native RX quiescence retain their existing dispositions. The source ambiguities and measurement dependencies identified in phase b remain open. |
+
+| ESP32-P4 application | BIN bytes | BIN SHA-256 | ELF SHA-256 |
+| --- | ---: | --- | --- |
+| Checkout basic | 800,752 | `d38c3e693a80759729d88b3d8dc40f88f13e9f3481954d8e3dec3cd9561032bb` | `746fd0142451ec427353fc0111924f887ee75078a026ec16919aaf20044c4d2e` |
+| Checkout owner | 675,696 | `4aa637ec0d16ad645310a777165e08d710253900c9c75162f9b7d2eaacadef09` | `2e71b58173bc00218b5dfe54b89a9e435f4b180b2247054d98e6b5e7c52c6723` |
+| Exported basic | 800,688 | `e3a672f720c97f379e37c129c2df78a2d91a9c835ff04f1d6e825458dedc3579` | `f2b6fc35e61cea39d980a3dfdc3c3dfe371933b2d628bd9478b4f2cb405413b9` |
+
+The wrapper used `C:/esp/build/dp8382x-loop/local-verification/host`.
+Phase d used the pinned SDK host and checkout commands given above, with
+logs in `build/p78-d`. The portable and SDK package checks used the same
+archive, created with `git archive --format=tar.gz -o build/p78-d/DP8382x.tar.gz HEAD`.
+Run the two [package consumer checks](../../packaging.md) with that archive,
+`--consumers --work-dir build/p78-d` for portable and
+`--sdk --windows-clangd-archive <pinned-Win64-archive> --work-dir C:/esp/build/dp8382x-loop`
+for ESP32-P4. The SDK check used `build/p78-d/tool-temp` outside the SDK.
