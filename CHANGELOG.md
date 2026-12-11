@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Capture the DP83826 remote-fault mirror before a link read clears it and
+  abort link publication on an observed reset. DP83825I reads live forced
+  speed and duplex from PHYSTS. DP83826 raw BMCR maintenance rechecks AN
+  in the same transaction when forced mode would require robust crossover.
+- Withhold DP83822 ALCD freshness when a failed BMSR read may have consumed
+  link-loss history. The cable snapshot retains the gain words and reports
+  the uncertainty separately from an observed link drop.
+
 - Preserve a DP83826 CDCR bit 14 high observation across later low reads.
   Calibration recovery issues adjacent clear and HARD writes. If the high
   observation occurs during cable stop, a later low read leaves cleanup owed

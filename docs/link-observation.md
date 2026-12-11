@@ -6,8 +6,7 @@ as zero and verifies that it reads back as zero. Partner ALNPAR[13] records
 the partner's advertisement. [SNLS638C, tables 7-7 and 7-8](reference/source/TI-DP83825I-SNLS638C.pdf)
 
 Forced operation permits either robust crossover setting. Extended full duplex
-is meaningful with a forced 100BASE-TX peer. Without partner evidence a
-forced local 100/half observation can still leave the duplex unresolved.
+is meaningful with a forced 100BASE-TX peer. PHYSTS[2:1] reports the live local duplex and speed. Partner configuration requires separate evidence.
 
 `readLinkStatus` acquires a bounded observation at the configured PHY address.
 `linkSnapshot` copies the retained value without MDIO, clock callbacks, event
@@ -18,7 +17,7 @@ the application's optional 100/full and maximum-age policy.
 ## Admission and acquisition
 
 Copper link acquisition rechecks the ten-frame, two-callback reserve at the
-first submission. On the PHYSTS-first copper profiles below, an observed
+first submission. An observed
 BMCR reset stales the cached link and leaves the caller's output untouched
 while the collector retains completed reads. Reinitialize before acquiring
 a fresh link.
@@ -39,12 +38,11 @@ Each successful copper observation uses ten Clause 22 reads. Addresses are hexad
 
 | Declared PHY | First batch | Second batch |
 | --- | --- | --- |
-| DP83826I/E | `01 01 10 00 04 05 06 19` | `01 10` |
-| DP83825I, DP83826AI/AE, DP83822I/H/IF/HF | `10 01 01 00 04 05 06 19` | `10 01` |
+| DP83826I/E, DP83825I, DP83826AI/AE, DP83822I/H/IF/HF | `10 01 01 00 04 05 06 19` | `10 01` |
 
-In the PHYSTS-first sequence, reading BMSR clears the remote fault in BMSR[4]
+Reading BMSR clears the remote fault in BMSR[4]
 and its PHYSTS[6] mirror. The collector retains fault bits from completed reads
-even if a later read or the controller release fails. [SNLS638C tables 7-4 and 7-19](reference/source/TI-DP83825I-SNLS638C.pdf), [SNLS783A tables 8-21 and 8-35](reference/source/TI-DP83826AI-AE-SNLS783A.pdf), [SNLS505H table 8-16](reference/source/TI-DP83822-SNLS505H.pdf)
+even if a later read or the controller release fails. [SNLS647I tables 8-20 and 8-34](reference/source/TI-DP83826I-E-SNLS647I.pdf), [SNLS638C tables 7-4 and 7-19](reference/source/TI-DP83825I-SNLS638C.pdf), [SNLS783A tables 8-21 and 8-35](reference/source/TI-DP83826AI-AE-SNLS783A.pdf), [SNLS505H table 8-16](reference/source/TI-DP83822-SNLS505H.pdf)
 
 Admission reserves ten frames and both callback bounds under one absolute
 deadline. Each batch rechecks its remaining allowance. The lock is released
@@ -79,8 +77,8 @@ For an explicit, disruptive optical sample, use the [maintenance refresh](api-co
 | `lastRefreshStatus` and transport receipt | Acquisition/error evidence | Managed health counts each batch separately; see [health](health.md) |
 | Application 100/full/age policy | Owner decides whether the value is usable | DHCP, IP, EtherCAT and machine readiness are not PHY fields |
 
-With AN disabled on DP83822 copper, speed and duplex come from PHYSTS[2:1].
-On the other copper profiles, forced speed and duplex come from BMCR and
+With AN disabled on DP83822 copper and DP83825I, speed and duplex come from PHYSTS[2:1].
+On DP83826I/E/AI/AE, forced speed and duplex come from BMCR and
 PHYSTS mode bits remain raw. On those profiles, forced 100/half is unresolved
 unless prior whole-profile VERIFIED evidence proves CR2 extension zero and
 extension is not desired. Strap-forced BMCR readback remains source-implied

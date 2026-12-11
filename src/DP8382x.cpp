@@ -1718,6 +1718,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         // A sound no-attempt denial still leaves history intact.
         if (receipt.effectPossible || receipt.completed || receipt.valueValid ||
             _transport.violation != TransportViolation::NONE) {
+          if (address == cmd::REG_BMSR && _cableWorking && _p22Cable.alcd &&
+              _p22Cable.commandAccepted && _operation.kind == OperationKind::CABLE_START) {
+            _p22Cable.linkHistoryLost = true;
+          }
           if (isDp83822(_config.variant) && address == cmd::REG_BISCR && _bistSession) {
             _bistRcHistoryLost = true;
           }

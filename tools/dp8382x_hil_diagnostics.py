@@ -295,11 +295,15 @@ def p22_cable(c, selection):
         command, status = (int(row.fields[k]) for k in ("command_us", "status_us"))
         require(started.admitted_at_us <= command <= status <= int(started.fields["time_us"]) + 1,
                 row, "cable observations outside the operation")
-        equal_fields(row, dict(session_op=started.op, alcd=int(alcd), autorun=int(auto), fresh=1, status_valid=1,
-                               status_word=0x02A0 if alcd else 2, possible=1, accepted=1, busy=1, up=int(alcd or auto),
-                               drop=int(auto), loss=0, command_time_valid=1, command_us=command, status_time_valid=1,
-                               status_us=status, valid_mask=0 if alcd else 2047, pga_valid=int(alcd), pga=0,
-                               fagc_valid=int(alcd), fagc=0, words=".".join(words)))
+        expected = dict(session_op=started.op, alcd=int(alcd), autorun=int(auto), fresh=1, status_valid=1,
+                        status_word=0x02A0 if alcd else 2, possible=1, accepted=1, busy=1, up=int(alcd or auto),
+                        drop=int(auto), loss=0, command_time_valid=1, command_us=command, status_time_valid=1,
+                        status_us=status, valid_mask=0 if alcd else 2047, pga_valid=int(alcd), pga=0,
+                        fagc_valid=int(alcd), fagc=0, words=".".join(words))
+        # Older schema-1 diagnostic records predate the separate history-loss field.
+        if "link_history_lost" in row.fields:
+            expected["link_history_lost"] = 0
+        equal_fields(row, expected)
         if not alcd:
             peak = yield from c.read("diagnostics peak td 1")
             equal_fields(peak, dict(location=51, amplitude=68, negative=0, cross_valid=1, crossed=0, excess=0,

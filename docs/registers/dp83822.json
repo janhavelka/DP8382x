@@ -467,8 +467,8 @@
         "DP83822HF"
       ],
       "scope": "Live copper cable diagnostic uses ALCDRR1 start/status, sum out, PGA code and FAGC accumulator. Persistent tuning and transient commands have separate ownership.",
-      "source": "SNLS505H tables 8-50/66/67",
-      "acceptance": "Start 0155[15], busy 0155[12]=1 and complete=0. Capture [11:4], 0215[3:0],021D[11:0]. A reset-default completion level alone cannot prove a fresh result. Retain raw codes until a validated conversion is supplied."
+      "source": "SNLS505H tables 8-2/50/66/67",
+      "acceptance": "Start 0155[15], busy 0155[12]=1 and complete=0. Capture [11:4], 0215[3:0],021D[11:0]. Freshness requires continuous link evidence after the command. A possibly consumed and undelivered BMSR[2] sample leaves the gains historical and cleanup owed. A reset-default completion level alone cannot prove a fresh result. Retain raw codes until a validated conversion is supplied."
     },
     {
       "id": "quality",

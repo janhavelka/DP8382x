@@ -123,18 +123,13 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
     return fail(linkTimeout(TimeoutDetail::BOUND_ADMISSION));
   }
 
-  // SNLS647I tables 8-20/34: first BMSR consumes historical latch-low; second
-  // establishes current state. PHYSTS precedes the clearing ANER dependency.
-  constexpr uint8_t originalOrder[] = {cmd::REG_BMSR, cmd::REG_BMSR, cmd::REG_PHYSTS,
-      cmd::REG_BMCR, cmd::REG_ANAR, cmd::REG_ALNPAR, cmd::REG_ANER, cmd::REG_PHYCR,
-      cmd::REG_BMSR, cmd::REG_PHYSTS};
-  // SNLS783A tables 8-21/35: reading BMSR clears the remote-fault
-  // indication mirrored in PHYSTS[6]. Capture the mirror at both bookends.
-  constexpr uint8_t aOrder[] = {cmd::REG_PHYSTS, cmd::REG_BMSR, cmd::REG_BMSR,
+  // PHYSTS[6] clears on a BMSR read. First capture the mirror, then
+  // consume the BMSR link latch and read current link. Repeat the mirror
+  // before the final BMSR (SNLS647I 8-34, SNLS783A 8-35, SNLS638C 7-19,
+  // SNLS505H 8-16). Keep PHYSTS ahead of ANER's page acknowledgement too.
+  constexpr uint8_t addresses[] = {cmd::REG_PHYSTS, cmd::REG_BMSR, cmd::REG_BMSR,
       cmd::REG_BMCR, cmd::REG_ANAR, cmd::REG_ALNPAR, cmd::REG_ANER, cmd::REG_PHYCR,
       cmd::REG_PHYSTS, cmd::REG_BMSR};
-  const bool mirrorClearedByBmsr = isA(_config.variant) || _config.variant == Variant::DP83825I || p22;
-  const auto* addresses = mirrorClearedByBmsr ? aOrder : originalOrder;
   uint16_t words[10]{};
   IoBudget remaining = budget;
   _evidence.lastRequested = evidenceBit(EvidenceSource::BMSR) | evidenceBit(EvidenceSource::PHYSTS) |
@@ -148,7 +143,7 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
     const auto status = _execute(batch, remaining, nullptr, false,
                                  p22 ? Traffic::DP83822_MANAGED : Traffic::MANAGED, 32, offset == 0U ? bound : 0U);
     if (!status.ok()) { return fail(status); }
-    if (mirrorClearedByBmsr && !_initialized) {
+    if (!_initialized) {
       return fail(Status::Error(Err::INVALID_CONFIG, "Reset observed during link acquisition",
                                 static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED)));
     }
@@ -158,13 +153,13 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   }
 
   LinkSnapshot next;
-  next.rawBmsrFirst = words[mirrorClearedByBmsr ? 1 : 0];
-  next.rawBmsrCurrent = words[mirrorClearedByBmsr ? 2 : 1];
-  next.rawPhystsFirst = words[mirrorClearedByBmsr ? 0 : 2];
+  next.rawBmsrFirst = words[1];
+  next.rawBmsrCurrent = words[2];
+  next.rawPhystsFirst = words[0];
   next.rawBmcr = words[3]; next.rawAnar = words[4]; next.rawAnlpar = words[5];
   next.rawAner = words[6]; next.rawPhycr = words[7];
-  next.rawBmsrFinal = words[mirrorClearedByBmsr ? 9 : 8];
-  next.rawPhystsFinal = words[mirrorClearedByBmsr ? 8 : 9];
+  next.rawBmsrFinal = words[9];
+  next.rawPhystsFinal = words[8];
   constexpr uint16_t basicMask = cmd::MASK_BMSR_LINK | cmd::MASK_BMSR_AN_COMPLETE;
   constexpr uint16_t statusMask = cmd::MASK_PHYSTS_LINK | cmd::MASK_PHYSTS_AN_COMPLETE;
   const auto agrees = [](uint16_t basic, uint16_t status) noexcept {
@@ -187,9 +182,10 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   const bool extensionKnown = _settings.trust == ConfigurationTrust::VERIFIED &&
       _settings.cr2Valid && _settings.desiredValid;
   const bool extension = extensionKnown && (_settings.rawCr2 & cmd::MASK_CR2_EXTENDED_DUPLEX) != 0U;
+  const bool liveForcedMode = p22 || _config.variant == Variant::DP83825I;
   if (next.linkUp && !overridden && (next.rawBmcr & cmd::MASK_BMCR_RESET) == 0U) {
-    if (p22 && !an) {
-      // SNLS505H table 8-16 reports the live copper mode even when forced.
+    if (liveForcedMode && !an) {
+      // SNLS505H table 8-16 and SNLS638C table 7-19 report the live copper mode.
       next.speed = (next.rawPhystsFinal & 2U) != 0U ? LinkSpeed::MBPS_10 : LinkSpeed::MBPS_100;
       next.duplex = (next.rawPhystsFinal & 4U) != 0U ? Duplex::FULL : Duplex::HALF;
       next.resolvedModeValid = true;
@@ -230,7 +226,7 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
       }
     }
   }
-  if ((an || p22) && next.resolvedModeValid &&
+  if ((an || liveForcedMode) && next.resolvedModeValid &&
       ((next.rawPhystsFirst ^ next.rawPhystsFinal) & (cmd::MASK_PHYSTS_SPEED | cmd::MASK_PHYSTS_DUPLEX)) != 0U) {
     return fail(Status::Error(Err::BUSY, "Resolved mode changed during observation", static_cast<int32_t>(BusyDetail::OBSERVATION_CHANGED)));
   }

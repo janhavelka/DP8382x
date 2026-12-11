@@ -45,6 +45,7 @@ struct Dp83822CableSnapshot {
   bool pgaValid{false}; ///< PGA word was delivered.
   bool fagcValid{false}; ///< Accumulator word was delivered.
   bool fresh{false}; ///< Successful correlated measurement in the current device epoch.
+  bool linkHistoryLost{false}; ///< A post-command ALCD BMSR read may have cleared link-low without returning its value.
 };
 
 /// @brief One signed-reflection observation with raw magnitude and SNLA253 location.

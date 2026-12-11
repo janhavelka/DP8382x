@@ -801,12 +801,16 @@ esp_err_t Phy::getLink(esp_eth_phy_t* phy) noexcept {
   LinkSnapshot observation{};
   const auto status = self._core.readLinkStatus(observation, {budget.deadlineUs - reserve, budget.maxFrames});
   self.refreshAgreement();
-  if (!status.ok()) return fail(status, !self._sdkState.reconciled);
-  // A coherent physical sample may itself reveal reset or lost configuration.
-  // Neither unresolved UP nor observed DOWN can restore the owner's agreement.
-  if (!self._sdkState.reconciled)
+  // The original DP83826 native journal reports agreement loss on reset.
+  // The core now stops before publishing that interrupted observation.
+  const auto variant = self._config.core.variant;
+  const bool originalReset = (variant == Variant::DP83826I || variant == Variant::DP83826E) &&
+      status.is(Err::INVALID_CONFIG) &&
+      status.detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED);
+  if (!self._sdkState.reconciled && (status.ok() || originalReset))
     return fail(Status::Error(Err::NOT_INITIALIZED, "Running SDK or PHY agreement lost",
                               static_cast<int32_t>(ObservationDetail::AGREEMENT_LOST)), true);
+  if (!status.ok()) return fail(status, !self._sdkState.reconciled);
   const bool awaitingNegotiation = self._config.waitForNegotiatedLink &&
       observation.negotiation == NegotiationState::IN_PROGRESS;
   if (observation.linkUp && !observation.resolvedModeValid && !awaitingNegotiation)

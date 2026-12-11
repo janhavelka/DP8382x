@@ -34,9 +34,10 @@ the portable header owns exact errors, outputs and timing declarations.
 
 Prompt 38's `modifyBasicControl` is an explicit raw two-frame BMCR maintenance
 exception for stable mask 0x3100, with normal collector invalidation and unchanged
-persistent intent. On DP83826I/E, explicitly enabling AN or preserving a
+persistent intent. On DP83826I/E/AI/AE, explicitly enabling AN or preserving a
 verified enabled AN bit permits robust-off. Other BMCR updates require
-current verified CR1 robust crossover. Native `reconcileSdkState` is a separate public-control receipt
+current verified CR1 robust crossover. When the call relies on preserving AN,
+the same-batch read must also show AN enabled before the write. Native `reconcileSdkState` is a separate public-control receipt
 after verified core configuration; it never creates another cooperative operation
 or rewrites the delivered core result. Native callback/task ownership and flow
 partial effects are specified in the [native guide](esp-idf.md).
@@ -472,8 +473,8 @@ automatic retry**. The owner may request a new bounded observation. The
 untracked optical indications.
 
 Valid UP with pending negotiation may have unresolved mode/pause. With AN
-disabled, DP83822 copper resolves speed and duplex from PHYSTS[2:1]. The
-other copper parts use BMCR[13,8] for forced settings and retain PHYSTS
+disabled, DP83822 copper and DP83825I resolve speed and duplex from PHYSTS[2:1].
+DP83826I/E/AI/AE use BMCR[13,8] for forced settings and retain PHYSTS
 mode bits raw. On those parts, forced 100/half with extended full duplex
 requested or unverified remains unresolved because the result depends on its partner.
 Complete AN resolution requires current link, AN complete and sufficient coherent

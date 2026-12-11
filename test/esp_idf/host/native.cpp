@@ -2707,6 +2707,8 @@ void observationMissBound() {
 void observationResetTrust() {
     for (const bool carrierUp : {false, true}) {
         Host::reset(); Fixture f; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+        LinkSnapshot previous;
+        assert(f.owner->linkSnapshot(previous).ok() && previous.valid && previous.linkUp);
         f.mac.registers[0] = 0x9000; // PCS reset in progress, AN enabled (SNLS647I table 8-19).
         if (!carrierUp) { f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0; }
         Host::tickTimers();
@@ -2727,11 +2729,8 @@ void observationResetTrust() {
         assert(f.owner->sdkStateSnapshot(sdk).ok() && !sdk.reconciled);
         assert(f.owner->settingsSnapshot(settings).ok() && settings.trust == ConfigurationTrust::DIRTY);
         assert(f.owner->linkSnapshot(sample).ok() && sample.valid);
-        if (test::aGrade()) {
-            assert(sample.stale && sample.rawBmcr != 0x9000 && sample.linkUp);
-        } else {
-            assert(sample.rawBmcr == 0x9000 && sample.linkUp == carrierUp);
-        }
+        assert(sample.stale && sample.rawBmcr == previous.rawBmcr && sample.linkUp == previous.linkUp);
+        assert(sample.observedAtUs == previous.observedAtUs && sample.observations == previous.observations);
         const auto frames = f.mac.frames.size();
         f.mac.registers[0] = 0x1000; // Completion alone supplies no restored configuration evidence.
         f.mac.registers[1] = 0x786D; f.mac.registers[0x10] = 0x0015;

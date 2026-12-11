@@ -173,8 +173,8 @@ result; do not replace invalidity with a claimed successful zero resolution.
 Independent original-source review: SNLS647I tables 8-19/20/23/24/25/29/34/43 and
 IEEE Table 28B-3, recorded in the [review](reports/implementation/19-source-review.md).
 The production ten-read plan executes these literal addresses in two callbacks:
-`R(01), R(01), R(10), R(00), R(04), R(05), R(06), R(19)`;
-then `R(01), R(10)`. No production constant derives the test oracle.
+`R(10), R(01), R(01), R(00), R(04), R(05), R(06), R(19)`;
+then `R(10), R(01)`. Both batches capture PHYSTS before BMSR clears its fault mirror. No production constant derives the test oracle.
 
 - Current/final BMSR comparison is `0024`; first/final PHYSTS comparison is
   `0011`. Cross-register link is BMSR `0004` versus PHYSTS `0001`; AN complete

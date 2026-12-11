@@ -39,6 +39,8 @@ writable reserved low nibble. It observes busy followed by idle, retains the
 0155 sum in bits 11:4, reads 0215 PGA bits 3:0 and 021D FAGC bits 11:0, and
 checks the link again. Baseline BMSR reads clear prior link-loss history. A
 new latched loss withholds freshness even if the link has already recovered.
+If a post-command BMSR read may have cleared the latch without returning
+its value, `linkHistoryLost` withholds freshness and cleanup remains owed.
 Each delivered gain word has independent validity.
 Idle with no observed busy leaves the sample inconclusive. No physical
 conversion or maximum silicon execution time is established.

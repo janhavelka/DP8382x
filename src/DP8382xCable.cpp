@@ -744,6 +744,9 @@ Status DP8382x::_advanceP22Cable(Status status, bool called, const MdioBatch& ba
     case CableStep::ALCD_PGA: _setCableStep(CableStep::ALCD_FAGC); break;
     case CableStep::ALCD_FAGC: _setCableStep(CableStep::ALCD_LINK_FINAL); break;
     case CableStep::ALCD_LINK_FINAL:
+      if (_p22Cable.linkHistoryLost) {
+        return _finishOperation(Status::Error(Err::RESULT_NOT_AVAILABLE, "ALCD link history incomplete"));
+      }
       if (((value & 1U) != 0U) != _p22Cable.alcd || _p22Cable.linkLossObserved ||
           (_p22Cable.alcd && !(_transport.lastBatch.frames[0].value & 4U))) {
         return _finishOperation(Status::Error(Err::RESULT_NOT_AVAILABLE, "Link changed during cable measurement"));

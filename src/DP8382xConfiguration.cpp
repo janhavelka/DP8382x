@@ -262,8 +262,27 @@ Status DP8382x::modifyBasicControl(uint32_t mask, uint32_t value, const IoBudget
   }
   // This is an explicit raw mutation, not configuration. The ordinary collector
   // invalidates on accepted/uncertain writes and keeps persistent desired intent.
-  return _execute(updateRegister(cmd::REG_BMCR,
-      static_cast<uint16_t>(BMCR_PRESERVE | (0x3100U & ~mask)), static_cast<uint16_t>(value)), budget, invoked);
+  auto batch = updateRegister(cmd::REG_BMCR, static_cast<uint16_t>(BMCR_PRESERVE | (0x3100U & ~mask)),
+                              static_cast<uint16_t>(value));
+  const bool requiresLiveAn = _part->forcedRequiresRobust && !robustEnabled && !(mask & cmd::MASK_BMCR_AN_ENABLE);
+  if (requiresLiveAn) {
+    batch.frames[1].requiredMask = batch.frames[1].requiredValue = cmd::MASK_BMCR_AN_ENABLE;
+  }
+  bool called = false;
+  const auto status = _execute(batch, budget, &called);
+  if (invoked) { *invoked = called; }
+  if (called && requiresLiveAn) {
+    const auto& sample = _transport.lastBatch.frames[0];
+    if (_transport.violation == TransportViolation::NONE && sample.attempted && sample.completed && sample.valueValid &&
+        !(sample.value & (cmd::MASK_BMCR_RESET | cmd::MASK_BMCR_AN_ENABLE))) {
+      _settings.rawBmcr = sample.value;
+      _settings.bmcrValid = true;
+      _settings.trust = ConfigurationTrust::DIRTY;
+      _settings.observedStale = true;
+      _invalidateLink();
+    }
+  }
+  return status;
 }
 
 Status validateLinkSettings(Variant variant, const LinkSettings& settings) noexcept {

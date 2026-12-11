@@ -228,6 +228,11 @@ class Dp83822And25Tests(FeatureFixture):
                                  (data["issues"], data["cases"]))
                 self.assertEqual(data["cases"][0]["restoration"]["verdict"], expected)
                 self.assertEqual(replay(data, decoded(raw)), expected)
+                if name == "cable-alcd":
+                    field = b" link_history_lost=0"
+                    self.assertIn(field, raw)
+                    self.assertNotEqual(replay(data, decoded(raw.replace(field, b" link_history_lost=1"))), "PASS")
+                    self.assertEqual(replay(data, decoded(raw.replace(field, b""))), expected)
                 if name == "cable-manual":
                     for command, old, new in ((b"diagnostics.peak", b"cross_valid=1", b"cross_valid=0"),
                                               (b"diagnostics.cable-stop", b"stopped=1", b"stopped=0")):

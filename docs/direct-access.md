@@ -71,10 +71,13 @@ steps of the complete MMD operation. Explicit destructive acquisition and mixed 
 
 Prompt 38 adds explicit `modifyBasicControl(mask,value,budget)` maintenance.
 It requires initialized accepted silicon, an idle owner and awake normal control
-state. Only raw BMCR AN/speed/duplex bits 0x3100 may change. On DP83826I/E,
+state. Only raw BMCR AN/speed/duplex bits 0x3100 may change. On DP83826I/E/AI/AE,
 the request can explicitly enable AN. Otherwise current verified readback must
 show that the update preserves enabled AN or that CR1 bit 5 enables robust
 crossover. A failed precondition returns INVALID_CONFIG before the batch.
+When the request relies on preserving AN, the controller also checks bit 12
+in its live BMCR read. A clear bit returns CONFIG_MISMATCH before the write,
+withdraws profile trust and leaves the desired settings available for replay.
 The two-frame RMW
 neutralizes reset/restart and never echoes the power-pin OR. It does not alter
 persistent desired settings or verify resulting link policy. Accepted/uncertain

@@ -2236,15 +2236,15 @@ public:
   /// or binding, initialization, owner, clock, budget or exact transport error/detail.
   /// @pre Serialize all instance access and all bus participants; initialized accepted identity required.
   /// @note SNLS647I tables 8-19/20/23..25/29/34/43 and IEEE 802.3 Table 28B-3.
-  /// Copper checks BMSR and PHYSTS at both bookends. DP83826AI/AE, DP83825I
-  /// and DP83822 read PHYSTS before BMSR at each bookend to retain the fault mirror.
+  /// Copper reads PHYSTS before BMSR at both bookends to retain the fault mirror.
+  /// Observing active reset aborts publication and requires reinitialization.
   /// Destructive words belong to the existing collector, even on partial failure.
   /// FX returns raw indication words with changeTracked false and withholds resolved
   /// link, partner and pause evidence. Only startFiberRefresh issues an optical restart.
   /// No retry or implicit configuration. OP-14 reset waits/quiet floors and an
   /// active next-page consumer deny this read; semantic writes in a running
-  /// operation suppress resolved mode/pause. On DP83822 copper, PHYSTS[2:1]
-  /// supplies forced mode (SNLS505H table 8-16). Other copper parts use BMCR.
+  /// operation suppress resolved mode/pause. On DP83822 copper and DP83825I, PHYSTS[2:1]
+  /// supplies forced mode (SNLS505H table 8-16, SNLS638C table 7-19). DP83826 uses BMCR.
   /// Failed refresh, including zero-I/O budget or controller-quarantine rejection, retains old values/time
   /// as stale with the returned error. Local owner/lifecycle rejection is not a refresh.
   /// Use observedSinceUs and an owner-supplied current upper time for maximum age.
@@ -2266,8 +2266,9 @@ public:
   /// @param[in] budget Absolute deadline and at least two frames.
   /// @param[out] invoked Optional flag cleared on entry. True identifies this call's lastBatch.
   /// @pre Initialized accepted exact part, awake normal profile, stopped application traffic.
-  /// On DP83826I/E, explicitly enable AN or supply current verified readback showing
-  /// that AN stays enabled or CR1 robust crossover is enabled.
+  /// On DP83826I/E/AI/AE, explicitly enable AN or supply current verified readback showing
+  /// that AN stays enabled or CR1 robust crossover is enabled. When preserving AN is required,
+  /// a live BMCR with AN disabled returns CONFIG_MISMATCH before the write.
   /// @return Validation/admission/transport status; successful or uncertain write invalidates
   /// identity/readiness/trust. Reinitialize/replay before managed use; no automatic retry.
   /// @note SNLS647I tables 8-19/8-28. The write neutralizes RESET/RESTART and never echoes the power-pin OR.

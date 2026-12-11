@@ -251,7 +251,7 @@
         "implementationStage": 60
       },
       "source": "7-4/8/9/19/28",
-      "contract": "Read PHYSTS before BMSR clears its remote fault mirror, and before ANER clears its page indication. Preserve prior BMSR link-low history, then observe current status and coherent speed/duplex. Partner remote fault remains visible. Resolve pause only at negotiated full duplex.",
+      "contract": "Read PHYSTS before BMSR clears its remote fault mirror, and before ANER clears its page indication. Preserve prior BMSR link-low history, then observe current status and coherent PHYSTS[2:1] speed/duplex in forced and negotiated modes. Partner remote fault remains visible. Resolve pause only at negotiated full duplex.",
       "vector": "PHYSTS 0040 then BMSR 0010(first) and current read. Fail each read, keeping earlier evidence. Distinguish cable down, AN pending, fault and bus failure. Test all 16 pause combinations."
     },
     {

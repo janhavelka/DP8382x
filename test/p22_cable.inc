@@ -124,6 +124,32 @@ void p22Cable() {
       }
     }
   }
+  // SNLS505H table 8-2. A failed read can consume a latched link loss
+  // without delivering the bit. A failure before the read preserves history.
+  for (bool consumed : {false, true}) {
+    Controller bus; Driver device;
+    if (!p22Ready(device,bus,Variant::DP83822IF,0)) { return; }
+    OperationToken token;
+    bus.words[16] = 1;
+    CHECK(device.startDp83822Alcd(true,allowance(),token).inProgress());
+    for (unsigned i=0; i<40 && !device.dp83822CableSnapshot().commandAccepted; ++i) {
+      CHECK(pollOne(device,bus,token).inProgress());
+    }
+    CHECK(device.dp83822CableSnapshot().commandAccepted);
+    bus.lowLatch = consumed;
+    bus.failFrame = static_cast<int>(bus.frames);
+    bus.failAfterEffect = consumed;
+    EvidenceSnapshot evidence;
+    CHECK(device.acquireEvidence(evidenceBit(EvidenceSource::BMSR),evidence,allowance().io).is(Err::MDIO_TIMEOUT));
+    CHECK(!bus.lowLatch);
+    const auto status = drain(device,bus,token);
+    const auto result = take(device,token);
+    const auto capture = device.dp83822CableSnapshot();
+    CHECK(consumed ? status.is(Err::RESULT_NOT_AVAILABLE) : status.ok());
+    CHECK(capture.fresh == !consumed && !capture.linkLossObserved);
+    CHECK(capture.linkHistoryLost == consumed);
+    CHECK(capture.pgaValid && capture.fagcValid && result.cleanupOwed == consumed);
+  }
   for (bool alcd : {false,true}) {
     Controller bus; Driver phy; if (!p22Ready(phy,bus,Variant::DP83822I,0)) { return; }
     bus.words[22]=0; bus.words[16]=alcd ? 1 : 0;

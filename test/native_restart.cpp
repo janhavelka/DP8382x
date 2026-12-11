@@ -31,7 +31,7 @@ struct Bus {
   }
   uint16_t read(uint8_t reg) noexcept {
     if (reg==2) { return 0x2000; }
-    if (reg==3) { return 0xA131; }
+    if (reg==3) { return test::enhancedId2(); }
     if (reg==0 && !holdCommand) { words[0]&=0xFDFF; }
     if (reg==0 && !holdReset) { words[0]&=0x7FFF; }
     if (reg==14 && selector==0x401F) {
@@ -56,11 +56,16 @@ struct Bus {
     }
     BatchResult result; result.status=Status::Ok(); result.releaseStatus=Status::Ok(); result.controllerReusable=true;
     for (uint8_t i=0;i<batch.frameCount;++i) {
-      const auto& request=batch.frames[i]; auto& frame=result.frames[i]; frame.attempted=true;
+      const auto& request=batch.frames[i]; auto& frame=result.frames[i];
       uint16_t word=request.value;
       if (request.readIndex!=NO_READ_INDEX) {
-        word=static_cast<uint16_t>(word|(result.frames[request.readIndex].value&request.preserveMask));
+        const auto sampled=result.frames[request.readIndex].value;
+        if (!request.acceptsRead(sampled)) {
+          result.status=Status::Error(Err::CONFIG_MISMATCH,"BMCR prerequisite changed"); break;
+        }
+        word=static_cast<uint16_t>(word|(sampled&request.preserveMask));
       }
+      frame.attempted=true;
       if (bus.fail!=i || bus.effect) {
         if (request.kind==FrameKind::WRITE) { bus.write(request.registerAddress,word); }
         else { frame.value=bus.read(request.registerAddress); }
@@ -164,6 +169,22 @@ void failures() {
   CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::DIRTY);
 }
 void basicControl() {
+  {
+    Bus bus;
+    Driver driver;
+    ready(driver, bus, false, false);
+    // CR1[5] is off. Cached AN was enabled, but the live BMCR no longer
+    // authorizes a speed-only write that would preserve forced mode.
+    bus.words[0] = 0;
+    bool invoked = false;
+    CHECK(driver.modifyBasicControl(0x2000, 0x2000, {1000000, 2}, &invoked).is(Err::CONFIG_MISMATCH));
+    const auto receipt = driver.transportSnapshot().lastBatch;
+    CHECK(invoked && receipt.frames[0].completed && !receipt.frames[1].attempted);
+    CHECK(bus.words[0] == 0 && driver.isInitialized() && !driver.operationSnapshot().cleanupOwed);
+    const auto settings = driver.settingsSnapshot();
+    CHECK(settings.trust == ConfigurationTrust::DIRTY && settings.observedStale && settings.rawBmcr == 0);
+    CHECK(settings.desired.mode == LinkMode::AUTONEGOTIATED);
+  }
   {
     Bus bus;
     Driver driver;

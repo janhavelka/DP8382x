@@ -10,13 +10,10 @@ namespace {
 using namespace DP8382x;
 using Driver = ::DP8382x::DP8382x;
 
-// Literal controller for SNLS647I tables 8-19..26/34/43 and SNLS783A
-// tables 8-20..27/35/44. Revision 4 mirrors the BMSR fault before clearing.
-constexpr uint8_t originalTrace[] = {1, 1, 16, 0, 4, 5, 6, 25, 1, 16};
-// SNLS638C table 7-19 also places remote fault in PHYSTS before BMSR clears it.
+// SNLS647I table 8-34, SNLS783A table 8-35, SNLS638C table 7-19 and
+// SNLS505H table 8-16 put fault evidence in PHYSTS before BMSR clears it.
 MacInterface p22Interface = MacInterface::MII;
 bool p22() { return isDp83822(test::declaredVariant); }
-bool bmsrClearsRemoteFault() { return test::aGrade() || test::p25() || p22(); }
 constexpr uint8_t faultMirrorTrace[] = {16, 1, 1, 0, 4, 5, 6, 25, 16, 1};
 
 // Script positions are physical reads, including destructive reads. No device
@@ -71,16 +68,14 @@ struct Controller {
       if (static_cast<int>(position) == changeAt) down = !down;
       if (reg == 1) {
         const auto word = words[1];
-        if (bmsrClearsRemoteFault()) {
-          words[1] &= 0xFFEFU; // BMSR[4] and its PHYSTS[6] indication clear on BMSR read.
-          words[16] &= 0xFFBFU;
-        }
-        const bool latchedLow = firstLow && position == (bmsrClearsRemoteFault() ? 1U : 0U);
+        words[1] &= 0xFFEFU; // BMSR[4] and its PHYSTS[6] indication clear on BMSR read.
+        words[16] &= 0xFFBFU;
+        const bool latchedLow = firstLow && position == 1U;
         return static_cast<uint16_t>((word & ((down || latchedLow) ? 0xFFFBU : 0xFFFFU)) ^
-            (position == (bmsrClearsRemoteFault() ? 9U : 8U) ? finalBasicXor : 0));
+            (position == 9U ? finalBasicXor : 0));
       }
       if (reg == 16) return static_cast<uint16_t>((words[16] & (down ? 0xFFFEU : 0xFFFFU)) ^
-          (position == (bmsrClearsRemoteFault() ? 8U : 9U) ? finalStatusXor : 0));
+          (position == 8U ? finalStatusXor : 0));
     }
     const auto value = words[reg];
     if (reg == 6) words[6] = static_cast<uint16_t>(value & 0xFFFDU);
@@ -206,26 +201,23 @@ void readPlan() {
   Controller bus; Driver driver; initialize(driver, bus); up(bus);
   bus.firstLow = true;
   bus.words[6] = 3;
-  if (bmsrClearsRemoteFault()) {
-    bus.words[1] |= 0x10U;
-    bus.words[16] |= 0x40U;
-    bus.words[5] |= 0x2000U; // Partner RF advertises independently of latched fault evidence.
-  }
+  bus.words[1] |= 0x10U;
+  bus.words[16] |= 0x40U;
+  bus.words[5] |= 0x2000U; // Partner RF advertises independently of latched fault evidence.
   const auto first = bus.frames;
   const auto call = bus.calls;
   const auto started = bus.now;
   const auto before = driver.evidenceSnapshot();
   LinkSnapshot result;
   CHECK(refresh(driver, bus, result).ok());
-  const auto* expected = bmsrClearsRemoteFault() ? faultMirrorTrace : originalTrace;
   CHECK(bus.frames == first + 10 && bus.calls == call + 2);
   CHECK(bus.sizes[call] == 8 && bus.sizes[call + 1] == 2);
-  for (unsigned i = 0; i < 10; ++i) CHECK(bus.trace[first + i] == expected[i]);
+  for (unsigned i = 0; i < 10; ++i) CHECK(bus.trace[first + i] == faultMirrorTrace[i]);
   CHECK(result.valid && !result.stale && result.linkUp);
-  CHECK(result.rawBmsrFirst == (bmsrClearsRemoteFault() ? 0x0030 : 0x0020) && result.rawBmsrCurrent == 0x0024);
-  CHECK(result.rawPhystsFirst == (bmsrClearsRemoteFault() ? 0x0055 : 0x0015) && result.rawPhystsFinal == 0x0015);
+  CHECK(result.rawBmsrFirst == 0x0030 && result.rawBmsrCurrent == 0x0024);
+  CHECK(result.rawPhystsFirst == 0x0055 && result.rawPhystsFinal == 0x0015);
   CHECK(result.rawBmsrFinal == 0x0024 && result.rawAner == 3);
-  CHECK(result.rawAnlpar == (bmsrClearsRemoteFault() ? 0x2101 : 0x0101));
+  CHECK(result.rawAnlpar == 0x2101);
   CHECK(result.resolvedModeValid && result.speed == LinkSpeed::MBPS_100 && result.duplex == Duplex::FULL);
   CHECK(result.pauseValid && !result.pauseRx && !result.pauseTx);
   CHECK(result.negotiation == NegotiationState::COMPLETE);
@@ -301,7 +293,7 @@ void coherence() {
     const auto frames = bus.frames;
     bus.changeAt = position;
     const auto status = refresh(driver, bus, result);
-    if (position <= (bmsrClearsRemoteFault() ? 0 : 1)) {
+    if (position == 0) {
       CHECK(status.ok() && result.linkUp == initialDown);
       CHECK(result.resolvedModeValid == initialDown);
     } else {
@@ -382,10 +374,13 @@ void forced() {
     LinkSettings profile;
     profile.mode = LinkMode::FORCED; profile.forced = {speed, duplex};
     configure(driver, bus, profile);
-    up(bus, 0x0007); // Contradictory PHYSTS is raw only while AN disabled.
+    // DP83825I reports the live forced mode. DP83826 uses the BMCR tuple.
+    up(bus, 0x0007);
     LinkSnapshot result;
     CHECK(refresh(driver, bus, result).ok());
-    CHECK(result.linkUp && result.resolvedModeValid && result.speed == speed && result.duplex == duplex);
+    CHECK(result.linkUp && result.resolvedModeValid);
+    CHECK(result.speed == (test::p25() ? LinkSpeed::MBPS_10 : speed));
+    CHECK(result.duplex == (test::p25() ? Duplex::FULL : duplex));
     CHECK(result.negotiation == NegotiationState::DISABLED && !result.pauseValid);
     CHECK(result.rawPhystsFirst == 7);
   }
@@ -397,10 +392,16 @@ void forced() {
       profile.extendedFullDuplex = true;
       configure(driver, bus, profile);
     } else bus.words[0] = 0x2000; // Trust not verified: CR2 extension is unknown.
-    up(bus, 0x0007);
+    up(bus, 0x0005); // Local forced 100/half, observed 100/full.
     LinkSnapshot result;
     CHECK(refresh(driver, bus, result).ok());
-    CHECK(!result.resolvedModeValid && result.duplex == Duplex::UNKNOWN && !result.pauseValid);
+    CHECK(result.resolvedModeValid == test::p25() && !result.pauseValid);
+    CHECK(result.duplex == (test::p25() ? Duplex::FULL : Duplex::UNKNOWN));
+    if (test::p25()) {
+      CHECK(result.speed == LinkSpeed::MBPS_100);
+      bus.finalStatusXor = 4;
+      CHECK(refresh(driver, bus, result).is(Err::BUSY) && driver.linkSnapshot().stale);
+    }
   }
   Controller bus; Driver driver; initialize(driver, bus);
   LinkSettings profile; profile.extendedFullDuplex = true;
@@ -423,7 +424,7 @@ void forced() {
 }
 
 void failures() {
-  if (bmsrClearsRemoteFault()) {
+  {
     Controller bus; Driver driver; initialize(driver,bus); up(bus);
     LinkSnapshot out; CHECK(refresh(driver,bus,out).ok());
     const auto saved = out;
@@ -456,7 +457,6 @@ void failures() {
       CHECK(driver.healthSnapshot().totalFailures==health.totalFailures && driver.healthSnapshot().totalSuccess==health.totalSuccess);
     }
   }
-  const auto* sourceAt = bmsrClearsRemoteFault() ? faultMirrorTrace : originalTrace;
   for (unsigned failure = 0; failure < 10; ++failure) {
     Controller bus; Driver driver; initialize(driver, bus); up(bus);
     LinkSnapshot result;
@@ -464,7 +464,7 @@ void failures() {
     const auto old = result;
     const auto before = driver.evidenceSnapshot();
     const auto first = bus.frames;
-    bus.words[16] |= 0x40; // Set after baseline. First A BMSR read may fail after consuming the mirror.
+    bus.words[16] |= 0x40; // Set after baseline. First BMSR read may fail after consuming the mirror.
     bus.failFrame = static_cast<int>(first + failure);
     CHECK(refresh(driver, bus, result).is(Err::MDIO_TIMEOUT));
     CHECK(bus.frames == first + failure + 1);
@@ -474,7 +474,7 @@ void failures() {
     CHECK(cached.observedSinceUs == old.observedSinceUs);
     CHECK(cached.lastRefreshStatus.is(Err::MDIO_TIMEOUT) && cached.lastRefreshStatus.detail == -19019);
     const auto retained = driver.evidenceSnapshot();
-    if (bmsrClearsRemoteFault() && failure == 1U) {
+    if (failure == 1U) {
       CHECK(evidence(retained, EvidenceSource::PHYSTS).raw == 0x0055U);
       CHECK((evidence(retained, EvidenceSource::PHYSTS).observedOnes & 0x40U) != 0U);
       CHECK((bus.words[16] & 0x40U) == 0U);
@@ -482,9 +482,9 @@ void failures() {
     for (auto source : {EvidenceSource::BMSR, EvidenceSource::PHYSTS, EvidenceSource::ANER}) {
       const uint8_t reg = source == EvidenceSource::BMSR ? 1 : source == EvidenceSource::PHYSTS ? 16 : 6;
       unsigned consumed = 0;
-      for (unsigned i = 0; i < failure; ++i) if (sourceAt[i] == reg) ++consumed;
+      for (unsigned i = 0; i < failure; ++i) if (faultMirrorTrace[i] == reg) ++consumed;
       CHECK(evidence(retained, source).samples == evidence(before, source).samples + consumed);
-      if (sourceAt[failure] == reg) CHECK(evidence(retained, source).historyLost);
+      if (faultMirrorTrace[failure] == reg) CHECK(evidence(retained, source).historyLost);
     }
   }
   // Failed release after complete words preserves consumed evidence but never
@@ -492,25 +492,21 @@ void failures() {
   for (unsigned phase = 0; phase < 2; ++phase) {
     Controller bus; Driver driver; initialize(driver, bus); up(bus);
     const auto before = driver.evidenceSnapshot();
-    if (bmsrClearsRemoteFault()) {
-      bus.words[1] |= 0x0010U;
-      bus.words[16] |= 0x0040U;
-    }
+    bus.words[1] |= 0x0010U;
+    bus.words[16] |= 0x0040U;
     bus.releaseFailCall = static_cast<int>(bus.calls + phase);
     LinkSnapshot result; result.rawBmcr = 0xBEEF;
     CHECK(!refresh(driver, bus, result).ok());
     CHECK(result.rawBmcr == 0xBEEF && !driver.linkSnapshot().valid);
     CHECK(driver.transportSnapshot().lastBatch.releaseStatus.detail == -19020);
-    if (bmsrClearsRemoteFault()) {
-      const auto retained = driver.evidenceSnapshot();
-      const auto& basic = evidence(retained, EvidenceSource::BMSR);
-      const auto& status = evidence(retained, EvidenceSource::PHYSTS);
-      CHECK(basic.samples == evidence(before, EvidenceSource::BMSR).samples + 2U + phase);
-      CHECK(status.samples == evidence(before, EvidenceSource::PHYSTS).samples + 1U + phase);
-      CHECK(basic.raw == 0x0024 && (basic.observedOnes & 0x0010U) != 0U);
-      CHECK(status.raw == (phase == 0 ? 0x0055 : 0x0015) && (status.observedOnes & 0x0040U) != 0U);
-      CHECK(!basic.historyLost && !status.historyLost);
-    }
+    const auto retained = driver.evidenceSnapshot();
+    const auto& basic = evidence(retained, EvidenceSource::BMSR);
+    const auto& status = evidence(retained, EvidenceSource::PHYSTS);
+    CHECK(basic.samples == evidence(before, EvidenceSource::BMSR).samples + 2U + phase);
+    CHECK(status.samples == evidence(before, EvidenceSource::PHYSTS).samples + 1U + phase);
+    CHECK(basic.raw == 0x0024 && (basic.observedOnes & 0x0010U) != 0U);
+    CHECK(status.raw == (phase == 0 ? 0x0055 : 0x0015) && (status.observedOnes & 0x0040U) != 0U);
+    CHECK(!basic.historyLost && !status.historyLost);
   }
 }
 

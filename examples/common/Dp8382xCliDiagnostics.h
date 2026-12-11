@@ -327,10 +327,10 @@ Status diagnosticFeature(Access& io, Feature feature, const FeatureArgs& args, F
             unsigned(peak.excess),unsigned(peak.estimateValid),static_cast<long>(peak.metres*1000.0));
         return decoded;
       }
-      out.set(" session_op=%" PRIu64 " alcd=%u autorun=%u fresh=%u status_valid=%u status_word=%u possible=%u accepted=%u busy=%u up=%u drop=%u loss=%u command_time_valid=%u command_us=%" PRIu64 " status_time_valid=%u status_us=%" PRIu64 " valid_mask=%u pga_valid=%u pga=%u fagc_valid=%u fagc=%u words=%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x",
+      out.set(" session_op=%" PRIu64 " alcd=%u autorun=%u fresh=%u status_valid=%u status_word=%u possible=%u accepted=%u busy=%u up=%u drop=%u loss=%u link_history_lost=%u command_time_valid=%u command_us=%" PRIu64 " status_time_valid=%u status_us=%" PRIu64 " valid_mask=%u pga_valid=%u pga=%u fagc_valid=%u fagc=%u words=%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x.%04x",
           s.sessionToken,unsigned(s.alcd),unsigned(s.autorun),unsigned(s.fresh),unsigned(s.statusValid),unsigned(s.statusWord),
           unsigned(s.commandPossible),unsigned(s.commandAccepted),unsigned(s.busyObserved),unsigned(s.linkUpObserved),
-          unsigned(s.linkDropObserved),unsigned(s.linkLossObserved),unsigned(s.commandTimeValid),s.commandAtUs,
+          unsigned(s.linkDropObserved),unsigned(s.linkLossObserved),unsigned(s.linkHistoryLost),unsigned(s.commandTimeValid),s.commandAtUs,
           unsigned(s.statusTimeValid),s.statusAtUs,unsigned(s.validMask),unsigned(s.pgaValid),unsigned(s.pgaWord),
           unsigned(s.fagcValid),unsigned(s.fagcWord),unsigned(s.words[0]),unsigned(s.words[1]),unsigned(s.words[2]),
           unsigned(s.words[3]),unsigned(s.words[4]),unsigned(s.words[5]),unsigned(s.words[6]),unsigned(s.words[7]),

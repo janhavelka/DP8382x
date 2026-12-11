@@ -712,7 +712,7 @@ The API, shared CLI and executing host test below identify the owner for each le
 | `configure_an` | startConfigure | `configuration apply` | `p25_core` | Local ANAR and peer capability stay separate |
 | `configure_forced` | startConfigure | `configuration apply` | `p25_core` | Both speeds and duplex settings |
 | `next_page` | startConfigure | `configuration apply` | `p25_negotiation_pages` | One owner per page epoch |
-| `observe_link` | readLinkStatus | `link read` | `p25_core` | Current link with latch history |
+| `observe_link` | readLinkStatus | `link read` | `p25_link_read_plan`, `p25_link_forced` | Current link with latch history and coherent live PHYSTS mode |
 | `fast_drop` | startConfigureQuality | `controls quality` | `p25_profiles` | CR3 enables and collector-owned FLDS |
 | `link_options` | startConfigure | `configuration apply` | `p25_core` | Copper advertisement and pair selection |
 | `repeater` | configureInterface | `controls interface` | `p25_profiles` | Two followers with a shared external reference |

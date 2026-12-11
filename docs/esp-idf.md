@@ -226,8 +226,9 @@ legal AN/forced `startConfigure` (including ConfigureOptions), `pollOperation`,
 These routes reuse existing procedures and retained results. Initialization
 always applies/verifies mandatory VOD settings; it can succeed with cable down.
 Core operation cleanup remains a barrier and a separately budgeted restoration,
-not implicit recovery. Extended full-duplex plus forced half-duplex rejects before
-mutation because it cannot supply qualified native UP evidence. General 10/100
+not implicit recovery. The native adapter rejects extended full-duplex plus
+forced half-duplex before mutation. The portable DP83825I link query can
+still report the current local duplex from PHYSTS[2]. General 10/100
 half/full modes remain available; the board's 100/full policy is external.
 
 ## Configuration, public reconciliation and raw entry

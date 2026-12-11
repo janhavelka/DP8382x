@@ -74,7 +74,9 @@ before enabling either application on a fixture.
   to keep selected feature evidence, including partial reads on failure.
   The [native guide](docs/esp-idf.md) covers SDK timing and retained RX resources.
   On ESP-IDF, `cached observation` reports the last native link query and whether
-  the owner must stop, without reading the PHY.
+  the owner must stop, without reading the PHY. A copper link query that
+  observes reset keeps the previous sample stale until reinitialization and
+  a successful [link observation](docs/link-observation.md).
 - [Shared CLI](docs/cli.md) and [runner](docs/hil-runner.md) document firmware
   identity, read-only views, explicit maintenance and offline replay. Run optional
   diagnostics only under the exact-part and fixture grants described there.
