@@ -261,12 +261,20 @@ when selecting a nonzero code. Selectors, destructive reads, unsupported aliases
 values reject before MAC frames. MMD control words are fully initialized
 0x001F/0x401F in one four-frame batch (five for RMW).
 `modifyBasicControl(mask,value,budget)` explicitly permits raw BMCR AN/speed/duplex
-mask 0x3100 only, in one two-frame RMW. On DP83826I/E the core requires
+mask 0x3100 only, in one two-frame RMW. A live PCS reset blocks the write.
+On DP83826I/E/AI/AE the core requires
 current verified robust crossover for a write that can leave AN disabled.
 The update neutralizes commands and never echoes
 the power-pin OR. Accepted/uncertain mutation preserves desired intent but
 withdraws identity/readiness/trust. Ordinary raw BMCR/MMD alias writes still reject.
 Run `startInitialize({NONE})`, deliver its result and reconcile before restart.
+If a running link observation finds a BMCR mode that contradicts the verified
+profile, the adapter withdraws SDK agreement, publishes administrative DOWN for
+a previously published UP and requires stop. A coherent physical sample can
+still report the live mode. A delivered BMCR isolation bit also withdraws SDK
+agreement, including when a later read times out. The copper link and the
+configured negotiation profile retain their own evidence. On a DP83825I RMII
+leader, isolation also disables the 50 MHz output (SNLS638C table 7-3).
 Raw reset commands remain unavailable; typed reset uses initialization's lifecycle.
 
 `acquireEvidence` is the sole native destructive-register route. Aggregate failure

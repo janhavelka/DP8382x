@@ -255,6 +255,7 @@ public:
   /// @brief Start after verified settings and SDK reconciliation; bounded gate waits, no negotiation wait.
   /// @param[in] deadlineUs Absolute primary allowance, including synchronous start callbacks.
   /// @details The start task admits one AN restart when enabled, then one initial link observation.
+  /// A delivered BMCR isolation bit blocks MAC agreement even when copper carrier is up.
   /// @return Primary error; failed/late start attempts stop with a separate cleanupBudgetUs allowance.
   /// @note The terminal receipt is adopted by the next gated entry, so an already
   /// running timer callback cannot strand STARTING after SDK success.

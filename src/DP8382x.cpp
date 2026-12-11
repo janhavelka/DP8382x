@@ -1417,6 +1417,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
   uint16_t control = 0;
   bool prefix = true;
   bool resetObserved = false;
+  // The second baseline BMSR opens the measurement interval. Independent
+  // reads can consume its latch even before the next poll submits the command.
+  const bool trackAlcdLink = _cableWorking && _operation.kind == OperationKind::CABLE_START &&
+      _p22Cable.alcd && (_cableStep == CableStep::ALCD_START || _p22Cable.commandAccepted);
   uint64_t previous = before;
   for (uint8_t i = 0; i < batch.frameCount; ++i) {
     const auto& frame = batch.frames[i];
@@ -1493,8 +1497,8 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       continue; // Distinct MMD namespace; never alias BMSR/BISCR or vendor state.
     }
     if (target && frame.kind == FrameKind::READ && completed) {
-      if (address == cmd::REG_BMSR && _cableWorking && _p22Cable.alcd && _p22Cable.commandAccepted &&
-          _operation.kind == OperationKind::CABLE_START && (receipt.value & 4U) == 0U) {
+      if (trackAlcdLink && ((address == cmd::REG_BMSR && !(receipt.value & cmd::MASK_BMSR_LINK)) ||
+                           (address == cmd::REG_PHYSTS && !(receipt.value & cmd::MASK_PHYSTS_LINK)))) {
         _p22Cable.linkLossObserved = true;
       }
       if (isDp83822(_config.variant) && !_identity.stale &&
@@ -1516,6 +1520,22 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         resetObserved = true;
         if (isDp83822(_config.variant)) { _initialized = false; }
         _invalidateResetEvidence((receipt.value & 0x8000U) != 0U);
+      }
+      // Independent reads can disprove a verified configuration, including a
+      // delivered prefix followed by an error. Leave any retained operation
+      // result and the desired profile intact for the caller.
+      if (!_polling && _settings.trust == ConfigurationTrust::VERIFIED) {
+        const bool modeChanged = address == cmd::REG_BMCR && _settings.bmcrValid &&
+            ((receipt.value ^ _settings.rawBmcr) & 0x3100U) != 0U;
+        const bool robustChanged = address == cmd::REG_CR1 && _part->forcedRequiresRobust && _settings.cr1Valid &&
+            ((receipt.value ^ _settings.rawCr1) & cmd::MASK_CR1_ROBUST_MDIX) != 0U;
+        if (modeChanged || robustChanged) {
+          if (modeChanged) { _settings.rawBmcr = receipt.value; }
+          else { _settings.rawCr1 = receipt.value; }
+          _settings.trust = ConfigurationTrust::DIRTY;
+          _settings.observedStale = true;
+          _invalidateLink();
+        }
       }
       if (address == cmd::REG_BMCR && (_qualityWorking || _analogWorking || (_electricalWorking &&
           (_operation.kind == OperationKind::COLLISION_START || _operation.kind == OperationKind::COLLISION_STOP)))) {
@@ -1718,8 +1738,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         // A sound no-attempt denial still leaves history intact.
         if (receipt.effectPossible || receipt.completed || receipt.valueValid ||
             _transport.violation != TransportViolation::NONE) {
-          if (address == cmd::REG_BMSR && _cableWorking && _p22Cable.alcd &&
-              _p22Cable.commandAccepted && _operation.kind == OperationKind::CABLE_START) {
+          if (trackAlcdLink && address == cmd::REG_BMSR) {
             _p22Cable.linkHistoryLost = true;
           }
           if (isDp83822(_config.variant) && address == cmd::REG_BISCR && _bistSession) {
@@ -2410,7 +2429,8 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     _setPowerStep(PowerStep::READ_BMCR);
     return _operation.status;
   }
-  if (status.ok() && _result.persistentRestored && (_sfd.desiredValid || _eee.desiredValid || _wake.desiredValid || _pins.desiredValid || _interface.desiredValid || _quality.desiredValid || _analog.desiredValid) &&
+  const bool finishingAlcd = _operation.kind == OperationKind::CABLE_START && _cableWorking && _p22Cable.alcd;
+  if (status.ok() && _result.persistentRestored && (finishingAlcd || _sfd.desiredValid || _eee.desiredValid || _wake.desiredValid || _pins.desiredValid || _interface.desiredValid || _quality.desiredValid || _analog.desiredValid) &&
       !_otherControlsVerified(OperationKind::NONE)) {
     status = configError(ConfigDetail::DEVICE_INVALIDATED);
     _result.persistentRestored = false;
@@ -2482,6 +2502,14 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     if (status.ok()) { status=Status::Error(Err::CONFIG_MISMATCH,"Opaque DP83822 recipe requires external restoration evidence"); }
   }
   _operation.status = status;
+  if (finishingAlcd && status.ok() && _result.persistentRestored) {
+    // Keep the command session available to stopCableTest until every owned
+    // control passes the terminal checks above.
+    _p22Cable.fresh = true;
+    _cable.result.stale = false;
+    _cable.result.complete = true;
+    _operation.temporaryMayBeActive = false;
+  }
   if (_result.persistentRestored && _operation.kind != OperationKind::VERIFY) {
     // Readiness includes every owned restoration tail, not just VOD/link proof.
     if (status.ok()) { _initialized = true; }
@@ -2939,6 +2967,10 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
   // A between-poll observation may contradict a verified detector prerequisite.
   if (_qualityWorking && !_qualityVerifyOnly && _result.mismatch.valid) {
     return _finishOperation(_finishQuality(Status::Error(Err::CONFIG_MISMATCH,"Quality evidence mismatch")));
+  }
+  if (_cableWorking && _cableStep == CableStep::ALCD_START &&
+      (_p22Cable.linkLossObserved || _p22Cable.linkHistoryLost)) {
+    return _finishOperation(Status::Error(Err::RESULT_NOT_AVAILABLE, "Active link no longer proved before ALCD command"));
   }
 
   MdioBatch batch;

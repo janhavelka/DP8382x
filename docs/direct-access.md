@@ -1,12 +1,13 @@
 # Bounded portable Clause 22 and indirect MMD access
 
-A DP83825I backend checks `MdioFrame::acceptsRead` on the completed
+The MDIO backend checks `MdioFrame::acceptsRead` on the completed
 `readIndex` word before launching each dependent write, under the same lock.
 If the predicate fails, stop at that prefix, leave the write receipt empty,
 return `CONFIG_MISMATCH` with detail zero and report the actual release status.
 This preserves a consuming RCSR sample and can suppress an isolation-setting
-BMCR write even when an earlier preflight saw isolation clear. On all existing
-DP83826 descriptors the prerequisite mask is zero.
+BMCR write on DP83825I even when an earlier preflight saw isolation clear.
+Raw BMCR maintenance also uses this predicate to check PCS reset and, when
+required on DP83826, the AN enable bit.
 
 AI and AE share the documented stable direct and vendor-alias reads and the
 selected IEEE MMD reads. For example, 7:003C uses the selector sequence
@@ -75,6 +76,9 @@ state. Only raw BMCR AN/speed/duplex bits 0x3100 may change. On DP83826I/E/AI/AE
 the request can explicitly enable AN. Otherwise current verified readback must
 show that the update preserves enabled AN or that CR1 bit 5 enables robust
 crossover. A failed precondition returns INVALID_CONFIG before the batch.
+An independently delivered CR1 read that contradicts the verified robust bit
+withdraws profile trust, including when controller release subsequently fails.
+Every maintenance write requires bit 15 clear in the locked BMCR read.
 When the request relies on preserving AN, the controller also checks bit 12
 in its live BMCR read. A clear bit returns CONFIG_MISMATCH before the write,
 withdraws profile trust and leaves the desired settings available for replay.

@@ -39,9 +39,15 @@ writable reserved low nibble. It observes busy followed by idle, retains the
 0155 sum in bits 11:4, reads 0215 PGA bits 3:0 and 021D FAGC bits 11:0, and
 checks the link again. Baseline BMSR reads clear prior link-loss history. A
 new latched loss withholds freshness even if the link has already recovered.
+After the baseline, a delivered link-down observation or possible consumption
+of an undelivered BMSR latch ends the operation before command submission.
+This exit leaves no command effect or cleanup debt.
 If a post-command BMSR read may have cleared the latch without returning
 its value, `linkHistoryLost` withholds freshness and cleanup remains owed.
 Each delivered gain word has independent validity.
+If another collector read invalidates an owned control during ALCD, the
+operation retains the gains, withholds freshness and leaves the session
+available to `stopCableTest` for a separately budgeted HARD restore.
 Idle with no observed busy leaves the sample inconclusive. No physical
 conversion or maximum silicon execution time is established.
 [SNLS505H tables 8-50, 8-66 and 8-67](reference/source/TI-DP83822-SNLS505H.pdf)

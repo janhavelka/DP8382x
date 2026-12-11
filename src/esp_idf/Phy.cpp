@@ -1,6 +1,7 @@
 /// @file Phy.cpp
 /// @brief Public-API native lifecycle and complete terminal MAC batches.
 #include <DP8382x/esp_idf/Phy.h>
+#include <DP8382x/CommandTable.h>
 #include <esp_event.h>
 #include <freertos/task.h>
 #include <cstddef>
@@ -604,8 +605,14 @@ bool Phy::verifiedSettings() const noexcept {
   const auto settings = _core.settingsSnapshot();
   const auto operation = _core.operationSnapshot();
   const auto transport = _core.transportSnapshot();
+  // The interface collector retains BMCR even when a later link frame fails.
+  // Isolation disconnects the MAC independently of the copper link profile.
+  const auto interfaceState = _core.interfaceSnapshot();
+  constexpr unsigned bmcrIndex = 6;
+  const bool isolated = (interfaceState.validMask & (1U << bmcrIndex)) &&
+      (interfaceState.raw[bmcrIndex] & cmd::MASK_BMCR_ISOLATE);
   return _core.isInitialized() && _core.capabilities().valid && settings.desiredValid &&
-      settings.trust == ConfigurationTrust::VERIFIED && operation.state == OperationState::IDLE &&
+      !isolated && settings.trust == ConfigurationTrust::VERIFIED && operation.state == OperationState::IDLE &&
       !operation.cleanupOwed && !operation.temporaryMayBeActive && !transport.clockInvalid &&
       !transport.stopped && !_config.bus->quarantined.load() &&
       _config.bus->admission.load() != BusAdmission::FAILED_CLOSED;

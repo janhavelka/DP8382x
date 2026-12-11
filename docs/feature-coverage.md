@@ -712,7 +712,7 @@ The API, shared CLI and executing host test below identify the owner for each le
 | `configure_an` | startConfigure | `configuration apply` | `p25_core` | Local ANAR and peer capability stay separate |
 | `configure_forced` | startConfigure | `configuration apply` | `p25_core` | Both speeds and duplex settings |
 | `next_page` | startConfigure | `configuration apply` | `p25_negotiation_pages` | One owner per page epoch |
-| `observe_link` | readLinkStatus | `link read` | `p25_link_read_plan`, `p25_link_forced` | Current link with latch history and coherent live PHYSTS mode |
+| `observe_link` | readLinkStatus | `link read` | `p25_link_read_plan`, `p25_link_forced`, `p25_native_observation_mode_drift` | Live PHYSTS mode and native agreement after observed BMCR mode drift or MAC isolation |
 | `fast_drop` | startConfigureQuality | `controls quality` | `p25_profiles` | CR3 enables and collector-owned FLDS |
 | `link_options` | startConfigure | `configuration apply` | `p25_core` | Copper advertisement and pair selection |
 | `repeater` | configureInterface | `controls interface` | `p25_profiles` | Two followers with a shared external reference |
@@ -924,7 +924,7 @@ SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows app
 | `loopback` | startLoopback | `diagnostics loopback-start` | `p22_loop_bist_loopback` | Admit only applicable medium/direction and termination. Track saved state. |
 | `bist` | startBist | `diagnostics bist-start` | `p22_loop_bist_bist` | PRBS capture and independent checker/generator. Analog 030B restoration OPEN. |
 | `tdr` | startDp83822Tdr | `diagnostics tdr` | `p22_cable` | Copper, quiet/disconnected partner. Raw phase, locations and amplitudes need a known cable. |
-| `alcd` | startDp83822Alcd | `diagnostics alcd` | `p22_cable` | Live copper partner. Preserve raw PGA and cable estimate. Distance calibration OPEN. |
+| `alcd` | startDp83822Alcd | `diagnostics alcd` | `p22_cable` | Link evidence from baseline through capture. Pre-command loss prevents launch. After command acceptance, loss of evidence or control trust retains available gains and recovery ownership. Distance calibration OPEN. |
 | `quality` | readSignalQuality | `controls mse` | `p22_quality_tuning` | Copper link and channel A for scoped 0218 read. Measure against known channel. |
 | `dsp` | startConfigureDp83822Tuning | `controls tuning` | `p22_quality_tuning` | Documented independent copper controls. Unscaled timers and opaque words remain source-gated. |
 | `cable-break-profile` | startCompliance | `diagnostics compliance-start` | `p22_cable_break_failures` | SNLA383 copper profile. Two endpoints for timing. Opaque restoration OPEN. |

@@ -1851,6 +1851,8 @@ public:
   /// @param[out] token Assigned only upon admission.
   /// @return IN_PROGRESS or admission failure. Missing link, missed busy, or transfer failure withhold freshness.
   /// @details A possible or accepted unfinished command requires separate stopCableTest recovery.
+  /// Link loss or uncertain BMSR consumption after baseline and before command submission ends the test without cleanup.
+  /// If an owned control loses verification, the operation retains the gain words and cleanup debt.
   Status startDp83822Alcd(bool maintenanceAdmitted, const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Copy complete or partial last DP83822 cable acquisition without MDIO or clock callbacks.
   /// @return Retained raw codes, validity and original token; a reset invalidates freshness.
@@ -2010,6 +2012,7 @@ public:
   /// @note SNLS647I 8-19/28/29/35/41/73/84. RCSR reads consume RC through the
   /// single collector. Failed accepted writes leave OP-9 debt; restoration uses
   /// a separately admitted startInitialize. No clock-source switch or retry is automatic.
+  /// A delivered read that invalidates another owned profile stops the direct pass before its next batch.
   /// On initialized DP83822, settings must match the board and its live RCSR mode.
   /// Fixed RGMII shifts alone use six frames. An MII phase-only request reserves 14.
   /// GPIO routing and compatibility fields add an atomic RMW and verification per owned word.
@@ -2237,7 +2240,8 @@ public:
   /// @pre Serialize all instance access and all bus participants; initialized accepted identity required.
   /// @note SNLS647I tables 8-19/20/23..25/29/34/43 and IEEE 802.3 Table 28B-3.
   /// Copper reads PHYSTS before BMSR at both bookends to retain the fault mirror.
-  /// Observing active reset aborts publication and requires reinitialization.
+  /// Observing active reset aborts publication and requires reinitialization. A delivered BMCR
+  /// mode that contradicts a verified profile withdraws trust even if a later frame fails.
   /// Destructive words belong to the existing collector, even on partial failure.
   /// FX returns raw indication words with changeTracked false and withholds resolved
   /// link, partner and pause evidence. Only startFiberRefresh issues an optical restart.
@@ -2268,7 +2272,8 @@ public:
   /// @pre Initialized accepted exact part, awake normal profile, stopped application traffic.
   /// On DP83826I/E/AI/AE, explicitly enable AN or supply current verified readback showing
   /// that AN stays enabled or CR1 robust crossover is enabled. When preserving AN is required,
-  /// a live BMCR with AN disabled returns CONFIG_MISMATCH before the write.
+  /// a live BMCR with AN disabled returns CONFIG_MISMATCH before the write. A live PCS reset
+  /// blocks the write on every admitted part. Observed CR1 robust-bit drift withdraws its verification.
   /// @return Validation/admission/transport status; successful or uncertain write invalidates
   /// identity/readiness/trust. Reinitialize/replay before managed use; no automatic retry.
   /// @note SNLS647I tables 8-19/8-28. The write neutralizes RESET/RESTART and never echoes the power-pin OR.

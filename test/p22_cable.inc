@@ -126,6 +126,39 @@ void p22Cable() {
   }
   // SNLS505H table 8-2. A failed read can consume a latched link loss
   // without delivering the bit. A failure before the read preserves history.
+  for (unsigned sample = 0; sample < 4; ++sample) {
+    Controller bus; Driver device;
+    if (!p22Ready(device, bus, Variant::DP83822I, 0)) { return; }
+    OperationToken token;
+    bus.words[16] = 1;
+    CHECK(device.startDp83822Alcd(true, allowance(), token).inProgress());
+    bool baseline = false;
+    for (unsigned i = 0; i < 40 && !baseline; ++i) {
+      const auto first = bus.frames;
+      CHECK(pollOne(device, bus, token).inProgress());
+      baseline = bus.frames == first + 2 && bus.trace[first].target == 1 && bus.trace[first+1].target == 1;
+    }
+    CHECK(baseline && !device.dp83822CableSnapshot().commandPossible);
+    const bool physts = sample == 3;
+    const bool delivered = sample == 0 || physts;
+    const bool effectFree = sample == 2;
+    bus.lowLatch = !effectFree && !physts;
+    if (physts) { bus.words[16] = 0; }
+    if (!delivered) { bus.failFrame = static_cast<int>(bus.frames); bus.failAfterEffect = !effectFree; }
+    EvidenceSnapshot evidence;
+    const auto source = physts ? EvidenceSource::PHYSTS : EvidenceSource::BMSR;
+    const auto read = device.acquireEvidence(evidenceBit(source), evidence, allowance().io);
+    CHECK(delivered ? read.ok() : read.is(Err::MDIO_TIMEOUT));
+    bus.words[16] = 1;
+    const auto writes = bus.writeCount;
+    const auto status = drain(device, bus, token);
+    const auto result = take(device, token);
+    const auto capture = device.dp83822CableSnapshot();
+    CHECK(effectFree ? status.ok() : status.is(Err::RESULT_NOT_AVAILABLE));
+    CHECK(capture.linkLossObserved == delivered && capture.linkHistoryLost == (sample == 1));
+    CHECK(capture.commandPossible == effectFree && capture.fresh == effectFree);
+    CHECK(bus.writeCount == writes + (effectFree ? 1U : 0U) && !result.cleanupOwed);
+  }
   for (bool consumed : {false, true}) {
     Controller bus; Driver device;
     if (!p22Ready(device,bus,Variant::DP83822IF,0)) { return; }
@@ -149,6 +182,48 @@ void p22Cable() {
     CHECK(capture.fresh == !consumed && !capture.linkLossObserved);
     CHECK(capture.linkHistoryLost == consumed);
     CHECK(capture.pgaValid && capture.fagcValid && result.cleanupOwed == consumed);
+  }
+  for (bool ownEee : {false, true}) {
+    Controller bus;
+    Driver device;
+    if (!p22Ready(device, bus, Variant::DP83822I, 0)) { return; }
+    OperationToken token;
+    if (ownEee) {
+      EeeSettings eee;
+      eee.maintenanceAdmitted = true;
+      CHECK(device.startConfigureEee(eee, allowance(), token).inProgress());
+      CHECK(drain(device, bus, token).ok());
+      take(device, token);
+    }
+    InterruptSettings irq;
+    irq.maintenanceAdmitted = irq.pinAvailable = true;
+    irq.misr1Mask = 1;
+    CHECK(device.startConfigureInterrupts(irq, allowance(), token).inProgress());
+    CHECK(drain(device, bus, token).ok());
+    take(device, token);
+    bus.words[16] = 1;
+    CHECK(device.startDp83822Alcd(true, allowance(), token).inProgress());
+    for (unsigned i = 0; i < 40 && !device.dp83822CableSnapshot().commandAccepted; ++i) {
+      CHECK(pollOne(device, bus, token).inProgress());
+    }
+    CHECK(device.dp83822CableSnapshot().commandAccepted);
+    EvidenceSnapshot evidence;
+    CHECK(device.acquireEvidence(evidenceBit(EvidenceSource::MISR1), evidence, allowance().io).ok());
+    CHECK(device.interruptSnapshot().trust == ConfigurationTrust::DIRTY);
+    const auto primary = drain(device, bus, token);
+    CHECK(primary.is(Err::INVALID_CONFIG) && primary.detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED));
+    const auto result = take(device, token);
+    const auto capture = device.dp83822CableSnapshot();
+    CHECK(!capture.fresh && capture.pgaValid && capture.fagcValid);
+    CHECK(!result.persistentRestored && result.cleanupOwed && result.temporaryMayBeActive && !result.cable.complete);
+    const auto stop = device.stopCableTest(allowance(), token);
+    CHECK(stop.inProgress());
+    if (stop.inProgress()) {
+      CHECK(drain(device, bus, token).ok());
+      const auto restored = take(device, token);
+      CHECK(restored.persistentRestored && !restored.cleanupOwed && bus.hardResets == 1);
+      CHECK(device.interruptSnapshot().trust == ConfigurationTrust::VERIFIED);
+    }
   }
   for (bool alcd : {false,true}) {
     Controller bus; Driver phy; if (!p22Ready(phy,bus,Variant::DP83822I,0)) { return; }

@@ -751,9 +751,10 @@ Status DP8382x::_advanceP22Cable(Status status, bool called, const MdioBatch& ba
           (_p22Cable.alcd && !(_transport.lastBatch.frames[0].value & 4U))) {
         return _finishOperation(Status::Error(Err::RESULT_NOT_AVAILABLE, "Link changed during cable measurement"));
       }
-      _p22Cable.fresh = true; _cable.result.stale = false; _cable.result.complete = true;
       if (_p22Cable.alcd) {
-        _result.persistentRestored = true; _operation.temporaryMayBeActive = false; _cableSession = false;
+        _result.persistentRestored = true;
+      } else {
+        _p22Cable.fresh = true; _cable.result.stale = false; _cable.result.complete = true;
       }
       return _finishOperation(Status::Ok());
     case CableStep::RESTORE_BMCR:

@@ -4,8 +4,8 @@
 
 Five defects reproduced against the clean source at
 `ea8430b888d8fbc8bb9f8e4813acb9401c89eea2` on 11 December 2026.
-The fixes below have executing host regressions. Independent review of the
-integrated patch and clean acceptance remain pending.
+The fixes below have executing host regressions. Phase c reviewed the
+integrated patch. Clean acceptance of the review fixes remains pending.
 
 The wrapper supplied clean, equal `main` and `origin/main` at entry. The
 two-file prompt 77 closeout is `e6dfaa3fba64791a349f314550211b61de26cc2a`.
@@ -33,7 +33,7 @@ crossover audit, and owns the fixes, documentation and wrapper request.
 | --- | --- |
 | High · DP83826I/E, BASIC and ENHANCED · SNLS647I table 8-19 | `readLinkStatus` saw BMCR `8000` and still published a fresh sample after the collector withdrew initialization. It now stops after the first eight frames, returns `DEVICE_INVALIDATED`, leaves the output untouched and stales the cache. The native journal still reports agreement loss and requires stop. `test/link.cpp::failures` and `test/esp_idf/host/native.cpp::observationResetTrust` check the old time/value, administrative DOWN and no further I/O. |
 | Medium · DP83826I/E copper · SNLS647I tables 8-20/34 | With BMSR `0034` and PHYSTS `0055`, the first BMSR read cleared PHYSTS[6] before the driver captured it. Both copper bookends now read PHYSTS first. `readPlan` and `failures` in `test/link.cpp` verify the literal ten-read order, both BMSR samples and the retained mirror when the first BMSR fails after consumption or controller release fails. All admitted copper parts can use the same order. |
-| Medium · DP83825I rev 0, RMII copper · SNLS638C tables 7-14/19 | BMCR `2000`, CR2[5] set and stable PHYSTS `0005` previously yielded unknown duplex. This part defines bits 2 and 1 as live duplex and speed. `src/DP8382xLink.cpp` now publishes local 100/full with pause invalid and rejects changed mode bookends. `p25_link_forced` also exercises 10/full against a contradictory BMCR. The native adapter retains prompt 39's explicit pre-mutation rejection of extended forced half duplex. |
+| Medium · DP83825I rev 0, RMII copper · SNLS638C tables 7-13/19 | BMCR `2000`, CR2[5] set and stable PHYSTS `0005` previously yielded unknown duplex. This part defines bits 2 and 1 as live duplex and speed. `src/DP8382xLink.cpp` now publishes local 100/full with pause invalid and rejects changed mode bookends. `p25_link_forced` also exercises 10/full against a contradictory BMCR. The native adapter retains prompt 39's explicit pre-mutation rejection of extended forced half duplex. |
 | High · DP83822I/H/IF/HF copper ALCD · SNLS505H tables 8-2/50/66/67 | Between command acceptance and final link checks, a failed BMSR read could consume link-low. A later up/up bookend then marked the gain sample fresh. The collector now retains `linkHistoryLost` for that command. The terminal result is `RESULT_NOT_AVAILABLE`, with raw gains, no invented observed drop and cleanup owed. `test/p22_cable.inc::p22Cable` distinguishes a possibly consumed read from an error with no read effect. The CLI shows the uncertainty and the runner rejects a claimed fresh capture with that flag set. Older schema-1 status records remain replayable. |
 | High · DP83826I/E/AI/AE, forced-mode admission · SNLS647I table 8-28 and SNLS783A table 8-29 | With verified AN on and CR1[5] off, a speed-only `modifyBasicControl(2000h,2000h)` could write forced mode after the live BMCR changed to zero. The same locked read now guards the write when admission depends on preserving AN. A mismatch retains the observed BMCR, withdraws profile trust and leaves desired AN intact. The write is unattempted and creates no cleanup debt. `test/native_restart.cpp::basicControl` verifies this case and the accepted explicitly enabled or preserved AN paths. |
 
@@ -153,3 +153,105 @@ The development export used `tools/check_package.py`'s portable and SDK
 consumer functions. The SDK export root was `C:/esp/build/dp8382x-loop/78b/src`.
 For clean phase d acceptance use the archive commands in the
 [package guide](../../packaging.md) against the synchronized implementation SHA.
+
+## Phase c independent review and fixes
+
+The wrapper synchronized `4927e881771962284eb43b9218a9ef6bb10e8a50` on
+`main`. Its parent is the phase b entry revision `ea8430b`. The diff matched
+all 29 paths in the prior commit request. Wrapper receipt
+`20261211-233518-native-69340` passed 656 native tests on the pre-commit
+working tree (`clean_source=false`).
+
+Two fresh read-only reviewers examined that diff in parallel with the session
+model for silicon interpretation and failure-path analysis. One traced copper
+bookends, forced mode, reset and SDK agreement. The other traced ALCD, latch
+consumption, cleanup and CLI replay. The lead reproduced the three behavioral
+findings and a fourth found while checking dependent writes. The peer revisions
+in the phase b table still matched. The finite source sample and outstanding
+qualification gates are unchanged.
+
+| Severity and scope | Reproduction, correction and regression |
+| --- | --- |
+| High · DP83826I/E/AI/AE, copper · SNLS647I table 8-28, SNLS783A table 8-29 | After verification with AN and robust crossover enabled, a raw CR1 read returned `0000`. The cached robust bit still permitted `modifyBasicControl(1000h,0)` to disable AN. The collector now retains the contradictory word and withdraws profile trust. The next request rejects before MDIO. `basicControl` tests both successful release and release failure after the delivered read. |
+| High · raw BMCR maintenance · SNLS647I table 8-19, SNLS783A table 8-20, SNLS638C table 7-3 | With cached AN enabled and live BMCR `9000`, both explicit and preserved AN paths returned success and wrote during PCS reset. The same locked read now requires reset clear before any maintenance write. The caller gets `CONFIG_MISMATCH`, the collector withdraws initialization and the write incurs no debt. `basicControl` checks both paths, the untouched register and retained desired mode. |
+| High · DP83825I RMII copper · SNLS638C tables 7-3/13/19 | A running SDK with verified AN kept publishing UP after BMCR/BMSR/PHYSTS read `2000/0004/0005`. Independent BMCR mode reads now withdraw conflicting configuration trust. A complete sample still reports forced 100/full. The adapter withdraws agreement, delivers administrative DOWN and requires stop. `p25_native_observation_mode_drift` also fails the read immediately after BMCR. The adapter then preserves the MDIO timeout and the stale prior link sample while retaining the contradictory BMCR. |
+| High · DP83822I/H/IF/HF copper ALCD · SNLS505H tables 8-18/50/66/67 | Reading MISR1 after command acceptance invalidates the installed interrupt mask. With only interrupt policy owned the driver reported success. With EEE also owned it rejected completion after already marking the gains fresh and releasing the session. `p22_cable` reproduces both on DP83822I. The terminal owner now verifies all owned controls before publishing freshness. Both cases retain PGA/FAGC and return `DEVICE_INVALIDATED`. A separately budgeted `stopCableTest` executes HARD, restores the masks and clears the debt. |
+| Medium · transport documentation | The direct-access guide said all DP83826 dependent-write masks were zero. It now requires every backend to apply the per-frame predicate and identifies the raw BMCR guards. The pinned adapter implements the predicate in `Phy::execute`. |
+| Low · DP83825I source attribution | The original PDF on page 46 identifies CR2[5] in table 7-13. The phase b row now cites that table and table 7-19 for PHYSTS. |
+
+The copper sequence retains PHYSTS before BMSR at both bookends. A failed
+release preserves the delivered prefix. Reset quiet-time admission and
+cancellation retain their existing budgets and cleanup rules. The ALCD
+collector distinguishes an observed low latch from possible consumption and
+from a proved effect-free denial. Both live and replay validators reject
+`fresh=1 link_history_lost=1`. Schema 1 also admits older status records
+without this field. Its absence supplies no independent latch-history evidence.
+
+### Phase c checks
+
+Windows x64, GCC 15.1.0, same SDK/toolchain as phase b. These results cover
+the edited working tree based on `4927e88`. Focused logs are in `build/p78-c`.
+
+| Layer | Result |
+| --- | --- |
+| Host driver, CLI and offline runner | **PASS.** Before correction, `native_restart_basic_control`, `p22_cable` and the new pinned SDK test failed at their behavioral assertions. After correction, Debug passed 43/43 and Release passed 66/66, including the current/legacy CLI receipts. Three additional E/AI/AE Release `basic_control` runs each passed 258 checks. |
+| Pinned SDK host | **PASS, 56/56.** Includes the new DP83825I regression, observation/reset, accepted-write timeout, cancellation, native reconciliation and tick-rate cases. The build checked 45 SDK inputs against `fff9895c82d744c7237be8847347bdd1b07c6643`. |
+| Documentation and source records | **PASS.** Doxygen checked 328 pages and rejected five negative fixtures. Checker unit tests passed 8/8, ledger tests 121/121. Reference, ledger and Git whitespace checks passed. |
+| Portable consumers | **PASS, 2/2.** Release tests-OFF checkout consumers in `build/p77-b-noexceptions`. Clean archive and relocated-install checks for this revision belong to phase d. |
+| ESP32-P4 checkout links | **PASS, 2/2.** Basic and owner embedded `4927e88 / dirty` with the board gate closed. BIN SHA-256 values were `41d7006bf3062577db7802158d59a1e006389a869c099baee4426a62b3455bf4` (basic) and `211116a7166cc5f271d4afac941a58c05402c9b8357c1b033aa737c14cc78f89` (owner). |
+| Remote CI and physical | **NOT RUN** for prompt 78. No fixture actions. The prompt 71 tested SHA and the outstanding physical/source gates are recorded above. |
+
+The phase b build targets, pinned SDK environment and checkout link commands
+also apply here. The exact focused test selections for the three builds are:
+
+```text
+ctest --test-dir build/p77-b-debug -R "^((ai_|ae_|e_|p25_)?link_|p22_link$|p22_cable$|(e_)?native_restart_)" --output-on-failure --no-tests=error
+ctest --test-dir build/p76-b2-tests -R "^((ai_|ae_|e_|p25_)?link_|p22_link$|p22_cable$|(e_)?native_restart_|(p25_)?negotiation_|cli_diagnostic_transcript$|cli_hil_features_p22_p25$)" --output-on-failure --no-tests=error
+ctest --test-dir build/p76-b2-tests/pinned -R "^(p25_native_observation_mode_drift|(ai_|ae_|e_)?native_(a_lifecycle|cli_(link_events|observation_details|reconciliation|feature_admission)|observation_.*|forced_lifecycle|raw_state_reconciliation|uncertain_basic_control|configuration_admission|factory|hard_reset_silence|cancelled_reset_board_floor|raw_accepted_write_timeouts)(_(100|333)hz)?)$" --output-on-failure --no-tests=error
+```
+
+Include `dp8382x_negotiation_tests` in the Release build before that selection.
+Phase d needs the wrapper acceptance receipt on the synchronized review fix,
+the exact-revision SDK host/checkout links and the clean archive consumers/P4 link.
+
+### Phase c retry after the wrapper's native failure
+
+The wrapper deferred the 21-path review checkpoint on `4927e88`. Receipt
+`20261212-000003-native-64408` records a dirty tree, successful configure,
+build and whitespace checks, and **FAIL, 1 of 656 native tests**. The four
+clock-route/isolation combinations in `interface_vectors` each failed three
+assertions. The pending paths matched `commit_20261211-234703.json` exactly.
+The preceding 29-path commit and its parent matched the phase b request and
+entry SHA. Two fresh read-only reviewers independently traced the committed
+and pending changes against the original TI tables. The session model was
+used for both reviews of silicon semantics and partial effects.
+
+| Severity and scope | Reproduction, cause and closure |
+| --- | --- |
+| High · DP83826I direct interface application · SNLS647I table 8-19 | `test/interface.cpp::vectors` installed the link owner's BMCR mode `1000`, changed BMCR to `3101`, then expected a verified clock/isolation write. Bits 13 and 8 are ignored for negotiated line resolution, but the configuration owner explicitly writes and verifies the `3100` mask. The driver detected drift at preflight, then submitted the interface writes before reporting failure and cleanup debt. `_advanceInterface` now stops at the batch that disproves another owned control. The successful cases retain the exact isolation write for both an unowned `3101` and an owned `1001`. The adverse `3101` case in `failures` verifies one two-read preflight, zero mutation, retained desired AN and no cleanup debt. |
+| High · DP83822I/H/IF/HF copper ALCD · SNLS505H tables 8-2/16/50 | After the second baseline BMSR, an intervening BMSR read could consume link-low before the next poll issued the command. Even a failed read with a possible effect could leave a later up/up capture marked fresh. The collector now opens the link-history interval at baseline completion. A returned BMSR low, returned PHYSTS down or possible BMSR consumption prevents command submission and leaves no cleanup debt. `test/p22_cable.inc::p22Cable` distinguishes those three cases from an effect-free transport denial that permits completion. Later loss after an accepted command still retains raw gains and recovery ownership. |
+| High · DP83825I RMII leader, SDK running · SNLS638C table 7-3 | With negotiated copper UP, setting BMCR[10] disconnected the MAC and disabled its leader clock. The timer kept publishing UP. `Phy::verifiedSettings` now checks the interface collector's delivered BMCR. `p25_native_observation_mode_drift` verifies administrative DOWN, required stop and separate copper/profile evidence on a complete acquisition and when the next MDIO read times out. The timeout remains the primary result. |
+
+Before the fixes, the new assertions failed in `interface_failures`,
+`p22_cable` and `p25_native_observation_mode_drift`. The corrected
+`interface_vectors` success cases passed independently before the driver fix.
+Peer revisions, grade admission, reset timing and the original forced-PHYSTS
+clarification remain as recorded above.
+
+| Layer on the revised working tree based on `4927e88` | Result |
+| --- | --- |
+| Host driver, CLI and offline runner | **PASS.** Debug 51/51 and Release 74/74. Both included the failed wrapper case. Release included diagnostic transcript and current/legacy runner replay. Each additional E/AI/AE `basic_control` run passed 258 checks. |
+| Pinned SDK host | **PASS.** Focused 56/56, then the complete registered SDK host suite 411/411 at `fff9895c82d744c7237be8847347bdd1b07c6643`. |
+| Documentation and source records | **PASS.** Doxygen 328 pages and five rejected fixtures, checker tests 8/8, ledger tests 121/121, reference and ledger validators. |
+| Portable and package consumers | **PASS, 2/2** checkout tests-OFF Release executables. Clean archive and relocated consumers await phase d. |
+| ESP32-P4 checkout links | **PASS, 2/2.** Basic BIN SHA-256 `5d987ac671e87a862d494cb59d60f67ed6c07ff0d9ee730d93dd7b789f1b650a`, owner `141ffb27010807e41a3cd2e25a59aa5294768c84df331c584d9471cc8c690e6b`. Both identity headers record `4927e88 / dirty` and both configurations disable board readiness. |
+| Remote CI and physical | **NOT RUN** for prompt 78. Physical cases executed: 0. Prompt 71 CI and the hardware/source gates above retain their original scope. |
+
+Logs are in `build/p78-c/recheck-*.log`. For the two core selections above,
+also build `dp8382x_interface_tests` and include `(p22_|p25_|ai_|ae_|e_)?interface_`
+in the anchored CTest expression. For the SDK host suite use
+`cmake --build build/p76-b2-tests/pinned --parallel 4`, then
+`ctest --test-dir build/p76-b2-tests/pinned --output-on-failure --no-tests=error -j 4`.
+The portable, documentation and checkout firmware commands and build directories
+are recorded in phase b. The wrapper must verify and synchronize the revised
+checkpoint before the phase d clean acceptance receipt.

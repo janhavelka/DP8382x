@@ -77,6 +77,8 @@ before enabling either application on a fixture.
   the owner must stop, without reading the PHY. A copper link query that
   observes reset keeps the previous sample stale until reinitialization and
   a successful [link observation](docs/link-observation.md).
+  A live mode that contradicts the verified configuration, or an observed
+  BMCR isolation bit, withdraws SDK agreement and requires the owner to stop.
 - [Shared CLI](docs/cli.md) and [runner](docs/hil-runner.md) document firmware
   identity, read-only views, explicit maintenance and offline replay. Run optional
   diagnostics only under the exact-part and fixture grants described there.

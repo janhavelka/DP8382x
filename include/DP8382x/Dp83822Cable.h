@@ -28,7 +28,7 @@ struct Dp83822CableSnapshot {
   bool bypassRd{false}; ///< RD reflections were excluded from this request.
   bool linkUpObserved{false}; ///< Initial active copper link was observed.
   bool linkDropObserved{false}; ///< Observed link down following verified arming.
-  bool linkLossObserved{false}; ///< A post-command ALCD BMSR read observed the link-low latch.
+  bool linkLossObserved{false}; ///< After the ALCD baseline, BMSR reported latched link loss or PHYSTS reported link down.
   bool commandPossible{false}; ///< A command or auto-run arm may have taken effect.
   bool commandAccepted{false}; ///< The command or arm data frame completed.
   uint64_t commandAtUs{0}; ///< Upper bound on command completion in controller microseconds.
@@ -45,7 +45,7 @@ struct Dp83822CableSnapshot {
   bool pgaValid{false}; ///< PGA word was delivered.
   bool fagcValid{false}; ///< Accumulator word was delivered.
   bool fresh{false}; ///< Successful correlated measurement in the current device epoch.
-  bool linkHistoryLost{false}; ///< A post-command ALCD BMSR read may have cleared link-low without returning its value.
+  bool linkHistoryLost{false}; ///< After the ALCD baseline, a BMSR read may have cleared link-low without returning its value.
 };
 
 /// @brief One signed-reflection observation with raw magnitude and SNLA253 location.

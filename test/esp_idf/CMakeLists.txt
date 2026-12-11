@@ -267,6 +267,8 @@ foreach(suite IN LISTS native_suites)
   add_test(NAME native_${suite} COMMAND dp8382x_native_host_tests ${suite})
   set_tests_properties(native_${suite} PROPERTIES TIMEOUT 30)
 endforeach()
+add_test(NAME p25_native_observation_mode_drift COMMAND dp8382x_native_host_tests p25_observation_mode_drift --dp83825i)
+set_tests_properties(p25_native_observation_mode_drift PROPERTIES TIMEOUT 30)
 
 # Compile the same pinned sources and production adapter at each host tick rate.
 function(add_native_tick_rate rate)

@@ -470,9 +470,6 @@ void DP8382x::_retainInterfaceWord(uint16_t address,uint16_t value) noexcept {
   }
 }
 Status DP8382x::_finishInterface(Status status) noexcept {
-  if (status.ok() && _interfaceDirect && !_otherControlsVerified(OperationKind::INTERFACE_CONFIGURE)) {
-    status=interfaceConfig("Another owned policy lost verification during interface application");
-  }
   _interfaceStep=InterfaceStep::COMPLETE;
   _interfaceResult.status=status; _interface.lastStatus=status;
   _interfaceResult.verified=status.ok();
@@ -624,6 +621,11 @@ Status DP8382x::_advanceInterface(Status status,bool called,const MdioBatch& bat
       _nextInterfaceRow(); break;
     }
     case InterfaceStep::COMPLETE: break;
+  }
+  // A preflight or later read can disprove a prerequisite after admission.
+  // Stop before submitting another batch and retain effects already reported.
+  if (_interfaceDirect && !_otherControlsVerified(OperationKind::INTERFACE_CONFIGURE)) {
+    return _finishInterface(interfaceConfig("Another owned policy lost verification during interface application"));
   }
   return _interfaceStep==InterfaceStep::COMPLETE?_finishInterface(Status::Ok()):Status::Error(Err::IN_PROGRESS,"Interface pass in progress");
 }

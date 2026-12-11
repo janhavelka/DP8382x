@@ -356,6 +356,10 @@ power intent remains separately visible. Shared initialization performs its
 existing power preparation and restores final power policy after interface and
 dependent pin/source settings.
 
+If preflight finds that an owned BMCR mode has changed, the direct pass retains
+the observed word and stops before its first interface write. A contradiction
+seen later stops further batches and preserves any earlier write effects.
+
 ## Ordered application, evidence and restoration
 
 The whole request and complete direct allowance are validated before desired

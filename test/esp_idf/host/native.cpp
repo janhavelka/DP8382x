@@ -2742,6 +2742,49 @@ void observationResetTrust() {
     }
 }
 
+void p25ObservationModeDrift(bool partial, bool isolated) {
+    Host::reset();
+    Fixture f;
+    f.config.core.rmiiClock = RmiiClock::LEADER_25MHZ;
+    f.mac.registers[3] = 0xA140;
+    f.mac.registers[23] = 0x006D;
+    f.install();
+    f.initialize();
+    assert(f.start() == ESP_OK && f.journal().publishedTuple.up);
+    // SNLS638C tables 7-3/7-19. Forced 100/full is coherent locally,
+    // but contradicts the negotiated profile reconciled with the SDK.
+    if (isolated) {
+        // Isolation disconnects RMII and its leader clock while copper stays up.
+        f.mac.registers[0] |= 0x0400;
+    } else {
+        f.mac.registers[0] = 0x2000;
+        f.mac.registers[1] = 0x0004;
+        f.mac.registers[0x10] = 0x0005;
+    }
+    if (partial) { f.mac.readResults = {ESP_OK, ESP_OK, ESP_OK, ESP_OK, ESP_ERR_TIMEOUT}; }
+    Host::tickTimers();
+    const auto journal = f.journal();
+    assert(journal.stopRequired && !journal.publishedTuple.up && countCall("mac.down") == 1);
+    SdkStateSnapshot sdk;
+    SettingsSnapshot settings;
+    LinkSnapshot link;
+    assert(f.owner->sdkStateSnapshot(sdk).ok() && !sdk.reconciled && sdk.cachedAutoNegotiation);
+    assert(f.owner->settingsSnapshot(settings).ok() && settings.desired.mode == LinkMode::AUTONEGOTIATED);
+    assert(settings.trust == (isolated ? ConfigurationTrust::VERIFIED : ConfigurationTrust::DIRTY));
+    if (!isolated) { assert(settings.rawBmcr == 0x2000); }
+    assert(f.owner->linkSnapshot(link).ok() && link.resolvedModeValid && link.linkUp);
+    if (partial) {
+        assert(journal.lastObservationStatus.is(Err::MDIO_TIMEOUT) && journal.lastObservationStatus.detail == ESP_ERR_TIMEOUT);
+        assert(link.stale && link.negotiation == NegotiationState::COMPLETE);
+    } else {
+        assert(journal.lastObservationStatus.is(Err::NOT_INITIALIZED));
+        assert(journal.lastObservationStatus.detail == static_cast<int32_t>(ObservationDetail::AGREEMENT_LOST));
+        assert(!link.stale && link.duplex == Duplex::FULL);
+        assert(link.negotiation == (isolated ? NegotiationState::COMPLETE : NegotiationState::DISABLED));
+        assert(((link.rawBmcr & 0x0400) != 0) == isolated);
+    }
+}
+
 void observationPublicationAdmission() {
     Host::reset(); Fixture f; f.install(); f.initialize();
     f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
@@ -4001,6 +4044,12 @@ int main(int argc, char** argv) {
     else if (suite == "observation_bus_contention") observationBusContention();
     else if (suite == "observation_miss_bound") observationMissBound();
     else if (suite == "observation_reset_trust") observationResetTrust();
+    else if (suite == "p25_observation_mode_drift") {
+        for (bool isolated : {false, true}) {
+            p25ObservationModeDrift(false, isolated);
+            p25ObservationModeDrift(true, isolated);
+        }
+    }
     else if (suite == "observation_publication_admission") observationPublicationAdmission();
     else if (suite == "application_frames") applicationFrames();
     else if (suite == "application_recovery") applicationRecovery();

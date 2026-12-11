@@ -169,6 +169,39 @@ void failures() {
   CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::DIRTY);
 }
 void basicControl() {
+  for (bool releaseFailure : {false, true}) {
+    Bus bus;
+    Driver driver;
+    ready(driver, bus); // AN and robust crossover both verified.
+    bus.words[9] = 0;
+    bus.releaseFailure = releaseFailure;
+    uint16_t output = 0xFFFF;
+    const auto status = driver.readClause22(9, output, {1000000, 1});
+    CHECK(releaseFailure ? status.is(Err::MDIO_ERROR) : status.ok());
+    CHECK(output == (releaseFailure ? 0xFFFF : 0));
+    const auto settings = driver.settingsSnapshot();
+    CHECK(settings.rawCr1 == 0 && settings.cr1Valid && settings.desired.crossover.robust);
+    CHECK(settings.trust == ConfigurationTrust::DIRTY && settings.observedStale);
+    const auto calls = bus.calls;
+    CHECK(!driver.modifyBasicControl(0x1000, 0, {1000000, 2}).ok());
+    CHECK(bus.calls == calls && (bus.words[0] & 0x1000U));
+  }
+  for (bool preserveAn : {false, true}) {
+    Bus bus;
+    Driver driver;
+    ready(driver, bus, false, false);
+    // Both AN admission paths encounter an external PCS reset in the locked read.
+    bus.words[0] = 0x9000;
+    bus.holdReset = true;
+    const uint16_t bit = preserveAn ? 0x2000 : 0x1000;
+    bool invoked = false;
+    CHECK(driver.modifyBasicControl(bit, bit, {1000000, 2}, &invoked).is(Err::CONFIG_MISMATCH));
+    const auto receipt = driver.transportSnapshot().lastBatch;
+    CHECK(invoked && receipt.frames[0].valueValid && receipt.frames[0].value == 0x9000);
+    CHECK(!receipt.frames[1].attempted && bus.words[0] == 0x9000);
+    CHECK(!driver.isInitialized() && !driver.capabilities().valid && !driver.operationSnapshot().cleanupOwed);
+    CHECK(driver.settingsSnapshot().desired.mode == LinkMode::AUTONEGOTIATED);
+  }
   {
     Bus bus;
     Driver driver;

@@ -876,8 +876,8 @@ diagnostics cable-stop
 For an active link, `diagnostics alcd` exposes the raw sum, PGA and FAGC in
 `diagnostics tdr-status`. The same snapshot carries the session token, word
 mask, busy/drop observations and acquisition timestamps. For ALCD, `loss`
-records an observed low latch and `link_history_lost` records a possibly
-consumed latch with no returned word. The peak record qualifies its cross-pair indication with `cross_valid`. Call cable-stop to
+records a link-down observation after the baseline and `link_history_lost`
+records a possibly consumed BMSR latch with no returned word. The peak record qualifies its cross-pair indication with `cross_valid`. Call cable-stop to
 restore transient settings after TDR. On copper, `controls tuning tx-swing 12`
 sets the 100M nominal swing to 2000 mVpp. Read `controls tuning-status` for
 the observed words. `controls mse` requires a current link read. The interface

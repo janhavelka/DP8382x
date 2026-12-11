@@ -241,12 +241,16 @@ void vectors() {
     CHECK(b.words[23]==0x01D3U); // Only mode 20 and RC 0C clear in MII.
     CHECK((b.words[10]&4U)!=0U); // RX_ER-idle is not minimum IPG.
   }
-  for(auto output:{ClockOutput::CLKOUT25,ClockOutput::LED1})for(bool isolate:{false,true}) {
-    Controller b;Driver d;ready(d,b);auto s=settings();s.clockOutput=output;s.isolationOwned=true;s.isolate=isolate;
-    b.ext[0x302]=0xAEBF;b.words[0]=0x3101;const auto first=b.frames;
+  for(auto output:{ClockOutput::CLKOUT25,ClockOutput::LED1})for(bool isolate:{false,true})for(bool linkOwned:{false,true}) {
+    Controller b;Driver d;
+    if (linkOwned) { ready(d,b); } else { initialized(d,b); }
+    auto s=settings();s.clockOutput=output;s.isolationOwned=true;s.isolate=isolate;
+    // Both vectors preserve bit 0. Only the configured link owns BMCR[13,12,8].
+    const uint16_t before = linkOwned ? 0x1001 : 0x3101;
+    b.ext[0x302]=0xAEBF;b.words[0]=before;const auto first=b.frames;
     const auto result=configured(d,b,s);
     CHECK(b.ext[0x302]==static_cast<uint16_t>((0xAEBFU&0xFEBFU)|(output==ClockOutput::LED1?0x0040U:0U)));
-    CHECK((b.words[0]&0x0400U)==(isolate?0x0400U:0U));CHECK((b.words[0]&0x8200U)==0U);
+    CHECK(b.words[0]==static_cast<uint16_t>(before|(isolate?0x0400U:0U)));
     CHECK(result.attemptedFrames==39U && result.transactions==16U && b.frames-first==39U);
     for(unsigned i=first;i<b.frames;++i)if(semantic(b.trace[i]) && b.trace[i].target==0)CHECK((b.trace[i].value&0x8200U)==0U);
   }
@@ -343,6 +347,16 @@ void failures() {
   // A read of the software/pin power OR cannot establish unowned power intent.
   Controller powered;Driver d;ready(d,powered);powered.powerPin=true;const auto mutations=powered.mutations;InterfaceResult out;
   CHECK(!d.configureInterface(s,out,{1000000,2048}).ok() && powered.mutations==mutations && !d.operationSnapshot().cleanupOwed);
+  // Preflight discovers a changed link profile before any interface target write.
+  Controller drift;Driver phy;ready(phy,drift);drift.words[0]=0x3101;
+  const auto priorMutations=drift.mutations;
+  const auto status=phy.configureInterface(s,out,{1000000,2048});
+  CHECK(status.is(Err::INVALID_CONFIG) && !out.verified);
+  CHECK(out.transactions==1 && out.attemptedFrames==2 && !out.mutationAttempted);
+  CHECK(drift.mutations==priorMutations && !phy.operationSnapshot().cleanupOwed);
+  const auto profile=phy.settingsSnapshot();
+  CHECK(profile.trust==ConfigurationTrust::DIRTY && profile.rawBmcr==0x3101 && profile.observedStale);
+  CHECK(profile.desired.mode==LinkMode::AUTONEGOTIATED);
 }
 void replayReadiness() {
   // Mandatory VOD proof is not full initialization when owned pin/interface
