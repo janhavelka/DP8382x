@@ -76,6 +76,13 @@ Report host, portable/package consumer, SDK link, remote CI and physical evidenc
 separately as PASS/FAIL/NOT RUN/BLOCKED. Include actual environment, identity and
 scope. A source review, fake backend or linked image proves its own layer.
 
+Before tagging a release, check CI for every commit pushed for the release
+and for the exact commit to tag. Fix each failure at its cause without
+weakening checks, push the fix and tag only a commit whose complete CI run
+passed. After pushing the tag, confirm its own CI run passes. If a run fails
+before the release is published, fix it and move the unpublished tag to the
+fixed commit. Report each failed run with its cause and fixing commit.
+
 ## Engineering requirements
 
 - Deliver a framework-independent C++17 core and native ESP-IDF adapter, starting
