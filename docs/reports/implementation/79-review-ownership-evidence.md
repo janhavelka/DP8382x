@@ -262,5 +262,43 @@ export used `git archive --format=tar.gz -o build/p79-c/entry.tar.gz HEAD`
 and `python -B build/p79-c/dev_export.py` with `portable` and `sdk` separately.
 The SDK export root was `C:/esp/build/dp8382x-loop/79c/src`. The standalone
 runner regressions used the compiled fixture from `build/p76-b2-tests/test/cli`.
-Phase d needs the wrapper's clean acceptance receipt and exact-revision
-package/SDK checks after this edit checkpoint is committed and synchronized.
+
+## Phase d acceptance
+
+**Complete on `3c1291d491eee7d2451d64d5c4c8d4c5d0805b73`.** Prompt 79
+closed five phase b findings and seven phase c findings. The phase c commit
+contains the 20 paths in `commit_20261212-013208.json`. The wrapper verified
+that `main` and `origin/main` matched at 01:53:59 on 12 December 2026.
+All checks below used that revision before the report and progress row were
+edited. The read-only peer revisions matched the phase b source table.
+
+| Evidence layer | Result on the accepted revision, Windows x64 |
+| --- | --- |
+| Host driver, CLI and offline runner | **PASS, 656/656.** Clean wrapper receipt `20261212-015400-acceptance-66100` records Release configure, build, CTest and whitespace. The local precommit receipt `20261212-014948-native-30844` had also passed 656 tests on the phase c patch against `b74af7a`. |
+| Host sanitizer | **PASS, 196/196.** The focused driver suites from phase b ran in a separate GCC 15.1.0 Release build with UBSan trap mode. |
+| Pinned SDK host | **PASS, 411/411.** The build verified the pinned ESP-IDF v6.1 inputs at `fff9895c82d744c7237be8847347bdd1b07c6643`. The executed suites include cross-entry transaction ownership and the running DP83825I agreement regression. |
+| Portable and package consumers | **PASS.** Both checkout tests-OFF executables ran with exceptions disabled. The archive's 174 files and directory layout matched the accepted Git tree. Its compressed size was 992,833 bytes and SHA-256 was `daf91c71ddb99a6343964c53617122f64e8cf13437ef4660cdeed139c60ac988`. The extracted project and relocated installed consumer both built and ran with GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1. |
+| ESP32-P4 SDK link | **PASS, 3/3.** Both checkout BIN/ELF pairs contained the full accepted SHA and their generated identity headers reported `clean`. The same archive used for the portable consumers supplied all 20 component units for the extracted basic link, which reported `unknown / unknown` Git identity. Board readiness was disabled for all three images. |
+| Documentation and source records | **PASS.** Doxygen validated 328 pages and rejected five negative fixtures. Checker unit tests passed 8/8 and ledger tests passed 121/121. Reference verification checked 29 vendor artifacts and 27 text extracts. The ledger passed. The pinned SDK header probe checked 256 control and 16 data vectors and reproduced 192 partial-control hazards. |
+| Remote CI | **NOT RUN** for prompt 79. The six successful prompt 71 jobs tested `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. |
+| Physical | **NOT RUN, 0 cases.** Prompt 72 needs the identified, electrically verified DP83826IRHBR assembly, matched firmware and console, and cold-boot authorization. Prompt 73 Q4 also needs released LED outputs, replayable acquisition, decoded MDIO and restoration authorization. The 13 physical decisions, original DP83826 SFD clarification, optical Q14, RMII Q15 and native RX quiescence remain open. |
+
+| ESP32-P4 image | BIN bytes | BIN SHA-256 | ELF SHA-256 |
+| --- | ---: | --- | --- |
+| Checkout basic | 800,992 | `46ed190ee6120309bdfaedda107641e127dbdd0faf49d28d3911c0ab7368645e` | `b6a5cf58d9ba86c525b319810edf11420a10d0b67eb86f4bbe8342ac5270cb1b` |
+| Checkout owner | 675,936 | `b12eb1a5c77b6d19a80ad3498b365a0a7e17cfa50ff93c81050502b1783ee967` | `b1383eabe7b7e18c676428bd0dd400401a7c4f0a03b695527bbd8290135acc7f` |
+| Extracted basic | 800,928 | `6f071306c8fda7a5cdb87109ffe5b245ef88b5e609438f8fa0893e20a63ac765` | `5a097188aeaa7fad61381ba3f0cb3b1e5082715e56ba021c22669a6185f4753c` |
+
+Phase d logs and checkout image identities are in `build/p79-d`. The wrapper
+used `C:/esp/build/dp8382x-loop/local-verification/host`. The pinned host,
+checkout consumers, SDK links and source checks used the phase b commands.
+The sanitizer build used the same eight driver targets and CTest filter in
+`build/p79-d/ubsan` with `-fsanitize=undefined -fsanitize-undefined-trap-on-error`.
+The archive checks used the following commands with a process-local SDK
+environment and a temporary directory outside the SDK.
+
+```powershell
+git archive --format=tar.gz -o build/p79-d/DP8382x.tar.gz 3c1291d491eee7d2451d64d5c4c8d4c5d0805b73
+python -B tools/check_package.py build/p79-d/DP8382x.tar.gz --consumers --work-dir build/p79-d
+python -B tools/check_package.py build/p79-d/DP8382x.tar.gz --sdk --windows-clangd-archive C:/esp/v6.1/tools/dist/clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz --work-dir C:/esp/build/dp8382x-loop
+```
