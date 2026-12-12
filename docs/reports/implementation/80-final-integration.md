@@ -1,10 +1,10 @@
 # 80 — Final implementation and qualification claims
 
-**Execution set PARTIAL.** The portable driver admits nine board-declared parts.
+**Prompt 80 COMPLETE. Execution set PARTIAL.** The portable driver admits nine board-declared parts.
 The host, portable-consumer and ESP32-P4 link evidence below covers the
 implemented procedures. Full original I/E and DP83825I software coverage still
 has source dependencies. No physical case has run on any part. Prompts 72 and
-73 remain BLOCKED. Prompt 80 awaits phase d acceptance.
+73 remain BLOCKED.
 
 ## Revisions and scope
 
@@ -178,5 +178,36 @@ Only the device, feature and EtherCAT guides differed from the phase b entry
 archive. The extracted and relocated consumers built and ran with the
 Windows toolchain above. After the review fixes, `python -B
 build/p80-c/draft_consumers.py` overlaid the revised device guide on the
-verified export and both consumers passed again. Phase d requires a clean
-acceptance receipt and both consumer runs on the synchronized revised archive.
+verified export and both consumers passed again.
+
+## Phase d acceptance
+
+The wrapper verified clean `main` equal to `origin/main` at
+`2b5dcdfa7e8040cfe96ebf763b4f9bedf6092eea` at 02:21:57 local on
+12 December 2026. The comparison showed zero commits ahead or behind. The
+accepted commit contains the three requested paths and all five phase c
+corrections. Changes since the prompt 79 acceptance are confined to guides,
+reports and progress. The two phase d closeout files are excluded from the
+source archive.
+
+| Evidence layer | Final disposition |
+| --- | --- |
+| Host | **PASS, 656/656** on the accepted revision. Windows x64 wrapper receipt `20261212-022159-acceptance-66792` records clean inputs, whitespace, Release configure and build, and CTest in `C:/esp/build/dp8382x-loop/local-verification/host`. The 196 UBSan and 411 pinned-SDK host results above retain their prompt 79 identity. |
+| Portable/package | **PASS, 2/2** on the accepted archive. The extracted application and relocated installed `find_package` consumer both built and ran with GCC 15.1.0, CMake 4.0.1 and Ninja 1.12.1. All 174 files and their parent directories matched the commit. The final device guide was the only member whose contents differed from the phase c archive. |
+| ESP32-P4 SDK link | **PASS** on the recorded ESP-IDF v6.1 inputs. The prompt 79 checkout basic and raw-owner images and the extracted basic link retain the digests in the local evidence section. The separate default DP83826E fixture has the phase b `5a0890d / dirty` identity. Guide edits did not change firmware build inputs. |
+| Remote CI | **NOT RUN** for prompt 80. The six successful hosted jobs apply to `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. |
+| Physical | **NOT RUN, 0 cases.** All 19 physical decisions await their identified fixtures and authorizations. Prompts 72 and 73 remain BLOCKED. |
+| Application | **PASS** for simulated and linked ownership paths. Physical packet delivery and master/servo timing are **NOT RUN**. Reusable native teardown still requires a public pre-handoff RX fence. |
+
+The following commands produced `build/p80-d/package.log` on the accepted
+revision. The archive is 992,902 bytes, SHA-256
+`d21c5755a73b9a06cc1a60d9782c4c6d0a9ffc93290ca6a169dd31b88511b5fb`.
+
+```powershell
+git archive --format=tar.gz -o build/p80-d/DP8382x.tar.gz HEAD
+python -B tools/check_package.py build/p80-d/DP8382x.tar.gz --consumers --work-dir build/p80-d
+```
+
+The numbered queue ends here. The [open decisions and owners](#open-decisions-and-owners)
+record the source clarifications, first instrumented cold boot and subsequent
+feature qualifications required for overall closure.
