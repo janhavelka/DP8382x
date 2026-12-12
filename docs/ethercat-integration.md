@@ -24,7 +24,9 @@ quiescence and the SDK RX-task lifetime have different consequences. The
 installed MAC, driver, PHY and callback context stay alive under the existing
 `native_rx_quiescence` restriction.
 
-The P4 board uses RMII with the PHY supplying REF_CLK. SNLA344C discusses an
+The P4 examples expect RMII with the PHY supplying REF_CLK. Confirm the
+clock direction and frequency on the identified assembly during the
+[instrumented cold boot](hardware-validation.md#first-physical-run). SNLA344C discusses an
 EtherCAT slave controller. SNLA494 and SNLA495 address C2000 slave-controller
 integration. Their ESC sequences and MII Fast Link Drop timing cannot establish
 a detection deadline for this RMII application. Board power, straps, clock and

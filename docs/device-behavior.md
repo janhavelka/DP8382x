@@ -1,15 +1,17 @@
 # DP83826I core silicon behavior
 
-Stages 15–16 execute the [initialization/reset procedure](initialization.md) with
-NONE/PCS/HARD/RESTART, raw strap capture and unconditional mandatory VOD verification. Its
-retained effects and separate restoration result do not establish link or physical
-reset timing. Neither RCSR replay nor CDCR rescal is silently included.
+The [initialization procedure](initialization.md) supports NONE, PCS, HARD
+and RESTART, captures raw straps and verifies mandatory VOD. It replays
+stable RCSR settings when the application owns them. CDCR calibration recovery
+has a separate entry point. Link and physical reset timing require their own evidence.
 
-This is the prompt-3 research contract for **DP83826I / SNLS647I**, including
-DP83826IRHBR. No driver is implemented or physically qualified. The
+This guide covers **DP83826I / SNLS647I**, including DP83826IRHBR. The driver
+admits board-declared revision 1 in BASIC or ENHANCED mode on copper MII or
+RMII. Physical qualification is pending for both modes. The
 [ledger](registers/dp83826i.json) owns numeric definitions, ordered procedures,
 source citations, ownership and gates. [Independent vectors](register-vectors.md)
-are the arithmetic oracle; [coverage](feature-coverage.md) assigns later work.
+give literal expectations. The [coverage matrix](feature-coverage.md) lists
+the implemented routes, host tests and outstanding gates.
 The [source audit](reports/implementation/3-source-audit.md) records actual
 manufacturer/upstream and sibling revisions and licenses.
 
@@ -56,17 +58,16 @@ cached destructive evidence unless explicit collection is admitted.
 
 Mixed-register writes preserve reserved stable state and compose every command's
 neutral value. Reset/restart W1S fields are zero except the requested command.
-The schema also represents W0C/W1C for the later event/wake audit; W0C neutral
-is one, not zero. No current core field is invented as W1C merely to exercise
-that vocabulary. ANAR remote fault is prohibited despite R/W notation; partner
+The schema distinguishes W0C and W1C. A neutral write to a W0C field uses one.
+ANAR remote fault is prohibited despite R/W notation; partner
 remote-fault observations remain legitimate.
 
 ## Reset domains and readiness
 
 | Trigger / source terminology | Wait / completion evidence | Settings | Identity and mode evidence | Strap resampling | Restore owner |
 | --- | --- | --- | --- | --- | --- |
-| `startInitialize({PCS})`, BMCR PCS reset (table 8-19) | Caller interval, no fixed silicon maximum; BMCR reset bit clear | PCS reset; vendor retained. Exact full domain remains `pcs_reset_extent`. | Withdraw old permissions, reacquire IDs at configured address | Reload stored strap values | Core verifies mandatory VOD now; future owned PCS profiles extend same path |
-| `startInitialize({HARD})`, PHYRCR hard reset, pin-equivalent wording (table 8-48) | Persistent frame-free floor: completion upper + max(2000 us, interval); PHYRCR hard bit and other command clear | All configuration may be lost, including VOD; old observations invalid | Withdraw permissions; reacquire IDs/address reachability and captured straps, without scanning | Eligible straps **possibly** resample; software-reset wording remains arguable (`hard_reset_straps`, Q5). ENHANCED Strap1/6 exceptions retained. | Same core path: identity/readiness, mandatory VOD, then future validated desired profiles |
+| `startInitialize({PCS})`, BMCR PCS reset (table 8-19) | Caller interval, no fixed silicon maximum; BMCR reset bit clear | PCS reset; vendor retained. Exact full domain remains `pcs_reset_extent`. | Withdraw old permissions, reacquire IDs at configured address | Reload stored strap values | Core verifies mandatory VOD and replays owned persistent settings. |
+| `startInitialize({HARD})`, PHYRCR hard reset, pin-equivalent wording (table 8-48) | Persistent frame-free floor: completion upper + max(2000 us, interval); PHYRCR hard bit and other command clear | All configuration may be lost, including VOD; old observations invalid | Withdraw permissions; reacquire IDs/address reachability and captured straps, without scanning | Eligible straps **possibly** resample; software-reset wording remains arguable (`hard_reset_straps`, Q5). ENHANCED Strap1/6 exceptions retained. | Core verifies identity, readiness and mandatory VOD, then replays and verifies owned persistent settings. |
 | `startInitialize({RESTART})`, PHYRCR circuitry restart (table 8-48) | Caller interval; no HARD floor or fixed maximum; PHYRCR restart bit and other command clear | Registers retained; live link/counter epoch stale; temporary vendor stimuli not proved stopped | Preserve initialized/identity until later verification or VOD mutation requires invalidation; refresh IDs before publication | No new physical resampling established | Same mandatory initialization/reverification path; no transient commands or temporary settings replayed |
 | Application RESET_N + `invalidateDeviceState(EXTERNAL_RESET)` | Low at least 25 us without debounce capacitors; wait 2 ms after actual release; application establishes readiness | Configuration lost; notification makes observations historical, clears current cleanup by attestation | Withdraw initialized/capabilities; reacquire at declared address after readiness | Eligible straps; ENHANCED Strap1/6 are not re-latched | Application owns GPIO/readiness; later explicit initialization owns restoration |
 | Application POR + `invalidateDeviceState(EXTERNAL_POWER_ON)` | Wait 50 ms from final supplies; delayed-clock rule below; application establishes readiness | Configuration lost; no implicit recovery or additional reset | Withdraw initialized/capabilities; declared ordering suffix remains a declaration | All straps, including ENHANCED Strap1/6 | Application owns supplies/clock; later explicit initialization owns restoration |
@@ -171,7 +172,8 @@ concern; it does not replace the portable two-direction result.
 
 The accepted procedures in the ledger include prerequisites, ordered steps,
 owned masks, waits, timeout policy, partial effects, cleanup and restoration.
-Their planned API/CLI names express ownership, not already implemented signatures.
+The [feature matrix](feature-coverage.md) maps those procedures to shipped
+API and CLI entries and identifies operations held at a source gate.
 
 After full reset, first establish identity/address/mode and readiness; then apply
 required initialization and persistent interface/clock/power dependencies, coupled
@@ -193,8 +195,9 @@ Prompt 4 researches the full loopback, BIST, cable, event/counter and quality
 families. The ledger's ordered procedures own their detailed settings; the
 [diagnostic source review](reports/implementation/4-diagnostic-source-review.md)
 and [event review](reports/implementation/4-event-source-review.md) identify
-original tables and independent arithmetic. These are future operation contracts,
-not executable PHY support or physical qualification.
+original tables and independent arithmetic. The [loopback](loopback.md),
+[BIST](bist.md), [cable](cable.md), [event](event-counters.md) and
+[quality](quality.md) guides describe the executing procedures and their limits.
 
 Admit disruptive tests only after exact identity, mode, speed, interface and
 fixture prerequisites are satisfied and the application has coordinated MAC/
@@ -272,8 +275,8 @@ RCSR fault polarity and read-clear/reset interaction also remain explicit. MSE
 uses the datasheet address for raw acquisition; the troubleshooting address and
 SNR calculation do not establish an alias or a dB API. SNLA495 corroborates the
 datasheet address, but its system-specific noise threshold is not a universal
-signal-quality classification. PHYSTS forced-mode conflicts remain coordinated
-with core link and future SDK behavior.
+signal-quality classification. The [link owner](link-observation.md) and
+[native adapter](esp-idf.md) retain the original part's forced-mode uncertainty.
 
 Fast Link Drop is MII-only. Its physical response limits and enabled-detector
 conditions do not define an MDIO observation timeout or apply to the P4 RMII
@@ -353,23 +356,22 @@ the authorized hard reset before restoring COMPT or a persistent profile.
 Failure to prove stop retains possible ongoing emission and cleanupOwed
 state. Restoration never replays the temporary stimulus.
 
-## Gates and future public documentation
+## Source gates and public contracts
 
 The ledger names every conflict, selected conservative behavior, owning stage
 and next evidence. A research record can be complete with such a gate; the affected
 implementation/qualification remains open. Physical qualification is NOT RUN.
 No fabricated measurement or passing schema test closes a silicon conflict.
 
-From the first C++ declaration, Doxygen must cite the exact ledger/source table
-for non-obvious access or sequence rules and document units, legal states,
-ownership, side effects, output validity, failure uncertainty and bounds.
-Power/WoL/LED declarations must additionally cite mixed-command neutrality,
-API-versus-source octet numbering, per-pin legal encodings, nominal timing
-qualifiers and recipe-only exceptions. Name any source gate that rejects an
-operation before I/O. Future tests must exercise each transfer/cancellation
-boundary, finite frozen-clock limits and stop-before-restoration ordering.
-No placeholder C++ is needed to record this research. Vendor bytes/notices remain
-unchanged; factual GPL comparisons do not authorize importing GPL implementation.
+The [API contracts](api-contracts.md) describe ownership, output validity,
+failure effects, cancellation and separate restoration. The [wake](wake-on-lan.md)
+and [pin](led-gpio.md) guides cover mixed-command neutrality, packet octet
+order, per-pin encodings and timing limits. Public Doxygen for these procedures
+must identify the source table, legal states, units, bounds, side effects,
+recipe-only exceptions and any gate that rejects a call before I/O. Exercise
+transfer and cancellation boundaries, frozen clocks and stop-before-restoration
+ordering when changing them. The [source notices](reference/THIRD_PARTY_NOTICES.md)
+identify the licenses of the comparison material.
 
 ## Prerequisite audit refinements (WP3)
 
@@ -434,8 +436,8 @@ Stage 20 executes [typed event/counter capture](event-counters.md) once through 
 single collector. FCSCR saturation, host overflow and unknown loss are distinct;
 RECR and RMII RC conflicts remain raw-only. Reset retains earlier host history
 with discontinuity/staleness rather than assigning it to a new exact interval.
-Local history discard never clears hardware. Future IRQ and diagnostic sessions
-extend this same owner and retention path.
+Local history discard never clears hardware. IRQ service and diagnostic
+sessions route consuming reads through the same collector.
 
 Stage 23 executes the selected loopback interpretations in [loopback sessions](loopback.md).
 MII uses detailed speed-specific companions; digital alone requires the exact

@@ -304,7 +304,8 @@ Exact semantic-field and procedure-mask oracles strengthen the research evidence
 
 Run the [ledger checks](registers/README.md) on every extension. Retain separate
 source, driver-host, package, SDK and physical evidence; campaigns 72–73 own
-actual qualification. Future family research is assigned in [variants](variants.md).
+physical qualification. The [admission table](variants.md#software-admission)
+lists the parts, revisions and interfaces covered by the family rows below.
 
 WP3 retains research completeness with 97 register records (79 detailed, 18 opaque)
 and five source-implied EEE associations. D2's stable reads, collector routes and
