@@ -1,4 +1,4 @@
-"""Store bounded raw console bytes and a schema-1 verdict in a sibling pair.
+"""Store bounded raw console bytes and a versioned verdict in a sibling pair.
 
 The writer reserves both run paths exclusively and publishes the JSON only
 after closing the transcript and checking its byte length and SHA-256. The
@@ -332,7 +332,9 @@ def _validate_data(data, fields, scope):
 def aggregate(data: dict) -> str:
     """Combine validated case evidence and closure into PASS, FAIL or INCONCLUSIVE."""
     hard_exit = data.get("scope") == SERIAL_SCOPE and data["serial"]["hard_exit"]
-    if hard_exit and "soak" not in data:
+    # Schema 1 used carrier status for single-session hard exits. Preserve its
+    # recorded verdict when checking old pairs. Schema 2 retains failure precedence.
+    if hard_exit and "soak" not in data and data.get("schema") == 1:
         return "INCONCLUSIVE"
     cases = data["cases"]
     if any(case["verdict"] == "FAIL" or case["restoration"]["verdict"] == "FAIL" for case in cases):
@@ -446,8 +448,9 @@ class EvidenceFiles:
         self.publication_cancelled = False
         self._truncated = False
         self._scope = SERIAL_SCOPE if provisional is not None and "serial" in provisional else "host_protocol"
+        self._schema = 2 if self._scope == SERIAL_SCOPE else 1
         placeholder = {
-            "schema": 1, "scope": self._scope, "run": run, "verdict": "INCONCLUSIVE",
+            "schema": self._schema, "scope": self._scope, "run": run, "verdict": "INCONCLUSIVE",
             "suite": "unknown", "fixture": "unknown", "started_utc": datetime.now(timezone.utc).isoformat(),
             "ended_utc": "", "complete": False, "commands": [],
             "cases": [{"id": "pending", "executed": False, "verdict": "NOT RUN", "primary": None,
@@ -549,7 +552,7 @@ class EvidenceFiles:
             info = _transcript_info(content, self.truncated)
             if info["sha256"] != self._digest.hexdigest():
                 raise EvidenceError("Transcript bytes changed before finalization")
-            result = {**data, "schema": 1, "scope": self._scope, "run": self._run, "transcript": info}
+            result = {**data, "schema": self._schema, "scope": self._scope, "run": self._run, "transcript": info}
             result["verdict"] = aggregate(result)
             encoded = _encoded(result)
             _publish(self, encoded, deadline)
@@ -600,7 +603,8 @@ def verify_artifacts(path: Path) -> tuple[dict, bytes]:
         fields = DATA_FIELDS | ARTIFACT_FIELDS | ({"serial"} if scope == SERIAL_SCOPE else set())
         stderr_size = _validate_data(data, fields, scope)
         run = data["run"]
-        if (type(data["schema"]) is not int or data["schema"] != 1
+        schemas = (1, 2) if scope == SERIAL_SCOPE else (1,)
+        if (type(data["schema"]) is not int or data["schema"] not in schemas
                 or type(run) is not str or not RUN_NAME.fullmatch(run) or path.name != f"{run}.json"
                 or not _verdict(data["verdict"])):
             raise EvidenceError("Invalid evidence schema or run identity")

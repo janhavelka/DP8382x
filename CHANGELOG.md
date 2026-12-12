@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Check the initialization and selftest deadlines during offline replay. Require
+  current strap evidence for restoration, including both DP83825I clock-role
+  indications. A failed case or restoration remains visible in new serial
+  manifests when a stalled worker forces the runner to exit.
+
 - Capture the DP83826 remote-fault mirror before a link read clears it and
   abort link publication on an observed reset. DP83825I reads live forced
   speed and duplex from PHYSTS. DP83826 raw BMCR maintenance rechecks AN

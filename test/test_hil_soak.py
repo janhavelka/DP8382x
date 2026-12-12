@@ -322,7 +322,10 @@ class CompiledSoakTests(unittest.TestCase):
                     self.assertEqual(receipt["commands"], commands[:commands.index("registers write c22 24 65536") + 1])
                     self.assertEqual([case["verdict"] for case in receipt["cases"]], ["FAIL", "NOT RUN"])
                     self.assertEqual(receipt["cases"][0]["primary"], {"code": "INVALID_PARAM", "detail": 0})
-                    self.assertEqual(aggregate({k: v for k, v in receipt.items() if k != "soak"}), "INCONCLUSIVE")
+                    single = {k: v for k, v in receipt.items() if k != "soak"}
+                    self.assertEqual(aggregate(single), "FAIL")
+                    self.assertEqual(aggregate(dict(single, schema=1)), "INCONCLUSIVE")
+                    self.assertEqual(aggregate(dict(receipt, schema=1)), "FAIL")
                     self.assertEqual(invoke("verify-artifacts", self.folder / (run + ".json"))[0], 1)
                 else:
                     self.assertEqual(receipt["commands"], commands)

@@ -280,6 +280,13 @@ def matches(fields, **expected):
     return all(fields.get(key) == str(value) for key, value in expected.items())
 
 
+def dp83825_role_matches(fields, role):
+    """Require current SOR1 and RCSR evidence for the declared RMII clock role."""
+    follower = role == "follower"
+    return (matches(fields, sor1_valid=1, rcsr_valid=1, straps_stale=0) and
+            bool(int(fields["sor1"]) & 8) == bool(int(fields["rcsr"]) & 128) == follower)
+
+
 def link_changed(record):
     """Recognize the native owner's exact inconsistent-sample terminal."""
     return matches(record.fields, primary="BUSY", detail=OBSERVATION_CHANGED, cleanup="none", reason="none")
@@ -514,9 +521,7 @@ class Campaign:
                 f"declared {self.expected['variant']} identity is not current")
 
     def check_role(self, row):
-        follower = self.expected["rmii_role"] == "follower"
-        require(matches(row.fields, sor1_valid=1, rcsr_valid=1, straps_stale=0) and
-                bool(int(row.fields["sor1"]) & 8) == bool(int(row.fields["rcsr"]) & 128) == follower,
+        require(dp83825_role_matches(row.fields, self.expected["rmii_role"]),
                 row, "SOR1 and RCSR must both confirm the declared RMII role")
 
     def entry(self):

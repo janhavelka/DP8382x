@@ -100,6 +100,13 @@ def invoke(args, factory):
 
 
 class NeverReturns(Port):
+    def __init__(self, **options):
+        super().__init__(**options)
+        if self.phase == "failed-case-close":
+            # A complete, correlated health record disproves passive readiness.
+            self.rows[2] = self.rows[2].replace(b"health=READY", b"health=DEGRADED").replace(
+                b"consecutive=0", b"consecutive=1")
+
     def open(self):
         if self.phase == "open":
             threading.Event().wait()
@@ -116,7 +123,7 @@ class NeverReturns(Port):
         return super().write(line)
 
     def close(self):
-        if self.phase == "close":
+        if self.phase in ("close", "failed-case-close"):
             threading.Event().wait()
         super().close()
 
@@ -488,6 +495,28 @@ class SerialTests(unittest.TestCase):
                     data, raw = artifacts.verify_artifacts(path)
                     self.assertEqual((data["verdict"], data["serial"]["open"]["state"], raw),
                                      ("INCONCLUSIVE", "stalled", b""))
+
+    def test_known_failure_survives_stalled_close(self):
+        name = "failed-case-close"
+        child = subprocess.run([sys.executable, "-S", __file__, "--stall", name, str(self.path)],
+                               capture_output=True, text=True, timeout=6)
+        self.assertEqual(child.returncode, 2, child.stderr)
+        path = self.path / f"{name}.json"
+        data = runner.verify(path)
+        self.assertIn("FAIL (published evidence)", child.stderr)
+        self.assertTrue(data["serial"]["hard_exit"])
+        self.assertEqual(data["serial"]["close"]["state"], "stalled")
+        self.assertEqual(data["cases"][0]["verdict"], "FAIL")
+        self.assertEqual(data["verdict"], "FAIL")
+
+        data["verdict"] = "INCONCLUSIVE"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(artifacts.EvidenceError, "Verdict disagrees"):
+            runner.verify(path)
+        # Schema 1 used carrier status for the single-session hard-exit verdict.
+        data["schema"] = 1
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(runner.verify(path)["cases"][0]["verdict"], "FAIL")
 
     def test_compiled_producer_through_serial_owner(self):
         if FIXTURE is None:

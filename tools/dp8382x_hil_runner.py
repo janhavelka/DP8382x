@@ -22,7 +22,8 @@ from dp8382x_hil_artifacts import (
 )
 from dp8382x_hil_campaign import (
     FIXTURE_ACTIONS, MAX_COMMANDS, MAX_INTERVENTIONS, P22_CLOCK_CASES, P22_CONTROL_CASES, P22_DIAGNOSTIC_CASES, AssertionFailed, Campaign, Command, Intervention,
-    all_cases, bits, clean, exact_fields, link_changed, payload, validate_declaration, validate_intervention,
+    all_cases, bits, clean, dp83825_role_matches, exact_fields, link_changed, matches, payload,
+    validate_declaration, validate_intervention,
 )
 from dp8382x_hil_fixture import FixtureError, FixtureProcess
 from dp8382x_hil_protocol import (
@@ -176,8 +177,9 @@ class Session:
         if record.state == "admitted":
             if command.form != "operation" or self.admission or record.op in self.used_tokens:
                 raise ProtocolError("unplanned, duplicate or reused operation admission")
+            remaining = int(record.fields["deadline_us"]) - int(record.fields["time_us"])
             if (record.fields["deadline_valid"] != "1" or record.fields["time_valid"] != "1" or
-                    int(record.fields["time_us"]) >= int(record.fields["deadline_us"])):
+                    not 0 < remaining <= TIMED_COMMANDS.get(record.cmd, 0)):
                 raise ProtocolError("operation admission has no usable deadline")
             self.used_tokens.add(record.op)
             self.admission = record
@@ -187,6 +189,9 @@ class Session:
             if record.fields["deadline_valid"] != "1" or (record.primary == "OK" and
                                                           record.fields["time_valid"] != "1"):
                 raise ProtocolError("sample has no usable timing evidence")
+            if (record.fields["time_valid"] == "1" and
+                    int(record.fields["deadline_us"]) - int(record.fields["time_us"]) > TIMED_COMMANDS[record.cmd]):
+                raise ProtocolError("sample deadline exceeds the command allowance")
             self.samples.append(record)
         else:
             source = self.admission or (self.samples[0] if self.samples else None)
@@ -224,7 +229,8 @@ FEATURE_OPERATIONS = frozenset(("""
 TIMED_COMMANDS = {**dict.fromkeys(("configuration.apply", "configuration.verify", "recovery.reset",
                                  "recovery.restart", "recovery.reinitialize", "connection.initialize",
                                  *FEATURE_OPERATIONS, *FEATURE_WRITES), 5_000_000),
-                  **dict.fromkeys(("link.read", "link.partner", "registers.read", *FEATURE_READS), 2_000_000)}
+                  **dict.fromkeys(("link.read", "link.partner", "registers.read", "diagnostics.selftest",
+                                   *FEATURE_READS), 2_000_000)}
 
 
 def check_feature_envelope(record):
@@ -318,7 +324,7 @@ class CampaignSession(Session):
         timed_success = record.primary == "OK" and limit is not None
         retryable_link = record.cmd in ("link.read", "link.partner") and link_changed(record)
         check_feature_envelope(record)
-        if record.state == "admitted" or timed_success or retryable_link:
+        if timed_success or retryable_link:
             duration = int(fields["deadline_us"]) - int(fields["time_us"])
             if limit is None or fields["deadline_valid"] != "1" or not 0 < duration <= limit:
                 raise ProtocolError("campaign command has no valid bounded deadline")
@@ -402,23 +408,23 @@ def cases_for(suite, results, pending_samples=()):
             record = rows[10]
             fields = record.fields
             restored = fields.get("persistent_restored") == "1" and fields.get("cleanup_owed") == "0"
+            board = rows[0].fields
+            p25 = board["variant"] == "DP83825I"
             passed = clean(record) and restored and all(fields.get(key) == value for key, value in {
                 "core_status": "OK", "core_detail": "0", "requested_reset": "none", "effective_reset": "none",
                 "reset_required": "0", "reset_accepted": "0", "reset_complete": "0", "temporary": "0",
-                "clock_invalid": "0", "link_valid": "0", "sor1_valid": "1", "sor2_valid": "0" if rows[0].fields["variant"] == "DP83825I" else "1", "straps_stale": "0",
+                "clock_invalid": "0", "link_valid": "0",
             }.items())
-            if rows[0].fields["variant"] == "DP83825I":
-                follower = rows[0].fields["rmii_role"] == "follower"
-                passed = (passed and fields.get("rcsr_valid") == "1" and
-                          bool(int(fields["sor1"]) & 8) == bool(int(fields["rcsr"]) & 128) == follower)
             restore = "PASS" if restored else "NOT RUN"
-            if rows[0].fields["variant"] in DP83822 and restored:
-                board = rows[0].fields
-                if not (fields.get("sor1_valid") == fields.get("sor2_valid") == "1" and
-                        fields.get("straps_stale") == "0" and
-                        dp83822_straps_match(int(fields["sor1"]), int(fields["sor2"]),
-                                            board["interface"], int(board["address"]), board.get("rmii_role"),
-                                            board.get("boot_medium", "copper"))):
+            if restored:
+                straps = matches(fields, sor1_valid=1, sor2_valid=0 if p25 else 1, straps_stale=0)
+                if p25:
+                    straps = straps and dp83825_role_matches(fields, board["rmii_role"])
+                elif board["variant"] in DP83822:
+                    straps = straps and dp83822_straps_match(
+                        int(fields["sor1"]), int(fields["sor2"]), board["interface"], int(board["address"]),
+                        board.get("rmii_role"), board.get("boot_medium", "copper"))
+                if not straps:
                     passed, restore = False, "FAIL"
             if fields["cleanup"] not in ("none", "OK"):
                 restore = "FAIL"
@@ -1129,13 +1135,15 @@ def accept_recovery(record, session, nonce, receipt):
     receipt["state"] = "continuous"
 
 
-def serial_hard_exit(issues, reason, deadline):
+def serial_hard_exit(issues, reason, deadline, published_verdict=None):
     """Exit without waiting for stalled I/O or invoking backend destruction."""
 
     def report():
         for issue in issues:
             print(issue, file=sys.stderr, flush=True)
         print(f"INCONCLUSIVE (serial session): {reason}", file=sys.stderr, flush=True)
+        if published_verdict is not None:
+            print(f"{published_verdict} (published evidence)", file=sys.stderr, flush=True)
 
     try:
         bounded_call(report, min(deadline, time.monotonic() + 0.05))
@@ -1332,7 +1340,8 @@ def capture_serial(args, nonce, expected, settings, factory, declaration=None):
             issues.append(finalization_diagnostic(data))
     exit_reason = port.exit_reason or ("an operator console worker is pending" if console_pending else "")
     if exit_reason or finalized.pending:
-        serial_hard_exit(issues, exit_reason or "an evidence finalization worker is pending", end)
+        verdict = finalized.value["verdict"] if finalized.state == "ok" else None
+        serial_hard_exit(issues, exit_reason or "an evidence finalization worker is pending", end, verdict)
     if finalized.state != "ok":
         if interrupted or finalized.cancelled:
             raise KeyboardInterrupt("; ".join(issues))

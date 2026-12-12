@@ -97,8 +97,16 @@ traffic is quiesced and the observed counts remain unchanged.
 
 `fixture-operations` adds the host-only `connection initialize none`,
 the two-sample passive selftest and a final idle-slot check. The operation
-must complete on its admitted token and produce persistent replay evidence
-without cleanup debt. Missing terminal evidence or a successful cleanup
+must complete on its admitted token. At admission its deadline may be at most
+5 seconds ahead of the firmware timestamp. Both selftest samples share one
+deadline, at most 2 seconds ahead of each valid sample timestamp. These checks
+use the firmware record clock. Host session time and physical MDIO timing
+have separate evidence.
+
+Persistent replay requires a current strap receipt for the declared part and
+zero cleanup debt. On DP83825I, SOR1 bit 3 and RCSR bit 7 must both match the
+declared RMII clock role. A stale or contradictory receipt fails restoration
+and retains the firmware's primary status. Missing terminal evidence or a successful cleanup
 cannot erase an observed primary failure.
 
 The `campaign` suite selects one case from the [hardware validation table](hardware-validation.md)
@@ -442,9 +450,13 @@ restoration proved.
 Serial JSON uses scope `serial_session` and adds typed fixture declarations,
 console and baud applicability, requested control-line states, limits, write
 attempts, open/close and resynchronization results. `commands` contains only
-timely full writes. A stalled serial carrier exits with status 2. Single-case
-receipts retain the historical INCONCLUSIVE hard-exit verdict. Soak receipts
-give a definite case or restoration FAIL precedence, including on replay.
+timely full writes. A stalled serial carrier exits with status 2. The schema-2
+serial manifest retains a definite case or restoration FAIL through that exit.
+With no known failure, a stalled carrier leaves the verdict INCONCLUSIVE.
+`verify-artifacts` reports the stored verdict after checking it against the
+evidence. Historical schema-1 serial manifests use their original rule for
+single-session hard exits, which recorded INCONCLUSIVE even with a failed case.
+Schema-1 soak manifests already gave failures precedence.
 The in-memory RX prefix includes ordinary
 text and machine records. It is persisted after serial teardown, so abrupt
 process loss can leave only an empty transcript or a partial prefix. If final

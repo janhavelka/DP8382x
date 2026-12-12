@@ -308,6 +308,36 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(runner.ProtocolError):
                 runner.validate_expected_identity(expected)
 
+    def test_dp83825_restoration_requires_the_declared_clock_role(self):
+        if FIXTURE is None:
+            self.skipTest("compiled fixture supplied by cli_hil_runner CTest")
+        for role in ("leader", "follower"):
+            options = [*EXPECTED, "--variant", "DP83825I", "--rmii-role", role, "--out-dir", self.path,
+                       "--suite", "fixture-operations", "--nonce", NONCE]
+            status, _, error = invoke("run-fixture", FIXTURE, *options, "--fixture-variant", "DP83825I",
+                                      "--fixture-rmii-role", role, "--run", role)
+            self.assertEqual(status, 0, error)
+            data = runner.verify(self.path / f"{role}.json")
+            self.assertEqual(data["cases"][2]["restoration"]["verdict"], "PASS")
+            raw = (self.path / f"{role}.txt").read_bytes()
+            line = next(row for row in raw.splitlines() if b"cmd=connection.initialize " in row
+                        and b"state=terminal " in row)
+            for key, bit in (("sor1", 8), ("rcsr", 128), ("sor1_valid", 1), ("sor2_valid", 1), ("rcsr_valid", 1),
+                             ("straps_stale", 1)):
+                with self.subTest(role=role, key=key):
+                    word = next(field for field in line.split() if field.startswith(key.encode() + b"="))
+                    value = int(word.split(b"=")[1]) ^ bit
+                    changed = b" ".join(f"{key}={value}".encode() if field == word else field
+                                        for field in line.split())
+                    source = self.path / "clock-role.input"
+                    source.write_bytes(raw.replace(line, changed))
+                    name = f"{role}-{key}"
+                    status, _, error = invoke("verify-transcript", source, *options, "--run", name)
+                    self.assertEqual(status, 1, error)
+                    receipt = runner.verify(self.path / f"{name}.json")["cases"][2]
+                    self.assertEqual(receipt["primary"], {"code": "OK", "detail": 0})
+                    self.assertEqual((receipt["verdict"], receipt["restoration"]["verdict"]), ("FAIL", "FAIL"))
+
     def test_selftest_generation_matches_firmware_grade(self):
         if FIXTURE is None:
             self.skipTest("compiled fixture supplied by cli_hil_runner CTest")
@@ -354,6 +384,28 @@ class RunnerTests(unittest.TestCase):
                     if b"cmd=connection.initialize " in line and b"state=terminal " in line)
         admission = next(line for line in original.splitlines(keepends=True)
                          if b"cmd=connection.initialize " in line and b"state=admitted " in line)
+        # Move every copy together to test the ceiling independently of the
+        # separate requirement that all rows carry the same deadline.
+        for command, state, limit in (("connection.initialize", "admitted", 5_000_000),
+                                      ("diagnostics.selftest", "progress", 2_000_000)):
+            first = next(record for record in records if record.cmd == command and record.state == state)
+            old = f"deadline_us={first.fields['deadline_us']} ".encode()
+            for delta, expected_code in ((0, 0), (1, 2)):
+                new = f"deadline_us={int(first.fields['time_us']) + limit + delta} ".encode()
+                changed = b"".join(row.replace(old, new) if f"cmd={command} ".encode() in row else row
+                                   for row in original.splitlines(keepends=True))
+                name = f"{state}-{delta}"
+                source = self.path / f"{name}.input"
+                source.write_bytes(changed)
+                status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", "--nonce",
+                                          NONCE, *EXPECTED, "--out-dir", self.path, "--run", name)
+                self.assertEqual(status, expected_code, error)
+        source = self.path / "stale-straps.input"
+        source.write_bytes(original.replace(line, line.replace(b"straps_stale=0", b"straps_stale=1")))
+        status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", "--nonce", NONCE,
+                                  *EXPECTED, "--out-dir", self.path, "--run", "stale-straps")
+        self.assertEqual(status, 1, error)
+        self.assertEqual(runner.verify(self.path / "stale-straps.json")["cases"][2]["restoration"]["verdict"], "FAIL")
         for name, sample in {
             "admission-only": original[:original.index(line)],
             "admitted-cleanup": original.replace(admission, admission.replace(
