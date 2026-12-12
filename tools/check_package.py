@@ -40,8 +40,8 @@ CLANGD_ARCHIVE_SIZE = 14144936
 CLANGD_ARCHIVE_SHA256 = "1a91c04bb570e0740eede529b20c98c2dd0be6750eb7d91a7226e19f3d88d490"
 EXCLUDED = {
     PurePosixPath(name) for name in (
-        "docs/reference/source", "docs/reference/text", "docs/reports", "docs/prompts",
-        "docs/library-comparison.md", "docs/implementation-progress.md", ".github", "test", "tools",
+        "docs/reference/source", "docs/reference/text", "docs/reference/analysis",
+        ".github", "test", "tools",
     )
 }
 REQUIRED = {

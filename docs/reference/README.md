@@ -4,7 +4,12 @@ Collected from Texas Instruments on **2026-10-24**, with two PDFs added on
 **2026-11-07**: **27 PDFs and two ZIPs**,
 covering the primary DP83826I and documented DP83822, DP83825I and DP83826A
 relatives. All vendor payloads are unmodified. This is a technical reference
-collection for the planned PHY component, not a statement of implemented support.
+collection. See [device coverage](../variants.md) for supported profiles and
+[qualification status](../qualification.md) for open decisions.
+
+The source package includes this index and the official download links. The
+archived vendor files, text extracts and source audits are available in the
+[development repository](https://github.com/janhavelka/DP8382x/tree/main/docs/reference).
 
 [Provenance](source/provenance.json) records the requested and resolved official
 URL, document revision/date, retrieval timestamp, byte count and SHA-256 for each
@@ -20,26 +25,24 @@ See [third-party notices](THIRD_PARTY_NOTICES.md) for licensing boundaries.
 
 The AI/AE comparison reconciles SNLS783A with the original I/E map. Use the
 field ledger for addresses, access and reset knowledge, and the procedure
-ledger for ordered writes and remaining source conflicts. The report identifies
+ledger for ordered writes and remaining source conflicts. The catalogues identify
 where TI troubleshooting and application examples differ from field tables.
 [Fields](../registers/dp83826a.json), [procedures](../registers/dp83826a-procedures.json)
-and [source decisions](../reports/implementation/57-a-source-policy.md#phase-b-source-reconciliation).
+and [family evidence](library-family.md).
 
-The 2026-10-26 follow-up adds a [full DP83826I feature/register inventory](dp83826i-feature-inventory.md)
-and [expanded public-source research](public-research.md), including additional
-TI GitHub/SDK and primary upstream comparisons. These derived planning guides
-do not change the archived payloads or establish implemented chip support.
-The [extracted library catalogues](library-evidence.md) now add concrete public
-driver register/mask/value, sequence and timing data, with exact source identities,
-datasheet comparisons and known defects. Apply their verification/correction
-rules instead of treating vendor code or these findings as unquestionable truth.
+The [DP83826I feature and register inventory](dp83826i-feature-inventory.md),
+[public-source research](public-research.md), and
+[library catalogues](library-evidence.md) give exact source revisions,
+register and field data, sequences, timing, and documented discrepancies.
 
 ## Reading order
 
-Prompt 3's [authoritative core ledger](../register-map.md),
-[behavior](../device-behavior.md) and [source re-audit](../reports/implementation/3-source-audit.md)
-record current core decisions and named remaining gates. The original payloads
-and their hashes remain unchanged; source catalogues remain comparison inputs.
+Start with the [core register map](../register-map.md),
+[device behavior](../device-behavior.md) and [core source audit](analysis/dp83826i-core.md).
+The original DP83826I/E ledger also cites the source reviews for
+[events and quality](analysis/dp83826i-events.md),
+[pins and interfaces](analysis/dp83826i-pins.md) and
+[power, EEE, LPI and wake](analysis/dp83826i-power.md).
 
 1. DP83826I/E datasheet and DP83826 troubleshooting guide: identity, modes,
    clocks/reset, standard and extended registers, 10/100 operation.
@@ -49,6 +52,28 @@ and their hashes remain unchanged; source catalogues remain comparison inputs.
 4. Feature-specific notes for the functionality being implemented. Keep
    EtherCAT ESC/C2000 examples distinct from an ESP32-P4 EtherCAT master.
 5. Other family datasheets and the 26-to-26A rollover note before extending support.
+
+## Evaluating evidence
+
+1. Compare pinned source and its callers with the exact-part datasheet,
+   original field tables, timing notes, and applicable errata or TI
+   clarification. Inspect the PDF where an extract loses symbols or columns.
+   Count duplicated vendor code as one source. Use exact-part specifications
+   for silicon and pinned SDK source for SDK behavior.
+2. Record register namespace, access effects, legal encodings, reset values,
+   timing limits and measurement endpoints in the [ledgers](../registers/README.md).
+   Separate Clause 22 addresses, MMD device and wire addresses, and printed
+   addresses with unresolved translation. Limit recipe-only writes to their
+   documented prerequisites, values and order.
+3. Derive test vectors independently from source. Cover legal extremes,
+   reserved encodings, ordering, partial effects and recovery. Separate chip
+   timing from SDK polling, application budgets and measurements. Anchor
+   minimum post-write waits to completion or a conservative later sample.
+4. Record conflicts and the exact missing evidence in the ledger and
+   [qualification record](../qualification.md). For bench results record the
+   fixture, part and board revisions, firmware and runner identity,
+   conditions, raw observations and cleanup. Keep source review, simulations,
+   SDK links and physical measurements distinct.
 
 ## Datasheets
 
@@ -90,7 +115,7 @@ and their hashes remain unchanged; source catalogues remain comparison inputs.
 | [Optimizing EMC Performance in Industrial Ethernet Application](source/TI-Industrial-Ethernet-EMC-SNLA466A.pdf) | SNLA466A; October 2024 | Industrial Ethernet hardware. Secondary physical bring-up and EMC reference | [TI](https://www.ti.com/lit/pdf/SNLA466) |
 | [Ethernet PHY Configuration Using MDIO for Industrial Applications](source/TI-MDIO-Configuration-SPRACC8A.pdf) | SPRACC8A; May 2021 | Ethernet PHY management. Management-interface and industrial configuration reference | [TI](https://www.ti.com/lit/pdf/SPRACC8) |
 | [How and When to Use Ethernet PHYs in PROFINET Systems](source/TI-PROFINET-SNLA438.pdf) | SNLA438; September 2023 | Industrial Ethernet PHY configuration. Secondary protocol-specific configuration context | [TI](https://www.ti.com/lit/pdf/SNLA438) |
-| [DP838xx Wake-on-LAN](source/TI-Wake-on-LAN-SNLA261A.pdf) | SNLA261A; March 2024 | DP8382x feature reference. Future wake feature; confirm exact variant support | [TI](https://www.ti.com/lit/pdf/SNLA261) |
+| [DP838xx Wake-on-LAN](source/TI-Wake-on-LAN-SNLA261A.pdf) | SNLA261A; March 2024 | Wake behavior and packet-matching options by exact part | [TI](https://www.ti.com/lit/pdf/SNLA261) |
 | [DP83826 to DP83826A Hardware Rollover Document](source/TI-DP83826-to-DP83826A-SDAA067A.pdf) | SDAA067A; March 2026 | DP83826 versus DP83826A. Silicon-generation differences | [TI](https://www.ti.com/lit/pdf/SDAA067) |
 | [DP83848 to DP83826 Hardware Rollover Document](source/TI-DP83848-to-DP83826-SNLA456.pdf) | SNLA456; April 2024 | DP83848 versus DP83826. Pin, feature and configuration differences | [TI](https://www.ti.com/lit/pdf/SNLA456) |
 

@@ -319,7 +319,7 @@ the admitted desired override. Compliance HARD stop and calibration recovery
 leave readiness false and cleanup owed until a separate initialization completes
 all persistent tails. See [electrical controls](electrical.md).
 
-The [prompts 34-35 audit](reports/implementation/34-35-independent-audit.md)
+The [prompts 34-35 audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/34-35-independent-audit.md)
 verifies analog handoff to each later owner and their combined profile. A
 finished analog phase no longer remains selected while pin/WoL/IRQ/power replay
 is pending. External reset/POR notifications clear current electrical session

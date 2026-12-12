@@ -2,22 +2,18 @@
 
 The core and native adapter accept application-declared DP83826I and DP83826E
 in BASIC or ENHANCED mode at revision 1. They use the same register map and
-procedures. The temperature range and the electrical limits at those
-temperatures come from the ordering grade. Both parts retain the open
-procedure gates in the primary ledger. Physical qualification is pending for
-each part. [Shared silicon record](reports/implementation/56-e-support.md#shared-silicon-record)
-and [initialization](initialization.md).
+procedures. The operating temperature range and electrical limits depend on
+the ordering grade. Both parts retain the procedure gates in the primary
+ledger, and physical qualification is pending for each grade.
+[Shared silicon evidence](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/56-e-support.md#shared-silicon-record)
+· [Initialization](initialization.md)
 
-The primary DP83826I [ledger](registers/dp83826i.json) and
-[behavior contract](device-behavior.md) now close primary-part source research.
-The diagnostic masks, procedures and source gates are exact-part evidence;
-they do not qualify other family members or promise calibrated cable/SNR results.
-The accepted
-documented revision is 1, with BASIC/ENHANCED observable model IDs kept separate
-from the declared I/E suffix. Other revisions require an explicit acceptance
-decision; shared model values do not establish A-generation support. PHYSTS
-forced-mode interpretation and software-hard-reset strap resampling retain named
-gates. Later variants must qualify these independently.
+The DP83826I ledger and behavior contract define exact-part diagnostic masks,
+procedures and source gates. Cable distance and SNR calibration need their own
+evidence. BASIC and ENHANCED model IDs identify the operating mode. The board
+declares the I/E suffix. Any additional revision requires explicit acceptance
+and its own evidence for PHYSTS forced-mode interpretation and software HARD
+reset strap resampling. [Register ledger](registers/dp83826i.json) · [Device behavior](device-behavior.md)
 
 ## Software admission
 
@@ -32,17 +28,16 @@ gates. Later variants must qualify these independently.
 The native adapter accepts the admitted MII and RMII profiles on the pinned
 ESP32-P4 SDK. The first board target is DP83826IRHBR. AI is rated −40 to +85 °C,
 and AE −40 to +105 °C. Each grade needs its own physical qualification.
-The [feature matrix](feature-coverage.md) records enabled procedure routes,
-source gates and physical cases. The original TI PDFs and qualification
-reports are available in the development checkout.
+The feature matrix records the available procedures, source gates and physical
+cases. The development checkout includes the original TI PDFs.
+[Feature coverage](feature-coverage.md) · [Qualification status](qualification.md)
 
-The DP8382x name follows the family grouping used in TI's
-[compliance/debug guide](reference/source/TI-DP8382x-Compliance-SNLA266B.pdf).
-It does not imply compatibility with every chip whose name starts with DP8382.
+The DP8382x name follows the family grouping in TI's compliance guide. The
+table above defines the library's supported device profiles.
+[TI compliance and debug guide](reference/source/TI-DP8382x-Compliance-SNLA266B.pdf)
 
-The [implemented variant decision table](identity.md) separates declared part,
-observed ID/mode, implemented admission and hardware qualification. Both modes
-admit MII and RMII, without claiming the observed interface strap matches wiring.
+For DP83826I/E, both operating modes admit MII and RMII. Match the interface
+strap to the assembled wiring before board admission. [Identity policy](identity.md)
 
 ## DP83822 declaration and medium
 
@@ -102,10 +97,9 @@ For either A declaration, the accepted BASIC identity is `2000 A114` and
 ENHANCED is `2000 A134`. Only revision 4 has an accepted A source record.
 The application supplies the suffix. The register comparison identifies each
 field by its original semantic ID and A table, including reserved bits, strap
-defaults and OTP-loaded values. The procedure comparison assigns core/link,
-FLD and clock work to 58 and diagnostic/optional controls to 59. Both sets of
-tests apply separately to AI and AE. [Register comparison](registers/dp83826a.json)
-and [procedure comparison](registers/dp83826a-procedures.json).
+defaults and OTP-loaded values. Core/link, FLD, clock, diagnostic and optional
+control tests apply separately to AI and AE. [Register comparison](registers/dp83826a.json)
+· [Procedure comparison](registers/dp83826a-procedures.json)
 
 The [family source catalogue](reference/library-family.md) adds the 2026-10-26
 numeric comparison. DP83825I identity remains a specific conflict: SNLS638C
@@ -135,21 +129,20 @@ Use these source anchors when establishing support:
   setting can substitute for Strap11 in EMC guidance. Keep that specific source
   conflict open and separate software FLD control from measured EMC qualification.
 
-The [prompt-5 source review](reports/implementation/5-coverage-source-review.md)
-reopened each original family identity/device-comparison table and the rollover
-guide. Keep these later research boundaries:
+The family comparison covers the original identity and device tables and the
+rollover guide. Use the exact specification and evidence for each ordering
+grade. [Family source comparison](reference/library-family.md)
 
-| Stages | Exact declared parts | Required independent work |
-| --- | --- | --- |
-| 56 | DP83826E | SNLS647I shared software records and procedures; qualify the I/E temperature range and temperature-dependent electrical limits. No suffix-conditioned reset/optional-control behavior or suffix detection from shared ID. |
-| 57–59 | DP83826AI, DP83826AE | SNLS783A/SDAA067A defaults, revision acceptance, strap 11/FLD/EMC conflict and complete diagnostics/optional controls. |
-| 60–61 | DP83825I | SNLS638C RMII-only topology, identity discrepancy, package/straps and complete power/wake/EEE differences; SNLA328 remains exact-part input here. |
-| 62–67 | DP83822I, H, IF, HF | SNLS505H per-subtype media/temperature, fiber and negotiation, interfaces/fixed shifts, reset, diagnostics, electrical and WoL access differences. |
+| Exact declared parts | Required independent evidence |
+| --- | --- |
+| DP83826I, DP83826E | SNLS647I shared software records and procedures. Qualify each grade's temperature range and temperature-dependent electrical limits. Shared ID words leave the suffix to the board declaration. |
+| DP83826AI, DP83826AE | SNLS783A and SDAA067A defaults, revision acceptance, Strap11/FLD/EMC conflict, diagnostics and optional controls. |
+| DP83825I | SNLS638C RMII-only topology, identity discrepancy, package and straps, and power, wake and EEE differences. SNLA328 applies to this part. |
+| DP83822I, DP83822H, DP83822IF, DP83822HF | SNLS505H grade-specific media and temperature, fiber and negotiation, interfaces and fixed shifts, reset, diagnostics, electrical and WoL access. |
 
-Source-proved shared facts should reference one record with explicit differences.
-Neither shared model IDs nor revision defaults detect an ordering suffix.
-Undocumented Linux suffixes remain reference-only. These assignments do not
-constitute another family's completed implementation audit or support claim.
+Record shared facts once with explicit differences. Use the board declaration
+for ordering suffixes that share model IDs and revision defaults.
+Undocumented Linux suffixes remain reference-only.
 
 For each additional device, document its identity/mode behavior, register map,
 reset defaults, available interfaces, feature differences and initialization
@@ -164,6 +157,6 @@ when implementing and before hardware qualification.
 The four DP83822 grades share the copper TDR, ALCD, MSE, tuning and test
 procedures. IF and HF additionally admit reverse loopback in a verified 100FX
 profile. Optical RGMII, cable calibration and analog measurements remain open.
-[DP83822 diagnostics](reports/implementation/66-p22-diagnostics.md)
+[DP83822 diagnostics](feature-coverage.md#dp83822-diagnostic-procedures)
 
 All four revision-0 DP83822 declarations share the typed sleep, IEEE power, wake-pattern and pin controls. Copper admits negotiated EEE and MAC-driven TX_ER. MII admits SFD routing with a board-approved 120 ns IPG. IF/HF also admit wake on supported FX interfaces. The board declares the suffix and wiring independently of the identical device IDs. Deep-power recovery, FX/RGMII applicability and physical timing remain open. [Procedure matrix](feature-coverage.md#dp83822-procedures)

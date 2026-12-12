@@ -33,6 +33,16 @@ a detection deadline for this RMII application. Board power, straps, clock and
 link transitions need an identified fixture. Master scheduling, servo control
 and machine safety belong to the application.
 
+A cable disconnect withdraws the existing session. After reconnect, validate
+the required link profile and application recovery before admitting a new
+session on the same installed Ethernet driver. The EtherCAT master checks
+reply deadlines and expected working counters for each exchange, including
+when a drive stops replying with Ethernet link still up. PHY polling and a
+wired PHY interrupt provide separate physical-link evidence. For an application
+targeting a 1 ms master cycle, measure cable pull and drive nonresponse under
+the intended load, and report exchange detection and machine response times
+separately. The owner example's PHY polling period belongs to link supervision.
+
 ## Frame ownership on the pinned P4 driver
 
 | Boundary | Ownership and evidence |

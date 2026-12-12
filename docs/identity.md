@@ -48,7 +48,7 @@ from the board BOM. Both DP83826I and DP83826E accept the original model words
 at revision 1. Each successful observation carries the supplied declaration,
 including when two instances read identical words. Linux C/NC labels describe
 models. The shared source record identifies the ordering-grade differences.
-[SNLS647I evidence](reports/implementation/56-e-support.md#shared-silicon-record)
+[SNLS647I evidence](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/56-e-support.md#shared-silicon-record)
 
 | Declared part / required mode | Observed words | Admission | Implemented facts / hardware evidence |
 | --- | --- | --- | --- |

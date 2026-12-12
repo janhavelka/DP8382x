@@ -31,10 +31,8 @@ the rules; this guide does not duplicate operation declarations or state tables.
 ## Layer responsibilities
 
 For the DP83822 portable identity probe, observed ID and board declaration
-are separate inputs. Prompt 63 owns copper identity, resets and the evidence
-collector. Prompt 64 owns MAC interface transitions, clock outputs and fixed
-RGMII shifts. Prompt 65 owns IF/HF optical configuration and explicit link
-refresh. Prompts 66 and 67 own diagnostics and power, wake and pin controls.
+are separate inputs. Its exact-part procedures cover copper and admitted IF/HF
+optical profiles, interface and clock settings, diagnostics, power, wake and pins.
 The RMII transition, SFD sequence and copper cable-break profile touch
 multiple owners' settings. Each procedure must check those owners before
 mutation and retain restoration obligations after partial effects. The SDK
@@ -88,10 +86,10 @@ raw two-ID batch audit and counters without accepting or retargeting a device.
 The collector retains every validated consumed sample and possible history loss;
 ordinary aggregates publish only complete observations. Safe raw dumps exclude
 destructive addresses and show cached evidence. Explicit acquisition and narrow
-mixed-register maintenance are stage 13 consumers; stage 19 link acquisition uses
-the same path, extended later by IRQ and diagnostics. Unknown register semantics remain named gates, not guessed permissions.
+mixed-register maintenance, link acquisition, IRQ and diagnostics share the
+collector. Unknown register semantics remain named source gates.
 
-Stage 14 adds one exact-address two-read identity batch. Partial/rejected raw
+Identity acquisition runs one exact-address two-read batch. Partial or rejected raw
 words remain diagnostic evidence; only fresh accepted identity supplies
 foundational capabilities. Mode changes invalidate older observations. See
 [identity admission](identity.md); no factory, scan or suffix inference is used.
@@ -145,20 +143,18 @@ restoration evidence cannot be PASS. Physical fixture actions need separate scop
 
 Ordinary consumers use committed generated version metadata and build without
 Git/Python/Doxygen or sibling paths. Keep vendor archives outside firmware and
-packages. Use [verification](../test/README.md) and COMMON for host, package,
-SDK-link, remote CI and physical evidence; first-execution remote CI belongs to 71.
+packages. The [contributor workflow](../CONTRIBUTING.md) covers verification.
+The [qualification record](qualification.md) tracks open dependencies.
 
-## Current negotiated configuration responsibility
+## Core feature responsibilities
 
 `src/DP8382xConfiguration.cpp` owns validated negotiated profile composition,
 stable verification and finite Clause 28 page service. The existing driver still
 owns one token/result slot, aggregate admission, transport accounting and the
-single destructive collector. Initialization calls the same profile procedure
-for replay. There is no second transaction owner, page registry or job engine.
-[Negotiation](negotiation.md) documents the currently implemented scope; SDK
-projection and MAC flow control have later owners. Stage 18 extends
-the same profile phases for forced modes and coupled routing/extension, including
-shared restoration; no separate Force Mode implementation exists.
+single destructive collector. Negotiated and forced profiles share the profile
+phases and initialization replay. The native adapter owns SDK publication and
+the application owns flow-control policy. [Negotiation](negotiation.md) ·
+[Forced profiles](forced-settings.md)
 
 `src/DP8382xLink.cpp` owns the two-batch copper link check, the single-batch
 FX indication read and retained change evidence. It reuses the same transport, collector and invalidation
@@ -166,46 +162,35 @@ hooks; cached access has no callbacks. [Link observation](link-observation.md)
 keeps current link, consumed history, mode/pause validity and application age
 policy distinct. There is no core notification scheduler or second collector.
 
-Stage 20 extends that same collector in `DP8382x.cpp`: `collectEvents` publishes
+The collector in `DP8382x.cpp` uses `collectEvents` to publish
 one six-source aggregate, while per-source evidence survives partial failure.
 `DP8382xEvidence.h` is a private arithmetic helper used by the collector and
 independent limit tests; it owns no transport or storage. Explicit host-history
 discard is bus-silent. [Event/counter semantics](event-counters.md) separate
 current words, coalesced history, FCS lower bounds and source-gated raw RECR/RCSR.
 
-Stage 21 projects [passive health](health.md) at the existing terminal callback
+The driver projects [passive health](health.md) at the terminal callback
 boundary. Managed initialization/configuration/link batches count once each;
 raw/probe/collector traffic only contributes transport totals. Cached state is
 derived from initialization and the failure streak, with no admission latch or
 automatic recovery. A private arithmetic helper owns saturating accumulation
 and retained timestamps only; it adds no transport or state-machine owner.
 
-Stage 22 adds [VERIFY](reconciliation.md) to that same operation slot: identity
-and mandatory-state acquisition feed the existing mode-specific configuration
+The [verification operation](reconciliation.md) uses the same slot. Identity
+and mandatory-state acquisition feed the mode-specific configuration
 comparisons. Shared slot setup preserves prior obligations; verification cannot
 clear them. Explicit restoration uses the same initialization/replay path.
 
-Stage 23 adds `DP8382xDiagnostics.cpp` for [loopback sessions](loopback.md).
-Its explicit phase switch feeds the existing poll/transport/result machinery.
+`DP8382xDiagnostics.cpp` owns [loopback sessions](loopback.md) and [BIST](bist.md)
+through the same operation slot and transport. BIST also retains BISCR and BICSR1
+through the collector.
 Temporary profile targeting reuses configuration without replacing desired intent;
-stop/HARD reuse initialization and one saved-field verification tail. There is
-no second collector, reset engine, background dwell or automatic cleanup owner.
+stop/HARD reuse initialization and one saved-field verification tail.
 
-Stage 24 extends the same diagnostics source and operation slot for BIST. It
-chains the existing loopback/configuration/reset procedures and saved-field exit;
-BISCR/BICSR1 retention extends the existing collector. No test framework, second
-collector or automatic cleanup engine is added. See [BIST](bist.md).
-
-Stage 25 adds `src/DP8382xCable.cpp` for the cohesive manual cable procedure,
-raw control composition and pure interpretation. It extends the existing slot,
-terminal batch execution and shared HARD/profile restoration; it adds no worker,
-collector or generic job engine. Six bounded result rows retain nondestructive
-per-word evidence. See [manual cable capture](cable.md).
-
-Stage 26 extends the same cable phase switch with persistent policy write/readback
-and reuses the manual result-reading phases for a fixed autorun observation.
-Shared initialization restores owned policy last; no second acquisition engine,
-collector, scheduler or autonomous link-recovery loop is introduced.
+`DP8382xCable.cpp` owns manual cable capture, typed raw controls and result
+interpretation. Six bounded result rows preserve nondestructive per-word evidence.
+Autorun reuses the manual result reads. Shared initialization restores owned
+autorun policy after saved diagnostic settings. [Cable diagnostics](cable.md)
 
 ## Interrupt ownership
 
@@ -215,14 +200,14 @@ and one finite deferred service pass. All destructive reads still enter
 requests. No second IRQ collector, event queue, scheduler or generic manager is
 introduced. The shared initialization tail replays explicitly owned IRQ policy
 after diagnostic/autorun restoration. The [interrupt guide](interrupts.md) defines
-pin conflicts that later LED/GPIO owners must preserve.
+pin conflicts that the LED/GPIO owner must preserve.
 
-Stage 28 adds `DP8382xPower.cpp` for [power policy and observations](power.md),
-feeding the same slot/transport/collector. One software power intent is shared
+`DP8382xPower.cpp` owns [power policy and observations](power.md) through the
+same slot, transport and collector. One software power intent is shared
 by every BMCR writer; live pre-reset PLL preparation and final power replay
 extend initialization. There is no second power engine, scheduler or clock owner.
 
-Stage 29 adds `DP8382xEee.cpp` for [EEE](eee.md). Its exact recipe is a once-only
+`DP8382xEee.cpp` owns [EEE](eee.md). Its exact recipe is a once-only
 prefix to shared initialization; it never re-enters reset from a replay tail.
 The existing collector gains DEVAD-qualified EEE history, with no second event
 owner. Ordinary profile/VERIFY tails compare EEE stable controls without reset.
@@ -247,29 +232,25 @@ fields. Pin dependencies precede WoL/IRQ replay and final power completion.
 There is no pin registry, independent collector, scheduler or per-pin object.
 
 
-Stage 33 adds `DP8382xInterface.cpp` for one fixed interface/clock/compatibility
+`DP8382xInterface.cpp` owns one interface, clock and compatibility
 pass. The direct call and existing cooperative restoration share its rows; no
 new operation engine or bus owner exists. It runs before pin/source/power replay
 and uses the existing collector for RCSR. Repeater coordination is two explicit
 application calls with independent results, not a core device registry.
 
-Stage 34 adds one explicit quality/TX/link-loss pass in the existing operation
+The quality owner runs one quality, TX and link-loss pass in the existing operation
 slot. It shares controller transactions, destructive collector and initialization/
 verification tails; no scheduler or second diagnostic reader is introduced.
 See [quality controls](quality.md) for independent raw MSE and profile evidence.
 
-Stage 35 keeps persistent analog sequencing in `DP8382xAnalog.cpp` and finite
+The core keeps persistent analog sequencing in `DP8382xAnalog.cpp` and finite
 electrical sessions in `DP8382xElectrical.cpp`. Both extend the existing slot,
 collector and shared reset/configuration/replay paths. No controller lock spans
 a wait; no independent job framework or raw reserved-write route is introduced.
 
-Prompt 39 closes the native [entry/notification/timing table](esp-idf.md).
+The [native guide](esp-idf.md) defines entry, notification and timing contracts.
 Acquired core link snapshots remain independent of accepted SDK field publication;
 terminal receipts prevent callback gate contention from losing effects or stranding
 admission. No base polling or second chip procedure is introduced. Finite native
 wall time requires the explicit workload qualification described by native_wall_time;
 installed reusable destruction remains gated separately by native_rx_quiescence.
-The [2026-11-18 correction review](reports/implementation/37-39-native-fixes-2026-11-18.md)
-adds retryable failed retirement, independent failed-start cleanup, typed native
-error receipts, administrative DOWN after lost observation, resolved pause
-projection and validated callback/period bounds. This changes no stage 40 scope.

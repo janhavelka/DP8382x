@@ -1,7 +1,8 @@
 # ESP32-P4 starting board
 
-This is a firmware context snapshot, not a hardware re-audit or a library default.
-The primary fitted PHY is **DP83826IRHBR**, paired with ESP32-P4NRW32X.
+This snapshot records firmware inputs for the intended **DP83826IRHBR** and
+ESP32-P4NRW32X board. Confirm the final schematic, assembly and measurements
+during [hardware validation](hardware-validation.md#first-physical-run).
 
 The GPIO assignments in the example came from
 `Projects/EasyEDA/ESP32P4X-EasyEDA-PCB/docs/ethernet-mcu.md`, read on

@@ -3,34 +3,25 @@
 ## Scope and entry
 
 This workspace contains the C++17 PHY driver, ESP32-P4 ESP-IDF adapter,
-examples, verification tools, reference material and the implementation plan.
-Read README, `docs/architecture.md`, `docs/variants.md` and the reference index
-before implementation. Follow parent `Projects/AGENTS.md`, with the first-set CI
-exception below. Prompt maintenance leaves implementation status unchanged.
-
-For each numbered stage use `docs/prompts/COMMON.md`, the selected prompt and
-relevant shared contracts. Re-audit current relevant sibling I2C headers, source,
-examples/CLI, tests, Python runners and agent rules. Record paths, revisions and
-selected conventions. Siblings and FieldCore-node are read-only references.
+examples, verification tools and reference material. Follow parent
+`Projects/AGENTS.md`. Read README, the [architecture](docs/architecture.md),
+[device coverage](docs/variants.md), [reference index](docs/reference/README.md)
+and the guides relevant to the change. Track unresolved dependencies in the
+[qualification record](docs/qualification.md). Siblings and FieldCore-node are
+read-only references. When adapting their conventions, record the source and
+revision.
 
 ## Git: work on main until version 0
 
-Routine commits and synchronization are authorized for this repository's prompt
-execution and complete planning/maintenance changes.
+Routine commits and synchronization are authorized for completed implementation
+and maintenance changes.
 
 - Inspect status, staged changes, branch and upstream before edits. Fetch the
   configured remote and compare histories. Fast-forward only when safe and
   preserve local/concurrent work.
-- Until version 0 is finished, all work happens directly on `main`: every stage,
-  agent, resumed session and planning change. Create no new branch, including
-  for a new promptset execution, unless the user asks for one. The earlier
-  `promptset/dp8382x-implementation-20261028` branch was fast-forwarded into
-  `main` on 2026-11-11; do not resume work on it. Resume recorded progress on
-  `main`. Preserve the original base recorded in
-  `docs/implementation-progress.md`. Prompt maintenance does not start implementation.
-- Commit and sync each completed prompt before reporting completion or starting
-  the next. Checkpoint coherent verified intermediate units with their tests/docs
-  as they become ready. A no-change review needs no empty commit.
+- Work directly on `main` during version-zero development. Create a branch only
+  when the user asks for one. Checkpoint coherent verified units with their tests
+  and docs. A no-change review needs no empty commit.
 - The lead alone switches branches, stages, integrates, commits and pushes.
   Stage only task changes after reviewing the diff. Preserve unrelated work and
   shared history; avoid stash/discard, force-push and history rewriting.
@@ -57,15 +48,10 @@ build folder such as `C:\esp\build\<name>`. Never install ESP-IDF globally, run
 Espressif's GUI installer or set `IDF_PATH`/`IDF_TOOLS_PATH` in Windows
 settings: PlatformIO in `C:\pio` uses its own ESP-IDF 5.5 and has broken before.
 
-For the **first implementation execution**, remote CI dispatch, run-status
-checking and waiting belong to **prompt 71 only**. Prompts 1-70 and 72-80 use
-focused local verification, including applicable SDK/package builds. This is the
-user's exception to the parent's recurring exact-final-commit CI requirement.
-Preserve the existing push, pull request and manual triggers, hooks and
-required merge/release checks. The prompt 71 report records the tested commit,
-jobs and results. Later stages retain that historical SHA and report their own
-local evidence. Subsequent executions follow parent CI policy unless the user
-changes it.
+Follow the parent CI policy for hosted verification. Preserve the existing push,
+pull request and manual triggers, hooks and required checks. Record the exact
+CI-tested revision and results. The historical implementation checkpoint is
+linked from the [qualification record](docs/qualification.md#verification-records).
 
 Inspect workflow definitions initially and when affected; reuse actual commands,
 registered tests and pinned dependencies. Repeat checks for changed inputs,
@@ -85,16 +71,17 @@ fixed commit. Report each failed run with its cause and fixing commit.
 
 ## Engineering requirements
 
-- Deliver a framework-independent C++17 core and native ESP-IDF adapter, starting
-  with exact DP83826I. Qualify later variants individually. Implement the complete
-  documented programmable feature set under `docs/prompts/FULL_COVERAGE.md`.
+- Maintain the framework-independent C++17 core and native ESP-IDF adapter.
+  Qualify exact parts individually. Use the [feature matrix](docs/feature-coverage.md)
+  and [register ledgers](docs/registers/README.md) to account for each documented
+  procedure and its restrictions.
 - Keep core public interfaces in `include/DP8382x/`, implementation in `src/`,
   SDK-only code in separate `esp_idf/` subdirectories, examples in `examples/`,
   tests in `test/`, and focused tools in `tools/`/`scripts/`. Create real behavior
   and useful contracts rather than empty scaffolding or successful hardware stubs.
 - Use namespace/class `DP8382x`, PascalCase types, camelCase methods/fields,
-  `_camelCase` private members and uppercase enum/constants. Follow CONVENTIONS
-  for Status, health, lifecycle and source responsibilities, adapted to MDIO.
+  `_camelCase` private members and uppercase enum/constants. Follow the
+  [API contracts](docs/api-contracts.md) for Status, health and lifecycle.
 - Prefer simple explicit values, procedures and state switches. Share chip
   behavior and the example CLI; add abstractions/files for current responsibilities.
   Keep SDK headers, RTOS, allocation, platform clocks and logging outside core.
@@ -116,11 +103,11 @@ fixed commit. Report each failed run with its cause and fixing commit.
 - Give destructive event/counter evidence one collector, retaining consumed
   partial samples. Cached health/link/configuration views perform no I/O.
   Keep transport health, resolved link and application readiness distinct.
-- Follow `docs/prompts/EVIDENCE.md`: compare actual pinned sources with exact-part
-  datasheets, original tables and applicable clarification. Preserve numeric
-  namespaces, access effects and timing qualifiers. Use independent literal
-  tests and identified measurements. Unknowns remain explicit; invent no values,
-  device support or results. Update affected contracts when evidence changes.
+- Follow the [evidence method](docs/reference/README.md#evaluating-evidence).
+  Compare actual pinned sources with exact-part datasheets, original tables and
+  applicable clarification. Preserve numeric namespaces, access effects and
+  timing qualifiers. Use independent literal tests and identified measurements.
+  Keep unknowns explicit and update affected contracts when evidence changes.
 - Preserve vendor payloads/provenance/hashes. Keep archives outside firmware and
   release packages. Use factual GPL references without copying implementation
   into MIT files; retain applicable notices for actually reused permissive code.
@@ -130,8 +117,8 @@ fixed commit. Report each failed run with its cause and fixing commit.
 Use simple engineering language in code, comments, diagnostics and handoffs.
 Write public Doxygen and meaningful procedure comments with each implementation:
 units, legal states, ownership, side effects, output validity, errors and bounds.
-Review README/CHANGELOG and affected guides at each stage and update changed
-instructions alongside behavior. Use source-document checks from the foundation.
+Review README, CHANGELOG and affected guides with each change. Run the strict
+Doxygen check for public documentation changes.
 
 Keep examples application-owned and actually linked against the selected SDK.
 The shared CLI provides strict input, bounded output and owner-routed feature
@@ -160,13 +147,10 @@ capable coding for implementation/tests/docs, stronger reasoning for silicon,
 ownership/deadlines and independent review. Record a short rationale and use the
 current model if selection is unavailable.
 
-At each prompt entry briefly state relevant rules, scope, source audit, ownership,
-documentation/checks and execution branch/checkpoint. Check the final diff against
-them. Deliver tests and documentation with working behavior, update progress and
-source/feature coverage, and retain explicit blocked dependencies. Continue
-independent eligible work within the requested scope. Mark completion only when
-the stage's actual outputs/checks exist; keep physical qualification separate.
-Finish with the verified commit/sync result and remaining gates.
+Review the final diff against the task scope, source evidence and acceptance
+checks. Deliver affected tests and documentation with the working behavior, and
+keep the coverage and qualification records current. Finish with the verified
+commit, synchronization result and any remaining gates.
 
 ## Commit and pull request attribution
 

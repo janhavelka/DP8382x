@@ -1,29 +1,36 @@
 # DP8382x
 
-DP8382x is a C++17 library for selected Texas Instruments 10/100 Ethernet PHYs.
-The portable core uses an application-supplied MDIO controller. The native
-adapter integrates that same core with the ESP32-P4 Ethernet MAC on ESP-IDF.
+[![CI](https://github.com/janhavelka/DP8382x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/janhavelka/DP8382x/actions/workflows/ci.yml)
 
-The portable core admits board-declared DP83826I/E, DP83826AI/AE, DP83825I
-and DP83822I/H/IF/HF at specific revisions and interfaces. The P4 adapter
-accepts the admitted MII and RMII profiles. Select the exact part, interface,
-medium and address from the board design. Shared ID words cannot resolve an
-ordering suffix. Check the [device admission table](docs/variants.md#software-admission)
-and [feature matrix](docs/feature-coverage.md) for the applicable profiles,
-typed procedures and open source gates.
+DP8382x is a portable C++17 driver for selected Texas Instruments 10/100
+Ethernet PHYs. The core uses application-supplied MDIO and clock callbacks.
+The native adapter integrates the same driver with the ESP32-P4 Ethernet MAC
+on ESP-IDF 6.1.
 
-Copper profiles include supported 10 and 100 Mbit/s half and full duplex
-modes. The starting DP83826I board examples advertise only 100 Mbit/s full
-duplex as application policy. Physical qualification is blocked pending an
-identified, electrically verified assembly, matched firmware and an
-authorized fixture. The first measurement is an instrumented DP83826IRHBR
-cold boot. See [fixture gates](docs/hardware-validation.md#first-physical-run).
+The library is **unreleased**. Host tests, CMake consumers, and ESP32-P4
+firmware links verify the supported software paths. Physical qualification is
+pending for every part. [Changelog](CHANGELOG.md) · [Qualification status](docs/qualification.md)
+
+## Supported devices
+
+| Board-declared part | PHY revision | Portable MAC interface and medium |
+| --- | --- | --- |
+| DP83826I, DP83826E | 1 | MII or RMII, copper, BASIC or ENHANCED |
+| DP83826AI, DP83826AE | 4 | MII or RMII, copper, BASIC or ENHANCED |
+| DP83825I | 0 | RMII copper, declared 25 MHz leader or 50 MHz follower |
+| DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper |
+| DP83822IF, DP83822HF | 0 | MII, RMII or RGMII on copper. Forced 100BASE-FX half/full duplex on MII or RMII. |
+
+The ESP32-P4 adapter accepts the listed MII and RMII profiles. The board
+declares the exact ordering suffix, PHY address, interface, medium, and clock
+wiring. Each profile has its own set of available operations and evidence limits.
+[Device guide](docs/variants.md) · [Feature coverage](docs/feature-coverage.md)
 
 ## Portable C++ quick start
 
-From the checkout or extracted source archive, build the ordinary C++ owner
-with CMake, Ninja and a C++17 compiler. The library requires CMake 3.16
-or newer. The test command below uses CTest 3.26 or newer.
+Run the two-PHY simulation from the checkout or extracted source archive. Use
+CMake, Ninja, and a C++17 compiler. The library requires CMake 3.16 or newer.
+The test command below requires CTest 3.26 or newer.
 
 ```sh
 cmake -S examples/portable/basic -B build/portable-basic -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_TESTS=OFF
@@ -31,66 +38,46 @@ cmake --build build/portable-basic
 ctest --test-dir build/portable-basic -V --output-on-failure --no-tests=error
 ```
 
-The same [application source](examples/portable/basic/main.cpp) binds two
-simulated PHYs with one controller, initializes and samples link, then restores
-a profile after a deliberately unacknowledged write. The
-[example guide](examples/portable/basic/README.md) explains the finite
-scheduler and how to read the result. For your own application, link
-`DP8382x::DP8382x` from a source subdirectory or an installed CMake package.
-See [packaging and consumption](docs/packaging.md#portable-cmake).
+The example initializes two simulated PHYs on one controller and restores a
+profile after a deliberately unacknowledged write. For your own application,
+link `DP8382x::DP8382x` from `add_subdirectory` or an installed CMake package.
+[Example guide](examples/portable/basic/README.md) · [CMake consumption](docs/packaging.md#portable-cmake)
 
 ## Native ESP-IDF quick start
 
-From the checkout or extracted source archive on Windows, use the
-[side-by-side SDK setup](scripts/README.md#esp-idf-builds). The wrapper requires
-`C:\esp\idf.ps1` and the pinned v6.1 Git checkout at `C:\esp\v6.1\esp-idf`.
-Start with an empty build directory so the example uses the shipped board-disabled configuration.
+On Windows, use the [pinned side-by-side SDK](scripts/README.md#esp-idf-builds).
+Start with an empty build directory to use the shipped board-disabled settings.
 
 ```bat
 scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-basic/sdkconfig build
 ```
 
-The [native examples](examples/esp_idf/README.md) link the actual P4 MAC and
-PHY component. On an enabled board, the basic application requests an IP
-address via DHCP and reports the outcome separately from PHY link. The owner
-application demonstrates admission and bounded raw frame handoff for an
-EtherCAT application. An application supplies its protocol stack, cycle and
-servo timing policy, and any power delivery. A fresh build with shipped settings leaves
-the board gate closed and requires no hardware. Follow the
-[board requirements](examples/esp_idf/basic/README.md#board-gate-and-wiring)
-before enabling either application on a fixture.
+The basic example demonstrates ordinary Ethernet and DHCP. The owner example
+demonstrates bounded raw frame handoff for applications that supply their own
+protocol stack, including EtherCAT. Both examples build without hardware. For
+bench use, match the firmware to the verified pin map, straps, reset, and clocks
+before enabling the board configuration. Reusable native teardown remains gated
+on RX task quiescence. [Native examples](examples/esp_idf/README.md) · [Adapter guide](docs/esp-idf.md) · [Board bring-up](docs/hardware-validation.md#first-physical-run)
 
-## Integration and verification
+## Integration and documentation
 
-- [Firmware integration](docs/firmware-integration.md) maps configuration intent,
-  verified settings, transport health, resolved link and application readiness.
-  Give each PHY one owner and serialize complete MDIO batches across controller
-  users. After a possible HARD reset, retain the controller-wide quiet deadline
-  across cancellation and teardown. The application supplies pins, clocks,
-  timing, scheduling and recovery.
-- [API contracts](docs/api-contracts.md) and [architecture](docs/architecture.md)
-  describe callback lifetimes, live and cached results, and finite operations.
-  A terminal take copies the common result. Supply `OperationResultOutputs`
-  to keep selected feature evidence, including partial reads on failure.
-  The [native guide](docs/esp-idf.md) covers SDK timing and retained RX resources.
-  On ESP-IDF, `cached observation` reports the last native link query and whether
-  the owner must stop, without reading the PHY. A copper link query that
-  observes reset keeps the previous sample stale until reinitialization and
-  a successful [link observation](docs/link-observation.md).
-  A live mode that contradicts the verified configuration, or an observed
-  BMCR isolation bit, withdraws SDK agreement and requires the owner to stop.
-- [Shared CLI](docs/cli.md) and [runner](docs/hil-runner.md) document firmware
-  identity, read-only views, explicit maintenance and offline replay. Run optional
-  diagnostics only under the exact-part and fixture grants described there.
-- In the development checkout, [contributor checks](CONTRIBUTING.md#local-verification)
-  give the verification commands for each type of change. The [test guide](test/README.md)
-  and [implementation progress](docs/implementation-progress.md) record checks and
-  evidence limits. The [reference archive](docs/reference/README.md) records
-  provenance and the [implementation plan](docs/prompts/README.md) lists
-  remaining engineering work.
+Give each PHY one application owner and serialize complete MDIO batches across
+controller users. The application supplies the board setup, scheduling,
+synchronization, and recovery policy. Use live operations for fresh evidence
+and cached snapshots for reporting without bus traffic. [Firmware integration](docs/firmware-integration.md) · [API contracts](docs/api-contracts.md)
+
+- [Documentation index](docs/README.md) links the API, features, tools, and references.
+- [Shared console](docs/cli.md) and [fixture runner](docs/hil-runner.md) cover
+  owner-routed commands and offline replay.
+- [Contributor checks](CONTRIBUTING.md#local-verification) cover host tests,
+  Doxygen, packaging, and SDK builds from a development checkout.
+- [TI reference archive](docs/reference/README.md) lists vendor datasheets,
+  application notes, and provenance kept in the development checkout.
+
+To browse the public C++ API, run `doxygen Doxyfile` and open
+`build/doxygen/html/index.html`.
 
 ## Licensing
 
-Original project material uses the [MIT license](LICENSE). Downloaded TI
-documents and linked source retain their own licenses and notices.
-See [third-party notices](docs/reference/THIRD_PARTY_NOTICES.md).
+Original project material uses the [MIT license](LICENSE). Vendor documents and
+linked third-party code retain their own licenses and notices. [Third-party notices](docs/reference/THIRD_PARTY_NOTICES.md)

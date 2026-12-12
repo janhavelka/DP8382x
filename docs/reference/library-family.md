@@ -1,28 +1,23 @@
 # Public library facts for DP83826E/A, DP83825I and DP83822
 
-Initially inspected **2026-10-26**; G8/G9 corrections rechecked against archived
-original PDFs **2026-11-07**, as planning evidence only. No driver, API, tests or
-silicon qualification is implemented here. Register numbers and observed source
-choices are facts to recheck against the exact archived datasheet, current source
-and real device. They are neither initialization prescriptions nor proof that a
-vendor library covers a whole part. Keep the complete register/field/procedure
-ledger required by [FULL_COVERAGE](../prompts/FULL_COVERAGE.md); this catalogue is
-a dense supplement to [public research](public-research.md), not its denominator.
+Initially inspected **2026-10-26** and rechecked against the archived original
+PDFs on **2026-11-07**. The tables record source observations and comparisons.
+Use the [register and procedure ledgers](../registers/README.md) for the exact-part
+dispositions and [device admission](../variants.md#software-admission) for
+implemented profiles.
 
 Evidence labels below mean **OBSERVED** in pinned code, **CORROBORATED** by the
 named exact-part document, **INFERRED** for an explicitly selected interpretation,
 **CONFLICT** between identified sources, or **OPEN**
-until the missing interpretation is established. A source conflict is not an
-unsupported-silicon verdict. Reopen original tables when extraction is ambiguous,
-correct the plan and dependent tests explicitly, and never invent a value or
-silently select whichever recipe makes a test pass. Host traces prove software
-behavior; actual clocks, analog output, optical link and restoration require
-separate hardware evidence.
+until the missing interpretation is established. Reopen original tables when
+extraction is ambiguous. Host traces establish software behavior. Actual clocks,
+analog output, optical link and restoration require separate hardware evidence.
+[Evaluating evidence](README.md#evaluating-evidence)
 
 ## Immutable source catalogue
 
-Prompt 62 joins the original DP83822 field tables to their procedure owners.
-Two troubleshooting operations fall outside those headings. SNLA437A §2.3.3
+The DP83822 ledger joins the original field tables to their procedure owners.
+SNLA437A documents two troubleshooting operations beyond those tables. Section 2.3.3
 reads channel A MSE at 0218. Its §2.5.2 analog PRBS example writes
 030B=3380. SNLS505H §§6.20/.21 separately use 0457=0410 for RGMII latency.
 TI's copper cable-break procedure also writes reserved DSP words and a PTP
@@ -31,8 +26,8 @@ step when comparing traces. [Ledger](../registers/dp83822.json),
 [SNLA437A](source/TI-DP83822-Troubleshooting-SNLA437A.pdf) and
 [SNLA383 §3.1](https://www.ti.com/lit/an/snla383/snla383.pdf).
 
-All linked files were read through the connected GitHub source tool. Facts are
-restated independently; GPL implementation is not copied into MIT source.
+The table gives the inspected revisions and per-file licenses. GPL files are
+source comparisons.
 
 | Pin / license | Files and inspected line anchors | Useful scope and limit |
 | --- | --- | --- |
@@ -60,7 +55,7 @@ use the corresponding procedure ID. The comparison includes TI SDK and
 independent CycloneTCP observations and resolves application-note conflicts
 against the detailed tables. [Field comparison](../registers/dp83826a.json),
 [procedures](../registers/dp83826a-procedures.json) and
-[prompt 57 report](../reports/implementation/57-a-source-policy.md#phase-b-source-reconciliation).
+[source reconciliation](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/57-a-source-policy.md#phase-b-source-reconciliation).
 
 | Exact observation | Value | Evidence and disposition |
 | --- | --- | --- |
@@ -103,7 +98,7 @@ SNLS783A 8.3.3.1 has 27 ordered EEE rows versus original 18: drop
 `0126=5D23`, `0132=0183`, `04D4=3322`, `0310=76E1`, `0311=01FC`, `0313=06E3`,
 `033A=579B`, `033C=EC00`, `0317=1000` and a second `04F5=2864`. `0466` is last,
 after `0000=3300`; duplicates and ordering cannot be collapsed into a map.
-These are inputs for prompts 57-59, not an implemented A support claim.
+[A-generation software scope](../variants.md#a-generation-software-scope)
 
 ## TI RTOS DP83822 concrete behavior
 
@@ -202,7 +197,7 @@ field boundaries and remains explicit.
 | DP83822 TDR | SNLA253 2.3: `0x0171[3:0]=0xC`, `0x0173[15:8]=0xFF`, `0x0177[12:8]=0x18`; auto `0x0009[8]` or manual `0x001E[15]`; results `0x0180..0x018A`. | Preserve other fields. Done resets one: require start bit 15 clear AND done bit 1 set; fail is bit 0. Tables 8-55..8-59 give eight-bit locations, tables 8-60..8-64 seven-bit amplitudes (`0x7F`; bits 15/7 reserved), overriding SNLA253 eight-bit wording. Keep exact TD/RD peak placement, polarity `018A[15:6]` (0 positive/1 negative), excess flags [3:2], invalid samples and inconclusive outcomes. |
 | DP83822 TDR conversion | SNLA253 2.3.2: intermediate `D*0.8621-8`; meters `intermediate+(70-intermediate)*0.01`; D=`0x33` gives about 36.31 m. Its amplitude text divides an eight-bit code by 256, conflicting with seven-bit detailed tables. | Mask raw amplitude to `0x7F` per exact tables; do not invent a replacement physical amplitude scale from a convenient width. Keep the conversion source conflict and raw result distinct. Cable conditions, invalid-sample behavior, calibration and accuracy require exact physical evidence; no transfer to DP83825/26. |
 | DP83822 deep power-down | SNLS505H table 8-76: DPDWN `0x0428[2]` enable, bit 3 exit-speed 1=50 ms, 0=100 ms; requires prior IEEE power-down BMCR `0x0000[11]` or INT/PWDN_N. | Complete entry/wake/restore with admission and finite deadlines. Same register bits 5/4 also participate in TX idle-pattern test with `0x0027[3:0]`; exact field preservation prevents an accidental test mode. Linux generic suspend is not complete deep-power support. |
-| DP83822 SFD indication | SNLS505H 7.3.3: after IOCTRLx RX/TX SFD mux, literal `0x0456=0x000A`, optionally enable WoL, then `0x001F=0x4000`. | Exact `0x000A` is an exceptional allowlist because table 8-78 reserves bit 1; bit 3 remains one, so reject an owner requiring zero. WoL is an optional accuracy aid: compose RXFCFG1[7] with owned fields, preserve [12], use neutral [11]=0. Enabling WoL sets RXFS[12], making MISR2[9] WoL; default selector is zero. PTPPSEL `0x003E`/PTPCFG `0x003F` also belong to prompt 67. |
+| DP83822 SFD indication | SNLS505H 7.3.3: after IOCTRLx RX/TX SFD mux, literal `0x0456=0x000A`, optionally enable WoL, then `0x001F=0x4000`. | Exact `0x000A` is an exceptional allowlist because table 8-78 reserves bit 1; bit 3 remains one, so reject an owner requiring zero. WoL is an optional accuracy aid: compose RXFCFG1[7] with owned fields, preserve [12], use neutral [11]=0. Enabling WoL sets RXFS[12], making MISR2[9] WoL; default selector is zero. PTPPSEL `0x003E` and PTPCFG `0x003F` are also covered by the [DP83822 ledger](../registers/dp83822.json). |
 
 DP83822 FX link observation needs a separate contract. SNLA437A 2.3.4 says
 BMSR[2] does not toggle with FX link changes and requires literal
@@ -253,11 +248,8 @@ be independently checked against exact datasheets; address `0x001F` and data
 same mistaken helper does not validate it. Linux writes or generic helpers that
 ignore errors likewise cannot define successful completion.
 
-For prompts 56..67, verify exact parts and all legal settings; test invalid enum,
-reserved code, incompatible medium/interface/pin assignment and prohibited ANAR
-before I/O. Separately test bounded identity reads with no writes after mismatch,
-mixed RC/command registers, partial effect followed by error, reset/restore,
-aggregate deadline and separate finite restoration failure. Source-derived literal traces must be independent
-of production constants. New substantive evidence can require correcting this
-plan; do so before implementing guessed behavior. Missing hardware is a visible
-qualification gate while eligible documented software work continues.
+The [verification guide](../../test/README.md) covers exact-part admission,
+side effects, reset and restoration. Independent literal tests should include
+invalid settings rejected before I/O, identity mismatch with no writes and
+partial effects retained across errors. The [coverage matrix](../feature-coverage.md)
+records remaining source and fixture gates.

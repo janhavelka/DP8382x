@@ -1,12 +1,11 @@
 # Portable core and native SDK ownership decisions
 
-This maintained design applies the delegated remaining-prompts audit decisions.
 The [API contract](api-contracts.md) owns portable values and OP-1 through OP-17;
 headers own shipped declarations. The [architecture](architecture.md) is an
 overview, and [feature coverage](feature-coverage.md) is the single coverage map.
-Prompts 37-39 implement the subset listed in the [native guide](esp-idf.md), with
-real-driver host tests and a P4 SDK-linked fixture. Broader typed controls remain
-with their owning stages. Source-derived sequences are not physical qualification.
+The [native guide](esp-idf.md) describes the adapter routes exercised by the
+pinned-driver host tests and P4 SDK-linked fixture. The
+[qualification record](qualification.md) tracks remaining source and physical gates.
 
 ## 1. One chip implementation and one batch boundary
 
@@ -132,12 +131,12 @@ init/control needs no raw PHY hook route; a new MAC/SDK must re-audit that fact.
 | Interrupt configuration/service | Same collector owns consumed samples | No independent SDK or raw interrupt reader |
 | Diagnostics and temporary stimulus | Source-admitted sessions, later stop/restoration and barrier | Stopped/maintenance owner also coordinates MAC and fixture |
 | Power/EEE/WoL/LED/interface/clock | Exact typed procedures, configuration trust and source gates | Same procedures; no imaginary SDK commands |
-| Raw C22/MMD/CLI | Core policy, complete transactions and invalidation | Stopped reads/LEDCR writes/RMW, explicit BMCR maintenance and collector acquisition use core/direct MAC batches; raw SDK hooks reject; CLI remains later stages |
+| Raw C22/MMD/CLI | Core policy, complete transactions and invalidation | Stopped reads/LEDCR writes/RMW, explicit BMCR maintenance and collector acquisition use core/direct MAC batches. The CLI uses these owner routes. |
 | SDK lifecycle/notification | Not applicable | Implemented install/start/stop/fence/retire and one retained lifecycle record; never-installed destroy only, reusable installed teardown BLOCKED |
 | DMA, IP/EtherCAT, retry policy | Application/backend owns them | Existing MAC/framework and application stack own them |
 
 No public entry is implemented merely by appearing in this matrix. Exact source
-gates and acceptance cases remain with each owning feature stage.
+gates and acceptance cases remain in the feature matrix.
 
 ## 5. SDK cache, notifications and raw reconciliation
 

@@ -1,10 +1,10 @@
 # Negotiated link settings and next pages
 
-Prompt 17 implements DP83826I autonegotiated profiles through `startConfigure`
-and the existing caller-driven operation slot. It supports every nonempty subset
+`startConfigure` applies DP83826I autonegotiated profiles through the caller-driven
+operation slot. It supports every nonempty subset
 of documented 10/100 half/full technologies and all four symmetric/asymmetric
-pause combinations. MAC flow-control policy remains application-owned. Stage 18 also implements [forced settings and coupled routing](forced-settings.md),
-including legal robust/manual/mirror and extension choices.
+pause combinations. MAC flow-control policy remains application-owned.
+[Forced settings and coupled routing](forced-settings.md) use the same operation.
 
 The [public header](../include/DP8382x/DP8382x.h) owns the shipped declarations.
 The [ledger](registers/dp83826i.json),
@@ -144,5 +144,5 @@ the exclusive-owner contract. The later atomic BMCR update keeps that request
 zero even if the power pin changes before its read. It does not claim physical
 wake. External software writers require owner invalidation/reconciliation.
 Initialization replay uses the same rule and retains any earlier reset/VOD
-effects and cleanup obligation on rejection. Explicit software-power ownership
-and its interaction with these writers remain assigned to prompt 28.
+effects and cleanup obligation on rejection. See [power policy](power.md) for
+explicit software power ownership and interaction with profile writers.

@@ -1,22 +1,18 @@
 # Pinned ESP-IDF register, timing and ownership evidence
 
 Reviewed on **2026-10-26**, ESP-IDF **v6.1**, commit
-`fff9895c82d744c7237be8847347bdd1b07c6643`. These are observed SDK behaviors,
-not TI silicon limits or this library's implemented support. Reopen the exact
-source and apply [EVIDENCE](../prompts/EVIDENCE.md) before reuse. All inspected
-files below declare Apache-2.0. Git blob IDs identify repository objects; they
-are not SHA-256 hashes of archived payloads. No SDK code was imported here.
+`fff9895c82d744c7237be8847347bdd1b07c6643`. The findings describe the pinned
+SDK. Use the exact TI datasheet for silicon limits and the [ESP-IDF guide](../esp-idf.md)
+for the adapter contract. All inspected files below declare Apache-2.0. The Git
+blob IDs identify repository objects. [Evaluating evidence](README.md#evaluating-evidence)
 
 ## Current implementation decision
 
-The historical findings below remain observations of their pinned files. The
-2026-11-02 audit selected the [public lifecycle route](../design-decisions.md)
-on **unmodified v6.1**, replacing the earlier requirement for an SDK fork or
-lifecycle patch. Timer fencing, explicit cleanup and retained-resource failure
-handling belong to prompts 37–39. The RX pre-handoff race blocks reusable destruction under the maintained
-`native_rx_quiescence` gate: retain referenced resources until a safe public
-quiescence route exists, or reboot. The hidden HAL flush failure remains a
-separate observation limit. No SDK implementation is shipped through prompt 20.
+The adapter follows the [public lifecycle route](../design-decisions.md) on
+**unmodified v6.1** with timer fencing, explicit cleanup and resource retention
+on failure. The [RX lifetime gate](../esp-idf.md#rx-lifetime-gate) requires
+retaining referenced resources until restart. The hidden HAL flush failure
+remains a separate observation limit.
 
 ## Source identities
 
@@ -38,8 +34,8 @@ come from [SNLS647I](source/TI-DP83826I-E-SNLS647I.pdf), especially 7.6,
 
 ## Actual defaults and waits
 
-Prompt 8 re-opened the pinned BASE/MAC bytes on 2026-10-29 and verified the
-listed Git blob identities. Its [operation contract](../api-contracts.md)
+The pinned BASE and MAC sources were rechecked on 2026-10-29 and matched the
+listed Git blob identities. The [operation contract](../api-contracts.md)
 rejects command admission without completion/cleanup capacity, refreshes time
 after callbacks, and includes clock-return lag rather than assuming a floor tick
 is a completion timestamp. Native tick sleeps only schedule elapsed-time checks.
@@ -141,10 +137,8 @@ private fields or invent nonexistent advertisement ioctls.
 | DRIVER 450-451, 491-509 | Address/loopback setters can mutate PHY; flow control invokes MAC first, then PHY advertisement | Route controls through the owner; raw MDIO-hook rejection cannot undo a preceding MAC mutation |
 | DRIVER-H 381 versus DRIVER 493-494 | Flow-control ioctl documents `bool*`, reads a Boolean for MAC, then dereferences the same pointer as `uint32_t*` | This is an argument-width/alignment defect for an ordinary Boolean object. Use a verified SDK correction or supported owner-routed calls with correctly typed MAC/PHY arguments and explicit partial-effect handling |
 
-These observations add executing regression requirements to prompts 6 and
-37-39. They remain static source evidence, not build or hardware results.
-
-Required regression cases include stale-ID read failures during discovery,
+The [verification guide](../../test/README.md) records host coverage. Relevant
+regression cases include stale-ID read failures during discovery,
 exact zero-reserved MMD words, contention through the actual raw-ioctl path,
 reset budgets below one SDK polling quantum, AN expiry without a link,
 AN-to-forced stop/start/getter agreement, partial notification failure and
@@ -152,14 +146,11 @@ post-hardware-reset bus silence. Compare authorized physical traces to the
 documented readiness and ownership expectations; a successful SDK link or mock
 does not measure MDIO timing. Keep unavailable evidence explicitly open.
 
-## Prompt 6 source re-audit and selected disposition
+## Timer, HAL and ESP32-P4 sources
 
-Reopened 2026-10-29 at the same commit. All seven blob identities above matched
-downloaded original bytes. No SDK payload is imported into this repository.
-The original decision selected shared whole-word MMD procedures, one terminal
-batch callback and rejecting raw-frame hooks. Its then-required SDK lifecycle
-patch is superseded by the current [public route](../design-decisions.md).
-Prompt 37 must implement that route and record executing SDK evidence.
+Rechecked on 2026-10-29 at the same commit. All seven blob identities above
+matched the original bytes. The adapter uses shared whole-word MMD procedures,
+one terminal batch callback and rejects raw-frame hooks. [Ownership design](../design-decisions.md)
 
 Additional original Apache-2.0 sources at the same commit:
 
@@ -246,6 +237,5 @@ separate from the selected baseline:
 | [MAC](https://github.com/espressif/esp-idf/blob/9c37a0a75676c3726284318925b5ae17bba3bd88/components/esp_eth/src/mac/esp_eth_mac_esp.c) | `7997ce70d3a504b439c089d4349c00bc7f651ae7` |
 | [HAL](https://github.com/espressif/esp-idf/blob/9c37a0a75676c3726284318925b5ae17bba3bd88/components/esp_hal_emac/emac_hal.c) | `8a5c188660266205c1e9c928450f12f151cfc4b8` |
 
-This bounded review is not an exhaustive search of release branches, older
-history or pending changes. The public lifecycle integration and its executing tests remain prompt-37 work;
-the earlier patch requirement is superseded by the current decision above.
+The comparison covers the listed master snapshot. The adapter remains pinned
+to the baseline above.

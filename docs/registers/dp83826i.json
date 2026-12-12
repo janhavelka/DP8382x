@@ -26,14 +26,14 @@
     },
     {
       "id": "source_audit",
-      "path": "docs/reports/implementation/3-source-audit.md",
+      "path": "docs/reference/analysis/dp83826i-core.md",
       "revision": "2026-10-28 pinned source audit",
       "authority": "Comparison only; SDK behavior and per-file licenses recorded here",
       "license": "Original analysis MIT; linked sources retain individual licenses"
     },
     {
       "id": "ieee28b",
-      "path": "docs/reports/implementation/3-source-audit.md",
+      "path": "docs/reference/analysis/dp83826i-core.md",
       "revision": "IEEE Std 802.3-2012 Section Two, Clause28 and Annex28B/28C",
       "authority": "Original IEEE document inspected through identified nonpublisher mirror; source details in report",
       "license": "IEEE copyright; factual truth table only, no implementation copied"
@@ -47,7 +47,7 @@
     },
     {
       "id": "event_source_audit",
-      "path": "docs/reports/implementation/4-event-source-review.md",
+      "path": "docs/reference/analysis/dp83826i-events.md",
       "revision": "2026-10-28 original-PDF and current-source audit",
       "authority": "Independent derived vectors and source comparison; no hardware qualification",
       "license": "Original analysis MIT; cited vendor sources retain their licenses"
@@ -61,7 +61,7 @@
     },
     {
       "id": "pin_source_audit",
-      "path": "docs/reports/implementation/5-pin-source-review.md",
+      "path": "docs/reference/analysis/dp83826i-pins.md",
       "revision": "2026-10-28 original PDF review",
       "authority": "Independent literal oracle and conflicts; not hardware evidence",
       "license": "Original analysis MIT; vendor documents retain copyright"
@@ -82,7 +82,7 @@
     },
     {
       "id": "power_source_audit",
-      "path": "docs/reports/implementation/5-power-source-review.md",
+      "path": "docs/reference/analysis/dp83826i-power.md",
       "revision": "2026-10-28 original PDF and pinned-source audit",
       "authority": "Independent exact-part field/polarity/order/timing derivation and source comparison",
       "license": "Original analysis MIT; cited documents/code keep their own notices"
@@ -9819,7 +9819,7 @@
       "sources": [
         {
           "source": "snls647i",
-          "location": "Tables8-19/20/23/24/25/29/34/43; IEEE802.3 Table28B-3 independently reviewed in docs/reports/implementation/19-source-review.md"
+          "location": "Tables8-19/20/23/24/25/29/34/43; IEEE802.3 Table28B-3 independently reviewed in https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-source-review.md"
         }
       ],
       "ownedMasks": [],
@@ -12282,7 +12282,7 @@
         "eee_wire",
         "eee_control_semantics"
       ],
-      "notes": "Prompt29 source-implied exact-tuple configuration/status uses one reset-bearing recipe, fail-closed whole-word self-checks, masked04D1 proof, shared persistent restoration and collector EEE_STATUS/EEE_ERRORS. Physical Q1 and SDK evidence remain NOT_RUN. The exact0308=0000 recipe row is not blocked by generic pin_fields; conflicting owned routes reject before I/O. Source-supported10BASE-Te reduced amplitude is distinct from100BASE-TX EEE advertisement/LPI negotiation. Executing Release recipe/status/failure/replay suites pass; full stage evidence is docs/reports/implementation/29-eee-negotiation.md."
+      "notes": "Prompt29 source-implied exact-tuple configuration/status uses one reset-bearing recipe, fail-closed whole-word self-checks, masked04D1 proof, shared persistent restoration and collector EEE_STATUS/EEE_ERRORS. Physical Q1 and SDK evidence remain NOT_RUN. The exact0308=0000 recipe row is not blocked by generic pin_fields; conflicting owned routes reject before I/O. Source-supported10BASE-Te reduced amplitude is distinct from100BASE-TX EEE advertisement/LPI negotiation. Executing Release recipe/status/failure/replay suites pass; full stage evidence is https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/29-eee-negotiation.md."
     },
     {
       "id": "lpi",

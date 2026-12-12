@@ -81,11 +81,11 @@ C++17 core through the public `esp_eth_phy_t` interface. Its baseline is
 **ESP-IDF v6.1, commit `fff9895c82d744c7237be8847347bdd1b07c6643`, ESP32-P4**.
 The component metadata selects that release and target. This is a selected
 integration baseline, not a tested range of SDK releases or MACs. Executing
-results and remaining gates belong to the [prompt 39 report](reports/implementation/39-esp-idf-link-bounds.md)
-and [2026-11-18 corrections](reports/implementation/37-39-native-fixes-2026-11-18.md),
-followed by the [second-round review](reports/implementation/37-39-native-fixes-round2-2026-11-18.md)
-and [third-round corrections](reports/implementation/37-39-native-fixes-round3-2026-11-18.md);
-the [source audit](reports/implementation/39-native-source-audit.md) records
+results and remaining gates belong to the [prompt 39 report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-esp-idf-link-bounds.md)
+and [2026-11-18 corrections](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-2026-11-18.md),
+followed by the [second-round review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-round2-2026-11-18.md)
+and [third-round corrections](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-round3-2026-11-18.md);
+the [source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-native-source-audit.md) records
 the inspected inputs. A linked image does not establish physical operation.
 
 ## Component and application boundary
@@ -556,7 +556,7 @@ duplicated. The call returns INVALID_STATE and closes normal admission; firstErr
 preserves the earliest failure if it already contains another cause. Exactly-once accepted
 event bookkeeping applies to owner-routed transitions, not this invisible bypass.
 The pinned flow-control ioctl has a bool/uint32 argument-width defect; do not
-pass a small Boolean through it. Prompt 38 owns the correctly typed owner route.
+pass a small Boolean through it. Use the correctly typed owner route.
 
 ## RX lifetime gate
 
@@ -588,7 +588,7 @@ The exact supported SDK is v6.1 `fff9895c`, P4 with the actual RMII MAC in the
 linked fixture. No other SDK range, RGMII timing or generic MAC wall bound is
 qualified. `pinnedP4Mac` is the factory caller's attestation of that actual MAC,
 not a result inferred from an error code. The host instrumented MAC tests the
-other policy separately. Sources and line anchors are in the [fresh audit](reports/implementation/39-native-source-audit.md).
+other policy separately. Sources and line anchors are in the [fresh audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-native-source-audit.md).
 
 Define `B(n)=fixedUs+n*frameUs` for one complete n-frame batch, including its
 controller acquisition, execution and release. `clockLagUs` bounds timestamp
@@ -622,7 +622,7 @@ A timeout on the final LEDCR data write can leave the target changed as well.
 The latter invalidates configuration trust and retains the desired profile.
 After the owner establishes controller idle, a successful read can report the
 target value. SDK restart still requires verified settings and reconciliation.
-The [transaction regression map](reports/implementation/53-regression-transaction-ownership.md)
+The [transaction regression map](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/53-regression-transaction-ownership.md)
 identifies the tests for both outcomes.
 
 ### Recovering a quarantined shared controller
@@ -788,9 +788,8 @@ driver order, routing and lifetime; they do not execute real timer concurrency,
 MAC hardware or physical timing.
 
 Keep portable host, portable consumer, pinned-driver host, real SDK image link,
-remote CI and physical results separate. First-execution remote CI belongs to
-prompt 71. Q13 physical stop/RX qualification remains a separate gate after
-software lifetime safety.
+remote CI and physical results separate. Q13 physical stop/RX qualification
+remains a separate gate after software lifetime safety. [Qualification status](qualification.md)
 
 An application may call `withAdmissionEvidence` to decide session admission
 under the same gate that protects framework observations. The synchronous

@@ -11,9 +11,6 @@ docs/reference/text/** -text -whitespace
 .github export-ignore
 docs/reference/source export-ignore
 docs/reference/text export-ignore
-docs/reports export-ignore
-docs/prompts export-ignore
-docs/library-comparison.md export-ignore
-docs/implementation-progress.md export-ignore
+docs/reference/analysis export-ignore
 test export-ignore
 tools export-ignore

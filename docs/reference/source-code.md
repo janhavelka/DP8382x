@@ -35,7 +35,7 @@ No dedicated DP83825 driver was present in this snapshot. TI's
 is an additional integration reference; the retrieved page identified SDK
 11.02.00. Its `latest` URL is mutable, unlike the Git links above.
 
-### Review findings for future implementation
+### DP83826 source findings
 
 - The reference accepts OUI `0x080028`, models `0x11`/`0x13`, and revision exactly
   1. The revision restriction is not proof that all other revisions are invalid.
@@ -95,7 +95,7 @@ the actual MAC inside the core's complete terminal batch. This supersedes the
 earlier proposal to start from `esp_eth_phy_802_3_obj_config_init()` or reuse
 the base's per-frame MMD helpers.
 
-The prompt audit found three integration constraints in this pinned source:
+The pinned SDK has three integration constraints:
 `auto_nego_en` is cached by the driver and must stay synchronized through public
 stopped-driver controls; raw-register ioctls go directly through the mediator;
 and peer-pause notification cannot carry independent RX/TX resolution. The base
@@ -115,6 +115,4 @@ Espressif's additional-driver repository was inspected at
 - [Ethernet initializer documentation](https://github.com/espressif/esp-eth-drivers/blob/fe780da4c4efa4ef28dc6f0023e3a80a1c15bc5d/ethernet_init/README.md):
   integration examples and generic PHY option.
 
-No DP83822/25/26 component directory was present in that inspected snapshot.
-Recheck available upstream support when implementation starts; these findings
-describe pinned snapshots, not a permanent absence of support.
+The inspected snapshot lacked a DP83822/25/26 component directory.

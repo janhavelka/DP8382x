@@ -1,29 +1,23 @@
 # Extracted public-library evidence
 
-Reviewed on **2026-10-26**. These catalogues extract concrete register addresses,
-field masks, encodings, procedures, timings and implementation defects from
-public source, with TI's own repositories first. They are research inputs for
-the [80-prompt implementation plan](../prompts/README.md); no driver or physical
-qualification is implemented by these documents.
+First reviewed on **2026-10-26**. The catalogues record register addresses, field
+masks, encodings, procedures, timings and defects observed in pinned public
+sources. The [coverage matrix](../feature-coverage.md) records implemented
+procedures, executable checks and physical qualification gates.
 
-| Catalogue | Concrete content | Main prompts |
-| --- | --- | --- |
-| [TI core register and procedure evidence](library-ti-core.md) | DP83826 RTOS/public/private/generic definitions, identity, MDIO, reset, link, exact masks and rejected upstream behavior | 3, 11-22 |
-| [TI feature evidence](library-ti-features.md) | MCU+ ICSS and TI Zephyr controls, interrupts, LED/GPIO, clocks, diagnostics, power and timing comparisons | 4-5, 23-36 |
-| [Exact-family evidence](library-family.md) | TI RTOS/Linux and upstream Zephyr differences for E/A/DP83825I/DP83822, numeric identity/interface/wake/analog facts and conflicts | 56-67 |
-| [Native SDK evidence](library-sdk.md) | ESP-IDF base/MAC register access, actual polling/default values, initialization hazards and ownership limits | 6, 37-42, 53-54 |
-
-The numbered prompts include the relevant numeric starting points and failure
-cases. The full tables live here so each prompt stays a manageable task rather
-than repeating the entire catalogue. Follow [EVIDENCE](../prompts/EVIDENCE.md)
-every time: reopen the actual sources and exact datasheets, correct errors and
-keep unverified facts separate from measured behavior.
+| Catalogue | Content |
+| --- | --- |
+| [TI core register and procedure evidence](library-ti-core.md) | DP83826 identity, MDIO, reset, link, RTOS definitions and documented source conflicts |
+| [TI feature evidence](library-ti-features.md) | MCU+ ICSS and TI Zephyr controls, interrupts, LED/GPIO, clocks, diagnostics, power and timing comparisons |
+| [Exact-family evidence](library-family.md) | TI RTOS/Linux and upstream Zephyr comparisons for DP83826E/A, DP83825I and DP83822 |
+| [Native SDK evidence](library-sdk.md) | ESP-IDF base/MAC register access, polling, initialization and ownership limits |
 
 ## Source scope and limits
 
 TI dedicated Ethernet RTOS, MCU+ ICSS-EMAC, TI's combined Linux/Zephyr package,
-the TI Linux mirror and upstream Zephyr are primary code comparisons. ESP-IDF
-is authoritative for the pinned adapter implementation, not TI silicon behavior.
+the TI Linux mirror and upstream Zephyr are primary code comparisons. The pinned
+ESP-IDF source governs SDK behavior and the exact-part datasheet governs silicon
+behavior. [Evaluating evidence](README.md#evaluating-evidence)
 The [source index](source-code.md) and [public research catalog](public-research.md)
 retain additional source and license context. Original TI datasheets and app
 notes remain in the [reference archive](README.md), with unchanged hashes.
@@ -50,13 +44,11 @@ entire vendor repository or GPL implementation was imported into the library.
 The catalogues record factual observations and source pointers; actual reuse
 still requires per-file license review and applicable notices.
 
-## Reconcile into one implementation ledger
+## Register and procedure ledgers
 
-Prompts 3-5 and the exact-family source prompts must reconcile these dated
-observations with the full datasheet inventory into the single implementation
-ledger. Do not build a second competing production register map from a copied
-header. Preserve code-observed values even when rejected, alongside the actual
-datasheet value, disposition, independent literal test and source conflict.
+The [register and procedure ledgers](../registers/README.md) record the exact
+datasheet value, source conflicts, disposition and independent literal test.
+Keep rejected code-observed values with their source references.
 
 Some complete-chip procedures are absent from all inspected drivers. Absence
 from public code does not make a documented chip feature optional or unsupported.

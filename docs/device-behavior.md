@@ -13,7 +13,7 @@ qualification is pending for both modes. The
 source citations, ownership and gates. [Independent vectors](register-vectors.md)
 give literal expectations. The [coverage matrix](feature-coverage.md) lists
 the implemented routes, host tests and outstanding gates.
-The [source audit](reports/implementation/3-source-audit.md) records actual
+The [source audit](reference/analysis/dp83826i-core.md) records actual
 manufacturer/upstream and sibling revisions and licenses.
 
 ## Identity and admission
@@ -96,7 +96,7 @@ completion or a conservative later timestamp. Release the controller lock before
 waiting. A timeout, cancellation or teardown never retroactively undoes an
 accepted reset. Retain the primary result, pending effects and cleanup result.
 
-The [prompt-6 ownership design](design-decisions.md) assigns external power-up
+The [ownership design](design-decisions.md) assigns external power-up
 and hardware-reset SMI silence to the board/controller coordinator across the
 entire shared bus, including other PHY addresses. Close admission before the
 transition and drain active frames; release the mutex during the readiness wait
@@ -121,8 +121,8 @@ reset and circuitry restart retain it, but initialization repeats the write.
 Readback and trust must
 still reflect external/raw mutations. Table 8-81 marks both termination-value
 fields and their enables read/write, consistent with the required initialization.
-Reserved bits still cannot be tuned arbitrarily. Other analog-control procedures
-remain assigned to prompts 5 and 35; there is no read-only-field conflict here.
+See the [electrical controls](electrical.md) for additional supported analog
+settings and reserved-field restrictions.
 
 Advertise any legal nonempty subset of 10/100 half/full capabilities, subject to
 the application policy. The initial board's 100/full-only choice is not a core
@@ -194,10 +194,9 @@ is not link or application readiness. Cached snapshots perform no I/O.
 
 ## Diagnostic sessions and retained evidence
 
-Prompt 4 researches the full loopback, BIST, cable, event/counter and quality
-families. The ledger's ordered procedures own their detailed settings; the
-[diagnostic source review](reports/implementation/4-diagnostic-source-review.md)
-and [event review](reports/implementation/4-event-source-review.md) identify
+The ledger's ordered procedures own the detailed settings. The
+[diagnostic source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/4-diagnostic-source-review.md)
+and [event review](reference/analysis/dp83826i-events.md) identify
 original tables and independent arithmetic. The [loopback](loopback.md),
 [BIST](bist.md), [cable](cable.md), [event](event-counters.md) and
 [quality](quality.md) guides describe the executing procedures and their limits.
@@ -336,9 +335,9 @@ the finite budgets of every delegated source operation without recursive calls.
 
 MII/RMII, elasticity, repeater, isolation, odd-nibble detection, IPG and transmit
 controls require their exact mode prerequisites and stable verification.
-Odd-nibble detection is disabled by setting its control bit. Next-page exchange
-belongs to prompt 17, extended duplex/crossover to 18, isolation to 33 and
-collision testing to 35. RMII repeaters coordinate both PHYs and reserve both
+Odd-nibble detection is disabled by setting its control bit. The feature guides
+cover [next-page exchange](negotiation.md), [extended duplex and crossover](forced-settings.md),
+[isolation](interface-clock.md) and [collision testing](electrical.md). RMII repeaters coordinate both PHYs and reserve both
 operations' budgets; success on one does not imply atomic configuration.
 
 Analog amplitude settings include a cross-register code; validate the complete
@@ -363,7 +362,7 @@ state. Restoration never replays the temporary stimulus.
 
 ## Source gates and public contracts
 
-The ledger names every conflict, selected conservative behavior, owning stage
+The ledger names every conflict, selected conservative behavior, procedure owner
 and next evidence. A research record can be complete with such a gate; the affected
 implementation/qualification remains open. Physical qualification is NOT RUN.
 No fabricated measurement or passing schema test closes a silicon conflict.
@@ -378,7 +377,7 @@ transfer and cancellation boundaries, frozen clocks and stop-before-restoration
 ordering when changing them. The [source notices](reference/THIRD_PARTY_NOTICES.md)
 identify the licenses of the comparison material.
 
-## Prerequisite audit refinements (WP3)
+## Reset, collector and pin constraints
 
 Any attempted PHYRCR hard-reset command imposes a bus-wide frame-free 2 ms floor
 from its completion upper bound, including ambiguous failure; the owner also
@@ -412,7 +411,7 @@ TX_ER pin codes and PHYCR LED-configuration semantics remain Q12 gates. Fast Lin
 Drop allows disabling all causes on RMII, but no nonzero cause policy; printed
 response maxima for modes 2/3/5 require RX-error or energy-loss detection enabled.
 
-Stage 17 executes [these negotiated procedures](negotiation.md) with finite
+[Negotiated procedures](negotiation.md) run with finite
 caller budgets. Pending negotiation is explicit, including a new AN cycle with
 NP enabled and no page loaded. No page-loading retry or hidden NP cleanup occurs
 on failure/cancel; a new restoration operation owns those effects. Supported
@@ -420,15 +419,15 @@ local message semantics are null, remote fault, OUI and PHY identifier with thei
 ordered unformatted pages. Other technology/extended-only/reserved message codes
 are rejected, and received raw codes never activate features implicitly.
 
-Stage 18 executes [complete forced and coupled profiles](forced-settings.md)
+[Complete forced and coupled profiles](forced-settings.md) run
 through the same operation/replay path. AN robust-disable follows AN activation
 so a prior forced interval remains robust. CR2 extension is explicit owner intent
 without a peer-evidence preflight; forced 10 rejects it. Forced mode does not
 access ANAR, wait for ignored AN-restart, or establish negotiated pause. Q11 remains
 physical evidence for manual robust routing, port mirror and forced observations.
 
-Stage 19 executes [bounded live/cached link observation](link-observation.md).
-The first BMSR sample retains latch-low history; current and final bookends
+[Bounded link observation](link-observation.md) retains latch-low history in
+the first BMSR sample. Current and final bookends
 qualify the published link bit. All consumed words use the original collector.
 Forced mode uses BMCR with the verified-CR2 exception; negotiated pause needs
 the highest-common full-duplex technology, IEEE selectors and a PHYCR cross-check.
@@ -437,40 +436,40 @@ survive failed refresh; copied snapshots and retained changes perform no I/O.
 No host observation establishes simultaneous sampling, partner duplex in forced
 mode, physical timing or application readiness.
 
-Stage 20 executes [typed event/counter capture](event-counters.md) once through the
+[Typed event and counter capture](event-counters.md) runs once through the
 single collector. FCSCR saturation, host overflow and unknown loss are distinct;
 RECR and RMII RC conflicts remain raw-only. Reset retains earlier host history
 with discontinuity/staleness rather than assigning it to a new exact interval.
 Local history discard never clears hardware. IRQ service and diagnostic
 sessions route consuming reads through the same collector.
 
-Stage 23 executes the selected loopback interpretations in [loopback sessions](loopback.md).
-MII uses detailed speed-specific companions; digital alone requires the exact
+[Loopback sessions](loopback.md) apply the selected silicon procedures. MII uses
+detailed speed-specific companions. Digital alone requires the exact
 opaque companion sequence and HARD exit. Reverse/analog use the selected note's
 restart; MII/PCS do not. Reverse saves/restores the FIFO and checks relink speed.
 The existing `loopback_recipe` conflict and Q8 remain unresolved physical/source
 evidence, not permission for the rejected analog gain or reserved reverse word.
 
-Stage 24 implements [BIST control and raw captures](bist.md). Counter wrapping
-is independent of generator mode. RH sync loss is hardware-controlled, not RC.
+[BIST control and raw capture](bist.md) keeps counter wrapping independent of
+generator mode. RH sync loss is hardware-controlled, not RC.
 The repeat-latch/lock-history gate remains open, so zero cannot imply PASS.
 Analog status uses the actual analog selector; SNLA423A status/address typos and
 the rejected gain recipe do not change the datasheet-selected implementation.
 
-Prompt 25 implements [manual cable capture](cable.md). Initial CDCR done is not
+[Manual cable capture](cable.md) uses CDCR. Initial CDCR done is not
 a new measurement: accepted trigger plus observed progress precedes completion.
 Raw result banks are nondestructive and individually retained. SNLA428's opaque
 companion writes require shared HARD/replay; no arbitrary read/restore permission
 is inferred. Software supports the selected recipe and typed raw controls while
 Q7 and freshness/abort/calibration conflicts remain explicitly unqualified.
 
-Stage 26 implements CR1 hardware link-down autorun as one explicit enable flag.
+CR1 hardware link-down autorun has one explicit enable flag.
 Disable/readback proves only policy, never engine quiescence. Fixed raw CDCR/result
 bookends detect some changes but cannot establish an atomic/fresh generation;
 shadow tuning is not a result latch. No physical completion maximum is invented.
 See [manual and autorun ownership](cable.md) for the shared acquisition/restoration.
 
-Stage 27 implements the interrupt procedure with opt-in owned policy, separate
+The interrupt procedure uses opt-in owned policy, separate
 software-test start/stop and at most one MISR pair plus requested counters per
 service call. Each MISR2 sample records known prior selector context or UNKNOWN;
 crossing events are never relabelled from a new RXFS word. Consumed half-full
@@ -479,7 +478,7 @@ counters. PHYSCR OE has electrical meaning only in ENHANCED; BASIC pin 21 is INT
 Alternate IRQ mux selection does not disconnect pin 21. See [interrupts](interrupts.md)
 for board permissions, restoration and unmeasured Q9 limits.
 
-## Implemented power boundary (stage 28)
+## Power and electrical behavior
 
 [Power policy](power.md) separates owner intent, BMCR's software/pin OR and BISCR
 active-sleep indication. A blocked clear terminates after one write. PLL control
@@ -487,25 +486,25 @@ is separate from DPD and ordered under IEEE down. Non-HARD initialization prepar
 PLL using live reads before reset, then replays power last. DPD exit remains
 source-blocked, and all physical power/clock claims remain NOT RUN.
 
-Stage 29 implements the [exact EEE procedure](eee.md) with two whole-word checks,
+The [exact EEE procedure](eee.md) uses two whole-word checks,
 one HARD and acyclic persistent restoration. Requested bypass controls keep
 opaque bits intact and TX LPI clear. Owned EEE initialization reports effective
 HARD for every requested reset kind; unowned defaults never activate EEE.
 The ledger's wire/control Q1 gates remain physical-check pending.
 
-Stage 30 implements [forced TX LPI](lpi.md) with bit 12-only bounded start/stop,
+[Forced TX LPI](lpi.md) uses bit 12-only bounded start/stop,
 retained uncertainty and application-owned MAC drain/dwell/wake coordination.
 Both bypass controls must be disabled at entry. The 100M/normal-power restriction
 is library policy; nominal timing is never a software completion guarantee.
 
 
-Stage 31 [WoL controls](wake-on-lan.md) preserve reset-loaded enable/unknown magic
+[WoL controls](wake-on-lan.md) preserve reset-loaded enable/unknown magic
 state until explicit policy ownership. Quiesced disable/verify precedes match or
 route changes, and enable follows verification. Exact W0C acknowledgement is
 separate from neutral configuration; pending samples remain in one collector.
 
 
-Stage 32 implements source-admitted [LED/GPIO profiles](led-gpio.md), including
+[LED/GPIO profiles](led-gpio.md) implement the source-admitted controls, including
 shared blink/stretch and fixed-mode restrictions. Collector acknowledgement can
 change a latched LED without a pin write. Register verification proves configured
 controls only; Q12 still owns waveform, electrical and contradictory-route evidence.
@@ -517,15 +516,15 @@ output while preserving SMI and the independently owned power request. Readback
 proves register state only. BASIC missing repeater bootstrap does not prohibit
 the documented runtime RX_DV override; ENHANCED POR-only straps remain distinct.
 
-Stage 34's [quality procedure](quality.md) implements source-admitted Fast Link
+The [quality procedure](quality.md) implements source-admitted Fast Link
 Drop and hardware recovery policy, TX100 scrambler/far-end-loopback FIFO/idle
 error controls and TX10 threshold/squelch/NLP/jabber/preamble. FLD prerequisites
 are applied with causes disabled, then enabled and verified. Mandatory VOD
 remains initialization-owned. All 10BTSCR reads consume polarity through the
 single collector. Raw MSE is separate from derived units and link coherence.
 
-Stage 35 implements [electrical maintenance](electrical.md): legal amplitude
-bridging, explicitly owned termination/slew, source-specific compliance, MII
+[Electrical maintenance](electrical.md) includes legal amplitude bridging,
+explicitly owned termination/slew, source-specific compliance, MII
 collision test and the conditional CDCR clear/HARD pair. Reset completion is
 not calibration accuracy. HARD stop leaves a separately admitted persistent
 replay obligation; ambiguous writes preserve possible effects without retry.

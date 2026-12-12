@@ -10,19 +10,17 @@ owner explicitly starts and stops each session and checks restoration. The
 the [exact-part procedures](registers/dp83826a-procedures.json) to their
 typed calls, tests and remaining qualification.
 
-Public headers own the shipped API. This contract specifies future behavior
-introduced with its owning implementation stage. The OP-1 through OP-17 rules
-below supersede prompt 8's earlier cooperative design under the remaining-prompts
-audit. Stage 13 retains the latest user-requested concrete destructive-acquisition
-and mixed-register consumers; no test-only public collector facade is added.
+Public headers define the shipped API. The OP-1 through OP-17 rules below
+describe its cooperative operation, destructive acquisition and mixed-register
+contracts.
 
 Read the exact-part [ledger](registers/dp83826i.json), [vectors](register-vectors.md)
 and [native ownership design](design-decisions.md). Silicon facts belong in the
 ledger; shipped names and declarations belong in headers. Core remains C++17,
 fixed-size and application-serialized, with no allocation, SDK, clock or RTOS owner.
 
-Prompt 37 adds `restartAutoNegotiation(const IoBudget&)` to the shipped core for
-the native framework's synchronous RESTART callback. The starting task can
+`restartAutoNegotiation(const IoBudget&)` serves the native framework's
+synchronous RESTART callback. The starting task can
 consume this callback once when its reconciled SDK cache enables AN. The core requires initialized,
 verified, awake normal AN configuration and no pending operation/result or cleanup
 barrier. One three-frame BMCR read/write/readback batch uses the existing owned-bit
@@ -32,7 +30,7 @@ uncertain mutation withdraws trust and retains restoration debt. The
 [native guide](esp-idf.md) owns callback admission and SDK publication semantics;
 the portable header owns exact errors, outputs and timing declarations.
 
-Prompt 38's `modifyBasicControl` is an explicit raw two-frame BMCR maintenance
+`modifyBasicControl` is an explicit raw two-frame BMCR maintenance
 exception for stable mask 0x3100, with normal collector invalidation and unchanged
 persistent intent. On DP83826I/E/AI/AE, explicitly enabling AN or preserving a
 verified enabled AN bit permits robust-off. Other BMCR updates require

@@ -101,7 +101,7 @@ On Windows, link the archive's board-disabled ESP32-P4 example using the same
 checker and the pinned side-by-side SDK. Choose an existing short work parent.
 
 ```powershell
-python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build\dp8382x-loop
+python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build
 ```
 
 If activation reports that esp-clangd has no installed versions, the checker
@@ -119,7 +119,7 @@ $pkgTemp = (New-Item -ItemType Directory -Force build/package-tool-temp).FullNam
 $env:TMPDIR = $pkgTemp
 $env:TEMP = $pkgTemp
 $env:TMP = $pkgTemp
-python tools/check_package.py build/DP8382x.tar.gz --sdk --windows-clangd-archive $clangd --work-dir C:\esp\build\dp8382x-loop
+python tools/check_package.py build/DP8382x.tar.gz --sdk --windows-clangd-archive $clangd --work-dir C:\esp\build
 ```
 
 On Linux, set `IDF_PATH` to the absolute path of the installed ESP-IDF v6.1
@@ -155,10 +155,10 @@ the verified trailer. Activation, build or image verification failure exits nonz
 
 The archive has the portable and SDK sources and headers, example projects,
 committed version output, build metadata and MIT license at the corresponding
-checkout paths. Export rules exclude vendor PDFs and ZIPs, derived reference
-text, execution prompts and reports, hosted workflows, and development tests
-and tools. Vendor references have their own applicable terms. See the
-[third-party notices](reference/THIRD_PARTY_NOTICES.md).
+checkout paths. Export rules exclude vendor PDFs and ZIPs, derived text and
+source audits, hosted workflows, and development tests and tools. Use the
+[development repository](https://github.com/janhavelka/DP8382x) for those files.
+See the [third-party notices](reference/THIRD_PARTY_NOTICES.md) for vendor terms.
 
 Maintainers change the release version in `library.json`, run
 `python scripts/generate_version.py sync`, and verify it with `check`. Commit

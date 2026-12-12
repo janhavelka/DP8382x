@@ -1,27 +1,20 @@
 # Public sources for complete PHY coverage
 
-Research expanded on **2026-10-26** following the request for complete chip
-functionality beyond the first application. These are inspected source leads and
-findings, not imported driver code or implemented support. The
-[full-coverage contract](../prompts/FULL_COVERAGE.md) governs their use; the
-[DP83826I inventory](dp83826i-feature-inventory.md) accounts for the complete
-datasheet register catalogue and feature families.
-The subsequent [library-data extraction](library-evidence.md) follows these leads
-into actual constants, procedures, timings and defects, and supplies the relevant
-numeric anchors to the implementation prompts. Recheck those observations against
-exact source/datasheet evidence; they are not a replacement specification.
+The **2026-10-26** comparison covers manufacturer and independent PHY drivers.
+The [DP83826I inventory](dp83826i-feature-inventory.md) indexes the datasheet
+registers and feature families. The [public-library catalogues](library-evidence.md)
+record the inspected code's constants, procedures, timings and defects. Recheck
+code observations against the exact-part source before using them.
 
 Exact-part datasheets remain silicon authority. Manufacturer software provides
 useful register names, settings, procedures and comparison cases, but several
 reviewed implementations are partial or contain defects. Existing immutable
 baselines and license boundaries remain in [source-code.md](source-code.md).
 
-The [prompt-5 audit](../reports/implementation/5-coverage-source-review.md)
-rechecks current manufacturer default branches, per-file licenses, product
-material and exact-family boundaries. Its [power review](../reports/implementation/5-power-source-review.md)
-and [pin review](../reports/implementation/5-pin-source-review.md) reconcile the
-remaining originals into the authoritative ledger; the old source leads below
-are not another numeric map.
+The [coverage source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/5-coverage-source-review.md)
+records the inspected manufacturer branches, file licenses and product material.
+The [power review](analysis/dp83826i-power.md) and [pin review](analysis/dp83826i-pins.md)
+record exact-part field interpretations used by the [primary ledger](../registers/dp83826i.json).
 
 ## Manufacturer GitHub and SDK sources
 
@@ -121,7 +114,7 @@ Upstream Zephyr commit `bc5d59d1b6657cfeef30124b818c8fbd69da68ac` has:
 - [Teensy 4.1 board configuration](https://github.com/zephyrproject-rtos/zephyr/blob/bc5d59d1b6657cfeef30124b818c8fbd69da68ac/boards/pjrc/teensy4/teensy41.dts)
 
 The Apache-2.0 driver supplies clock-role and IRQ/callback comparison evidence for
-the DP83825I stage. It also has framework-specific waits and limited forced-mode
+the DP83825I comparison. It also has framework-specific waits and limited forced-mode
 behavior; do not copy those limits into generic chip support. A real board source
 is useful integration evidence, not this project's linked or physical test.
 The bounded upstream search did not establish a DP83826 upstream implementation;
@@ -150,22 +143,3 @@ TI E2E searches should target remaining register/sequence contradictions from
 the inventory. Identify TI engineer replies versus community suggestions and
 record exact part, mode, date and stated scope. No specific unverified forum
 recipe is promoted to a mandatory initialization sequence here.
-
-## What this research adds to implementation
-
-Research must cover full settings and procedures, not just reset/link-up:
-next-page/pause, all pair/polarity controls, interface timing, link/error/MSE
-observations, every IRQ source, full LED/GPIO muxing, all loopback/BIST/PRBS and
-TDR settings, EEE/LPI, supported WoL matching, PHY power states, RMII repeater,
-Fast Link Drop, compliance stimulus and documented analog controls. The inventory
-maps the authoritative sections and exposes procedure-only addresses and conflicts.
-
-Maintain an exhaustive source-to-register/field/procedure-to-API/CLI/test ledger.
-Use applicable manufacturer code to discover omissions and independent negative
-cases. Unsupported exact silicon, hardware-only properties and unresolved evidence
-remain distinct from an implemented software feature. First-board limitations
-affect defaults and physical qualification, never silently shrink the library.
-
-This is a focused useful-source sweep, not a claim to have exhausted the internet.
-No new source-code payloads or installers were imported. Existing archived
-vendor documents and their hashes remain unchanged.

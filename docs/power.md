@@ -19,6 +19,12 @@ before callbacks or desired-state changes. The `deep_power_exit` gate requires
 exact-part TI clarification or admitted evidence establishing the complete
 procedure. No entry-only implementation is exposed.
 
+Products that need standby current reduction can qualify the admitted active
+sleep route while deep-power recovery is unresolved. The initial EtherCAT
+application keeps the PHY in normal operation. For each low-power candidate,
+check SMI access, the MAC reference clock, link recovery and restored settings
+as separate observations.
+
 DP83825I admits the documented DPDWN[2] control after verified IEEE
 power-down. The owner supplies a management clock and an independent
 recovery route and approves the generated-clock loss. The sequence verifies

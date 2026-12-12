@@ -6,8 +6,8 @@ explicit public SDK reconciliation. SDK speed/duplex getters describe the last
 published link, not immediate desired readback. Native extended forced half duplex
 rejects before mutation because it cannot produce qualified UP evidence.
 
-Prompt 18 extends the same `startConfigure` operation and initialization replay
-used by [negotiated profiles](negotiation.md). Forced mode configures the complete
+Forced settings use the same `startConfigure` operation and initialization replay
+as [negotiated profiles](negotiation.md). Forced mode configures the complete
 local speed/duplex/routing profile. A BMCR-only write does not establish Force
 Mode, and a successful apply does not prove partner duplex or physical link.
 
@@ -90,8 +90,8 @@ Host tests establish literal composition, all legal routing combinations,
 transitions, failure/cancel boundaries, complete readback and reset replay.
 They do not establish hardware partner compatibility, robust manual routing,
 mirror interaction, cable wiring or electrical timing. These remain physical
-Q11 evidence. Loopback restoration tests belong to prompt 23 when that feature
-exists; no loopback support is implied by this configuration procedure.
+Q11 evidence. [Loopback sessions](loopback.md) cover temporary forced profiles
+and restoration separately.
 
 ## Power-pin admission
 
@@ -104,5 +104,5 @@ the exclusive-owner contract. The later atomic BMCR update keeps that request
 zero even if the power pin changes before its read. It does not claim physical
 wake. External software writers require owner invalidation/reconciliation.
 Initialization replay uses the same rule and retains any earlier reset/VOD
-effects and cleanup obligation on rejection. Explicit software-power ownership
-and its interaction with these writers remain assigned to prompt 28.
+effects and cleanup obligation on rejection. See [power policy](power.md) for
+explicit software power ownership and interaction with profile writers.

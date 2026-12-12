@@ -132,19 +132,18 @@ timed link loss. Qualify baseline-wander and EMC conditions separately for
 each identified board. AI and AE physical results are pending. [Procedure
 vectors](registers/dp83826a-procedures.json)
 
-The campaign runner implements the cases below through the shared CLI.
-Prompt 50 exercises them using the compiled host fixture, offline replay and
-an injected serial backend. Use an identified, approved fixture for physical
-execution in prompts 72 and 73. A transcript proves the assertions recorded
-for that run. The board, wiring, power sequence, cable and peer identifiers
-are supplied declarations. The compiled fixture's simulated link and reset
-registers are offline execution evidence.
+The campaign runner implements the cases below through the shared CLI. The
+compiled host fixture, offline replay and injected serial backend exercise
+those routes in software. Physical execution requires an identified, approved
+fixture and the independent observations specified for each case. The runner
+records declared board, wiring, power sequence, cable and peer identifiers
+alongside the assertions it executed.
 
 The original DP83826I and DP83826E use the same revision-1 BASIC and
 ENHANCED IDs. Record the ordering grade from the fitted part or assembly
 record and require the same declaration in the console handshake. Each
 grade needs its own identified fixture for physical qualification. The
-two ESP32-P4 examples declare the fitted I. [I/E source record](reports/implementation/56-e-support.md#shared-silicon-record)
+two ESP32-P4 examples declare the intended I. [Device declarations](variants.md#software-admission)
 
 ## Common fixture and owner admission
 
@@ -340,8 +339,7 @@ The physical verdict also requires the measurements specified below.
 Each row is **NOT RUN**. Register literals such as 04D1, 108B, 1981 and
 1181 are hexadecimal. The literals apply to the original DP83826
 unless a different exact part is named. The source and interpretation are
-in the [TI feature tables](reference/library-ti-features.md) and
-[section 8 decision record](prompts/REMAINING_PROMPTS_AUDIT.md#8-physical-qualification-cases-to-add).
+in the [TI feature tables](reference/library-ti-features.md).
 
 | Case | Fixture, stimulus and deciding evidence |
 | --- | --- |
@@ -453,7 +451,7 @@ feature grants. A stock P4 image has no such grants for these cases, and the
 serial campaign returns BLOCKED before stimulus. A board name, option or
 operator response supplies provenance only.
 
-For physical work, qualify the fixture under prompt 73. Record the schematic
+For physical work, qualify the fixture before running the case. Record the schematic
 revision and tested points, instrument ID/calibration/settings, load and probe
 loading, selected exact-part source limits, elapsed times, raw captures and
 operator actions. Synchronize each relevant capture with the operation token
@@ -570,7 +568,7 @@ For interrupt retention, stimulate identified sources twice around a MISR
 read and record the pin, both raw words and any deliberate intervening mask
 writes. Record RECR half-full events alongside raw counts. The printed
 threshold and read effects require independent evidence. IF and HF each
-need separate optical Q14 evidence under prompt 65. Physical qualification
+need separate optical Q14 evidence. Physical qualification
 and unattended fixture authorization remain pending.
 
 ## DP83822IF and HF optical fixtures
@@ -584,9 +582,9 @@ peer may stay up after DUT RX loss. With FEF detection disabled the DUT may
 stay up after DUT TX loss. Repeat with force-link explicitly recorded.
 Measure differential swing for each claimed LDCTRL code. FX/RGMII requires
 an exact-part applicability decision or a separately identified optical trace.
-[Optical procedure and sources](reports/implementation/65-p22-fiber.md)
+[Optical procedure and sources](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/65-p22-fiber.md)
 
-### DP83822 prompt 66
+### DP83822 diagnostic fixtures
 
 Physical TDR distance, reflection amplitude, ALCD length, optical loopback,
 compliance waveforms and repeater reach remain NOT RUN. For a cable-break

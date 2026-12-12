@@ -172,4 +172,4 @@ after checking that the reset-strap link mode matches the verified entry profile
 opaque write leaves cleanup owed across stop and ordinary replay. Establish
 external reset or power disposition and reinitialize before releasing traffic.
 The application measures disruption and link recovery at both endpoints.
-See the [procedure sources and limits](reports/implementation/66-p22-diagnostics.md).
+See the [procedure sources and limits](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/66-p22-diagnostics.md).

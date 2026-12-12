@@ -237,8 +237,8 @@ Host tests prove admission, normalization, release/effect retention and output
 staging using synthetic time and fault injection. Actual lock/controller bounds,
 waveforms, preamble, gap and readiness require the identified backend plus admitted
 measured traces. SDK link, physical timing and hardware qualification are NOT RUN.
-The [direct-access report](reports/implementation/11-clause22-transport.md),
-[MMD report](reports/implementation/12-atomic-mmd.md) and
+The [direct-access report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/11-clause22-transport.md),
+[MMD report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/12-atomic-mmd.md) and
 [test guide](../test/README.md) record commands, scope and evidence.
 
 Prompt 16 applies the persistent HARD quiet floor to every frame, including raw

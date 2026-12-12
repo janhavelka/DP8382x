@@ -1,26 +1,20 @@
 # TI RTOS DP83826 library: concrete core evidence
 
-This is a planning and review catalogue, not implemented driver support. Rechecked
-2026-10-26 against the official TI repository and archived SNLS647I. Values marked
-**library** describe that particular implementation; they are not automatically
-silicon requirements. **Datasheet** facts refer to the exact archived revision.
-**Conflict** requires an explicit disposition before the affected implementation.
-Use this with the [full feature inventory](dp83826i-feature-inventory.md), not as a
-replacement: the TI library implements only a small subset of the documented PHY.
+Rechecked on 2026-10-26 against the official TI repository and archived SNLS647I.
+**Library** describes the pinned implementation. **Datasheet** refers to the
+exact archived revision. **Conflict** identifies a discrepancy that needs a
+tracked disposition.
 
-The prompt-3 [ledger](../registers/dp83826i.json) now records current core
-decisions, including separately gated software-hard-reset strap resampling,
-PHYSTS forced-mode interpretation and CR3 defaults. The fresh prompt-3 audit
-corrected VOD_CFG3's upper termination field to R/W as table 8-81 specifies;
-the previously asserted read-only conflict was erroneous. This catalogue retains source-code defect details;
-it is not a second implementation register map. See the
-[fresh source audit](../reports/implementation/3-source-audit.md).
+The [primary ledger](../registers/dp83826i.json) records current core decisions,
+including open gates for software-hard-reset strap resampling, forced-mode
+PHYSTS interpretation and CR3 defaults. SNLS647I table 8-81 marks VOD_CFG3's
+upper termination field R/W. [Independent source review](analysis/dp83826i-core.md)
 
 ## Immutable sources and review bounds
 
 The live official `main` resolved to commit
 `94bf4343004732983b0b8e1eec123d88ff70453b` (2026-07-29T22:40:01Z).
-The GitHub connector returned these exact files and Git blob identities:
+The inspected files and Git blob identities were:
 
 | Key | Pinned file | Git blob SHA-1 |
 | --- | --- | --- |
@@ -47,7 +41,7 @@ vendor payload archive. No hardware measurement or SDK build was performed.
 
 ## Identity and capability facts
 
-Prompt 14 rechecked the original PDF and official TI sources on 2026-11-07.
+The original PDF and official TI sources were rechecked on 2026-11-07.
 The live SNLS647I PDF is byte-identical to the archive (SHA-256
 `4e440fb8bd1cd44ee9ab0773944bef4f0605884f25c4ab96ea55d0ed859fd9c3`).
 Official main and the C blob below remain unchanged. Tables 8-21/22 pp56–57
@@ -56,8 +50,8 @@ MII/RMII in both modes. SOR2 table 8-88 p90 separately records interface strap
 evidence. The adjacent vendor RGMII comment is not a silicon capability.
 See [executing identity behavior](../identity.md); physical evidence is NOT RUN.
 
-Prompt 7 re-opened the original C/P/G files on 2026-10-29; all three blob IDs
-above matched and official main still resolved to the same commit. A bounded
+The C/P/G files were rechecked on 2026-10-29. All three blob IDs above matched
+and official main still resolved to the same commit. A bounded
 five-commit path-history check found no newer main revision for C/G. Original
 SNLS647I pages 56/57/73 were visually rechecked. The
 [API contract](../api-contracts.md) now fixes staged identity/link outputs,
@@ -78,8 +72,8 @@ numeric ledger definitions remain unchanged.
 
 `GenericPhy_getId` (G 316-360) reads `0x02`, assigns the upper half of `*pId`, then
 reads `0x03` and ORs the lower half. A second-read failure leaves partial output.
-The future driver must stage both words and publish identity only on complete
-success, preserving the backend error and previous caller output on failure.
+The portable driver stages both words and publishes identity after complete
+success. A failed transfer preserves the backend error and previous caller output.
 
 ## Register addresses and useful common masks
 
@@ -114,7 +108,7 @@ tables 8-19 through 8-27 and 8-31:
 | BMSR | capabilities `0x7800`; AN complete `0x0020`; AN capable `0x0008`; link `0x0004`; extended capability `0x0001` | Source's GIGEXTSTS=`0x0100` is reserved on DP83826. Datasheet also supplies preamble suppression `0x0040`, remote fault `0x0010`, jabber `0x0002` |
 | ANAR and ANLPAR | 100/full `0x0100`; 100/half `0x0080`; 10/full `0x0040`; 10/half `0x0020`; 100 group `0x0180`; 10 group `0x0060` | GH supplies ANAR selector bit `0x0001` only. Full selector field is `[4:0]`, mask `0x001F`; do not preserve an invalid selector by only setting bit 0 |
 | ANER | partner AN capable `0x0001` | This lone source constant does not cover the whole register or its read effects |
-| REGCR | address mode `0x0000`; data/no increment `0x4000`; read/write increment `0x8000`; write-only increment `0xC000`; fixed vendor DEVAD `0x001F` | Datasheet additionally identifies DEVAD 3 and DEVAD 7; EEE low offsets are selected source-implied tuples under D2/Q1, separately from vendor aliases |
+| REGCR | address mode `0x0000`; data/no increment `0x4000`; read/write increment `0x8000`; write-only increment `0xC000`; fixed vendor DEVAD `0x001F` | The datasheet also identifies DEVAD 3 and DEVAD 7. The source-implied EEE tuples use those DEVADs and remain subject to physical Q1 qualification. |
 
 GH 166-179 and 188-191 also defines gigabit control/status masks. They are generic
 cross-device material, not DP83826 feature evidence: GIGCR master configuration
@@ -183,7 +177,7 @@ G 205-235 forwards direct read/write callbacks and returns status. It has no
 local five-bit address validation, aggregate deadline, transaction acquisition,
 write-effect certainty or staged read output. These are missing guarantees in
 this wrapper, not proof that every possible external TI backend is unbounded.
-The future portable API must supply its own explicit enforceable contract.
+The [operation contract](../api-contracts.md) defines portable guarantees.
 
 G 237-300 implements the following vendor DEVAD 31 transaction, stopping after
 the first failing callback:
@@ -212,7 +206,7 @@ complete transaction ownership, check every phase and preserve consumed evidence
 when the target is mixed/read-clear. Repeating the mode write is library behavior,
 not an independently established silicon-required extra frame.
 
-Prompt 12 rechecked these pinned bytes and original SNLS647I 8.3.11.1/.4/.5 on
+The pinned bytes and original SNLS647I 8.3.11.1/.4/.5 were rechecked on
 2026-11-01. Nonincrementing selector persistence is inferred from SNLS647I
 8.3.11.1, not a printed combined RMW sequence; physical case Q4 remains pending.
 The implemented stable RMW uses five frames under one uninterrupted controller
@@ -225,7 +219,7 @@ arbitrary recipe/mixed-register mutation. See the
 
 The source hardcodes DEVAD 31, so it does not implement the complete DEVAD 3/7 EEE
 access contract. Nor does the presence of postincrement constants prove tested
-incrementing operations. Keep Q1 physical qualification visible for the explicit D2 source-implied tuples;
+incrementing operations. Q1 still requires physical qualification of the explicit source-implied tuples;
 no generic translation from printed addresses or DEVAD 31 alias is admitted.
 
 ## Initialization, reset and recovery procedure audit
@@ -342,26 +336,11 @@ The PHY's physical address straps are described as three bits/up to 8 devices in
 Keep protocol-range validation separate from source-qualified part/board address
 selection. Do not silently claim 32 independently strappable DP83826 addresses.
 
-## Implementation audit and closure rules
+## Open source questions
 
-Follow the shared [concrete-evidence contract](../prompts/EVIDENCE.md) and
-[source catalogue index](library-evidence.md).
-
-At each consuming prompt reopen the current official source, record commit/file/
-line and compare with these pins; reopen the exact current applicable datasheet
-and errata, preserving archived revisions separately. Recheck every mask, field,
-namespace, access type, sequence and min/nom/max qualifier actually used. Correct
-the project code, tests, comments and this evidence when a finding is confirmed;
-never reproduce vendor mistakes merely to match a reference implementation.
-
-Use independent literal datasheet vectors and failures after each accepted frame.
-Host tests prove software contracts only. Record actual part marking, revision,
-BASIC/ENHANCED mode, straps, interface, clock and fixture for admitted hardware
-checks. Compare real MDIO traces/readbacks and measured reset/link/pin behavior;
-if unavailable, label that physical gate NOT RUN/BLOCKED and retain it. No guessed
-timing, fabricated capture, presumed support or passing mock closes a silicon
-contradiction. Continue independent eligible work while exact-part clarification
-is pending; do not remove the affected documented feature from full coverage.
+Compare register, timing and protocol changes with the original tables, current
+errata and independent literal tests. Use identified hardware and captured traces
+to qualify MDIO timing, reset, link and pin behavior. [Evaluating evidence](README.md#evaluating-evidence)
 
 Named open gates include ENHANCED forced PHYSTS interpretation, RECR saturation,
 RCSR RC polarity, LED/GPIO read-only/reserved contradictions and EEE wire offsets.
@@ -377,9 +356,9 @@ These are review results, not hardware observations or implemented fixes.
 [gh]: https://github.com/TexasInstruments/ethernet-rtos-drivers/blob/94bf4343004732983b0b8e1eec123d88ff70453b/rtos_drivers/include/generic_phy.h
 [license]: https://github.com/TexasInstruments/ethernet-rtos-drivers/blob/94bf4343004732983b0b8e1eec123d88ff70453b/LICENSE
 
-## WP3 core interpretation refinements
+## Project interpretation of the core evidence
 
-D4 publishes forced mode from coherent AN-disabled BMCR and current link-up,
+The original DP83826 driver publishes forced mode from coherent AN-disabled BMCR and current link-up,
 while retaining PHYSTS 2:1 raw. Forced 100 half with extended duplex not known disabled
 keeps speed 100 but duplexUNKNOWN/mode invalid. Pause remains invalid in forced
 operation; completed AN uses ANAR/ALNPAR IEEE 28B.3 and PHYCR cross-check, with
@@ -400,9 +379,9 @@ capability/advertisement words permit safe reads only. Generic mutation cannot
 bypass their feature owner. No destructive read or later write failure erases an
 already consumed valid sample; ambiguous consumption records possible history loss.
 
-## Prompt 15 current reset and initialization recheck
+## PCS reset and initialization
 
-The [2026-11-08 source/implementation review](../reports/implementation/15-initialize-pcs-reset.md)
+The [2026-11-08 source and implementation review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/15-initialize-pcs-reset.md)
 reopened the original BMCR, VOD and strap tables, visually checked the timing
 footnote, and compared current TI RTOS sources and per-file licenses. Current
 SNLS647I bytes match the preserved archive. Independent mask/readback and
@@ -410,9 +389,9 @@ SNLS647I bytes match the preserved archive. Independent mask/readback and
 TI's generic PCS RMW remains a comparison; the core uses its literal reset
 procedure. Physical timing/reset-domain gates remain open.
 
-## Prompt 16 current reset and timing review
+## Hardware reset timing and strap resampling
 
-The [stage 16 report](../reports/implementation/16-hard-reset-restart.md) records
+The [hard-reset source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/16-hard-reset-restart.md) records
 fresh TI source/PDF identities, per-file licenses and original table checks.
 HARD/RESTART share the implemented initialization path. The 2ms hard-command
 silence floor is conservative software policy; source table reset-to-SMI 2ms and
@@ -420,13 +399,12 @@ POR-to-SMI 50ms are MAX readiness windows, RESET_N 25us is MIN and FLP 1500ms NO
 Eligible hard-reset strap resampling remains possible, not unconditionally proved;
 Q5 must establish exact physical behavior. Vendor payloads/hashes are unchanged.
 
-Prompt 18 re-audited these exact tables and current TI implementations. The
-[source review](../reports/implementation/18-source-review.md) records pins,
-licenses, independent vectors and the forced-to-AN robust-disable order.
+The [forced-mode source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/18-source-review.md)
+records pins, licenses, independent vectors and the forced-to-AN robust-disable order.
 
-## Prompt 19 current link observation review
+## Link observation
 
-The [independent original-source review](../reports/implementation/19-source-review.md)
+The [independent original-source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-source-review.md)
 rechecks unchanged SNLS647I bytes, current TI RTOS helpers and original IEEE
 Table 28B-3. The driver uses the exact two-batch plan and collector described in
 [link observation](../link-observation.md), retaining first-low history while
@@ -434,9 +412,9 @@ still reading current link. Generic first-low success without assigning output
 and unqualified forced PHYSTS decoding are rejected. PHYCR is a pause cross-check,
 not the algorithm. Physical Q11 and measured MDIO/partner behavior remain NOT RUN.
 
-## Prompt 20 current destructive-source review
+## Destructive event and counter reads
 
-[Original-table review](../reports/implementation/20-source-review.md) confirms
+[Original-table review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-source-review.md) confirms
 unchanged SNLS647I and current TI RTOS sources, with exact field literals and
 per-file licenses. MISR/FLDS event retention and FCSCR saturation are implemented
 through the sole collector. RECR numeric accumulation is withdrawn: its raw

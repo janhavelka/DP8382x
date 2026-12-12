@@ -118,8 +118,8 @@ traffic errors do not imply an MDIO failure; successful MDIO cannot prove clean
 Ethernet traffic or application readiness.
 
 See [independent literals](register-vectors.md#prompt-20-event-and-counter-vectors),
-[source audit](reports/implementation/20-source-review.md) and
-[implementation verification](reports/implementation/20-event-counter-acquisition.md).
+[source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-source-review.md) and
+[implementation verification](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-event-counter-acquisition.md).
 Physical event/counter, Q16 and Q17 measurements remain NOT RUN.
 
 Stage 24 adds BISCR and BICSR1 to the same raw collector. BICSR1 reads alone

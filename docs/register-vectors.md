@@ -3,7 +3,7 @@
 These literal expectations were derived from original **SNLS647I** tables before
 the independent reviewer read the ledger. They are not generated from ledger
 values or vendor macros. See [the original PDF](reference/source/TI-DP83826I-E-SNLS647I.pdf)
-and [source review](reports/implementation/3-source-audit.md). The executing
+and [source review](reference/analysis/dp83826i-core.md). The executing
 [unit suite](../test/test_ledger.py) compares research records with independent
 literals and checks malformed records. It is not a fake driver implementation,
 transport test or hardware result. Future driver tests must reuse these oracles
@@ -153,7 +153,7 @@ Tables 8-19/23/26/28/30/43 yield independent useful extremes:
 
 Original IEEE 802.3-2012 Section Two, printed p732 Table 28B-3, independently
 visually checked; full provenance and mirror limitation are recorded in the
-[source audit](reports/implementation/3-source-audit.md). TI table 8-43 applies
+[source audit](reference/analysis/dp83826i-core.md). TI table 8-43 applies
 the result only to AN's highest common full-duplex technology. Matrix values
 are local PHYCR RX/TX status (`RX=2000`, `TX=1000`). Rows are local ANAR
 pause/asymmetric fields; columns are partner fields.
@@ -171,7 +171,7 @@ result; do not replace invalidity with a claimed successful zero resolution.
 ## Prompt 19 link observation vectors
 
 Independent original-source review: SNLS647I tables 8-19/20/23/24/25/29/34/43 and
-IEEE Table 28B-3, recorded in the [review](reports/implementation/19-source-review.md).
+IEEE Table 28B-3, recorded in the [review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-source-review.md).
 The production ten-read plan executes these literal addresses in two callbacks:
 `R(10), R(01), R(01), R(00), R(04), R(05), R(06), R(19)`;
 then `R(10), R(01)`. Both batches capture PHYSTS before BMSR clears its fault mirror. No production constant derives the test oracle.
@@ -209,7 +209,7 @@ bound, not the completion upper bound; unchanged cached reads consume nothing.
 ### Prompt 20 event and counter vectors
 
 Independently reviewed original SNLS647I tables 8-33/34/36..39/41/44/91 are
-identified in the [stage 20 review](reports/implementation/20-source-review.md).
+identified in the [stage 20 review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-source-review.md).
 The literal default trace is `R(10), R(0F), R(12), R(13), R(14), R(15)` in one
 six-frame transaction. No source is read again to prove an empty interrupt bank.
 
@@ -267,8 +267,8 @@ power-up applicability or an unstated reset edge.
 These literals were derived from the original SNLS647I tables and reviewed
 separately from the integrated JSON. The executing research suite is
 `test/test_diagnostic_ledger.py`; no simulated register operation is claimed as
-driver or hardware evidence. See the [diagnostic review](reports/implementation/4-diagnostic-source-review.md)
-and [event review](reports/implementation/4-event-source-review.md) for original
+driver or hardware evidence. See the [diagnostic review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/4-diagnostic-source-review.md)
+and [event review](reference/analysis/dp83826i-events.md) for original
 table locations, complete access/reset partitions and conflicts.
 
 - Composed from table 8-19, the forced full-duplex MII loopback vectors are BMCR `0x6100` at
@@ -327,8 +327,8 @@ the present tests validate research structure and independently sourced literals
 
 ## Prompt 5 independent power, wake and interface vectors
 
-The [power review](reports/implementation/5-power-source-review.md) and
-[pin review](reports/implementation/5-pin-source-review.md) derive these literals
+The [power review](reference/analysis/dp83826i-power.md) and
+[pin review](reference/analysis/dp83826i-pins.md) derive these literals
 from original SNLS647I pages 15, 26–29, 69–75 and 81–93, plus SNLA266B table 5-5.
 They were checked before ledger integration. Registered
 `test_remaining_ledger.py` independently transcribes every new detailed
@@ -498,7 +498,7 @@ sample to prove reset look-ahead is rechecked at actual submission.
 
 No arithmetic vector establishes controller timing or physical reset domains.
 The source/implementation review and qualification limits are in the
-[stage report](reports/implementation/15-initialize-pcs-reset.md).
+[stage report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/15-initialize-pcs-reset.md).
 
 ## Stage 16 independent reset vectors
 
@@ -551,7 +551,7 @@ becomes 0101 without another BMCR restart. Refusal retains its own flag and wait
 for ordinary AN completion. Timeout/cancel/read-after-effect failure retains
 consumed evidence and possible NP without an extra write. Independent literal
 controller tests prove software traces, not physical Clause 28 handshake or wire
-timing. [The source review](reports/implementation/17-source-review.md) records
+timing. [The source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/17-source-review.md) records
 original evidence and Q10 qualification boundaries.
 
 ## Stage 18 independent forced/crossover vectors

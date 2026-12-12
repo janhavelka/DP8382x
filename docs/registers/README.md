@@ -17,7 +17,7 @@ writes. Each cable-break step belongs to the same ordered procedure, including
 the optional EEE step. `reads` records the separately published MSE observation.
 The standard-library checker runs through `python tools/verify_ledger.py`.
 The Python tests also compare the ledger against original PDF cells when
-PyMuPDF is available. [Research report](../reports/implementation/62-p22-source-subtypes.md)
+PyMuPDF is available. [Research report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/62-p22-source-subtypes.md)
 
 For a wake interrupt-source update, compose RXFS from the owned selector.
 Keep the complete low byte zero, including reserved event lanes [4:2].

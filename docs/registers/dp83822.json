@@ -1540,7 +1540,7 @@
     "registers": "TI SNLS505H, July 2026, sections 4-8, ordering addendum. Archive URL, retrieval, SHA-256 and rights are in docs/reference/source/provenance.json and docs/reference/THIRD_PARTY_NOTICES.md.",
     "supplemental": "TI SNLA253 (Aug 2016), SNLA437A (Oct 2025), SNLA266B (Apr 2025), SNLA261A (Mar 2024), SNLU179 (Aug 2016), SNLA438 (Sep 2023). Each procedure cites the applicable sections or field table. The SNLA328 (Oct 2019) programmable legacy LPI example applies specifically to DP83825I.",
     "cableBreak": "TI SNLA383, Adrian Kam, August 2023, sections 2, 3.1 and 3.2. Read 2026-11-27 from https://www.ti.com/lit/an/snla383/snla383.pdf. Copyright Texas Instruments. Numerical trace in recipes; vendor fixture is separate evidence.",
-    "implementationComparisons": "docs/reference/library-family.md and docs/reports/implementation/62-p22-source-subtypes.md identify exact repositories, revisions, file licenses and review scope. They are comparison evidence only.",
+    "implementationComparisons": "docs/reference/library-family.md and https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/62-p22-source-subtypes.md identify exact repositories, revisions, file licenses and review scope. They are comparison evidence only.",
     "optical": "TI SNLA479, Gerome Cacho, April 2025, tables 1-1/2/5 and 2-1, reviewed 2026-11-27 at https://www.ti.com/lit/pdf/snla479. Copyright Texas Instruments. Used the DP83822 rows for SD, reverse loopback and asymmetric FEF outcomes."
   },
   "registers": [

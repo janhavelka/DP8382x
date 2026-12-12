@@ -2,40 +2,14 @@
 
 Reviewed on **2026-10-26** for exact **DP83826I**, including DP83826IRHBR,
 against [TI SNLS647I](source/TI-DP83826I-E-SNLS647I.pdf), August 2025.
-This is a planning and source-audit checklist. No listed operation, API, CLI,
-test or chip support is implemented by this document. DP83826E and A-generation
-or other family members still require their own comparison and qualification.
+The tables index the complete documented feature families and register summary.
+The [primary ledger](../registers/dp83826i.json) records current access and field
+decisions for 79 detailed entries, 18 opaque recipe records and five
+source-implied EEE associations. The [coverage matrix](../feature-coverage.md)
+records API, CLI, executable tests and physical qualification gates.
 
-The scope is the chip's complete documented software-controllable functionality,
-not only the initial ESP32-P4 RMII/100-full application. Optional activation at
-runtime does not make a documented capability optional implementation scope.
-Each software feature needs a usable public operation, CLI coverage, validation,
-failure/restore tests and a physical qualification row. A generic raw-register
-escape hatch alone does not complete a feature. Hardware-only behavior needs
-accurate configuration/observation documentation, without invented setters.
-
-An unresolved source conflict remains a visible feature gate and research task;
-it is not permission to silently drop the feature or implement guessed behavior.
-Field names and register addresses below are factual navigation aids, not a
-replacement register specification or frozen public API.
-
-Prompts 3–5 have now reconciled all primary-part source rows into the
-[primary ledger](../registers/dp83826i.json) and [coverage matrix](../feature-coverage.md).
-Those records include source conflicts and planned host/fixture acceptance:
-all 79 detailed entries, 18 opaque recipe records and five source-implied EEE
-associations have researched dispositions. This original checklist is
-not a second current numeric map or an implementation-completion claim.
-
-The [extracted public-library catalogues](library-evidence.md) provide additional
-numeric inputs and rejected source behavior. Reconcile them into this inventory
-and the implementation ledger using [EVIDENCE](../prompts/EVIDENCE.md), rather
-than maintaining independent production register maps from vendor headers.
-
-Prompt 3 reconciled the core rows into the authoritative
-[JSON ledger](../registers/dp83826i.json) on 2026-10-28. Its
-[coverage matrix](../feature-coverage.md) names prompt-4/5 owners for every
-remaining feature and recipe offset. This catalogue remains source navigation;
-current numeric/access decisions belong in that ledger and its independent tests.
+See the [public-library catalogues](library-evidence.md) for additional numeric
+comparisons and rejected source behavior. [Evaluating evidence](README.md#evaluating-evidence)
 
 ## Source basis and applicability
 
@@ -68,48 +42,41 @@ current numeric/access decisions belong in that ledger and its independent tests
   datasheet evidence. Public/manufacturer research should record any later
   clarification separately without replacing archived bytes.
 
-## Feature checklist and implementation-stage ownership
+## Documented feature families
 
-All rows start **NOT IMPLEMENTED / NOT QUALIFIED**. Stage numbers refer to the
-[promptset](../prompts/README.md). Prompts 3-8 establish exact evidence and
-contracts; 43-52 add CLI/runner cases, 53-55 review cross-module regressions,
-and 72-73 record applicable physical evidence. Each feature prompt closes its
-own working behavior, tests and documentation. Prompt 36 audits complete primary
-coverage; it is not a catch-all for missing feature implementation.
-
-| Feature family | Complete scope to account for | Exact source | Main stages |
-| --- | --- | --- | --- |
-| Identity and capabilities | Raw IDs, OUI/model/revision, BASIC/ENHANCED distinction, declared exact part vs observable identity, address and capability evidence | 8.5.1.2-4, .25; 8.4.1 | 14, 19 |
-| Standard control | Software PCS reset, forced speed/duplex, negotiation enable/restart, MII isolation and its RMII-clock effect, collision test | 8.5.1.1 | 15-18, 23, 33, 35 |
-| Advertisement and negotiation | All documented 10/100 half/full abilities; selector, pause/asymmetric pause; reject prohibited local ANAR remote-fault bit 13 while preserving partner/status observation; partner abilities, completion and parallel-detection faults | 8.3.1; 8.5.1.1-7, .25 | 17, 19, 37-39 |
-| Next-page exchange | Local next-page/message/code/acknowledge2 settings; partner page, toggle/acknowledgement and page-received evidence; interaction with EEE negotiation | 8.5.1.7-9; 8.3.3.2 | 17, 19-20, 29, 34 |
-| MDI/MDIX | Automatic crossover, robust automatic crossover in forced operation, manual MDI/MDIX, observed pair routing and port-mirror/polarity-swap controls | 8.3.2; 8.5.1.10, .12, .16, .25 | 18-19, 34 |
-| EEE capability/negotiation | Actual DP83826 enable procedure, local/partner ability, bypass configuration, negotiated validity, LPI evidence and wake-error counters using the documented MMD spaces | 8.3.3.1-2; 8.3.11.1; additional EEE register descriptions need source closure | 29, 37-39 |
-| EEE with legacy MAC | Explicit enter/exit TX LPI control, MAC/application synchronization, no transmit while PHY is in LPI, absent PHY frame buffering, cancellation/restore | 8.3.4 | 30, 37-39, 68 |
-| WoL | Magic Packet MAC-address match, Secure-ON password enable/data, CRC gate, enable/disable, pulse length vs level indication, level acknowledgement, wake/status/interrupt routing and error evidence | 8.3.5.1-3; 8.5.1.19, .56-.59, .72-.79; SNLA261A | 31 |
-| PHY power states | Normal operation; active-sleep enable policy and automatic partner-dependent state; explicit IEEE/deep power-down and PLL state, applicable timing, retained configuration and clock effects | 8.3.6.1-3; 8.5.1.1, .17, .22 | 15-16, 28, 37-39 |
-| RMII repeater | Leader/follower and follower/follower arrangements; CRS_DV vs RX_DV selection, configuration validation and observable state; physical two-PHY wiring remains application-owned | 8.3.7; 8.3.10; 8.4.1; 8.5.1.23, .55 | 33, 68 |
-| Clock output | MAC-interface, XI pass-through, PLL/free-running and recovered-clock options where supported by each pin/mode; clock disable/multiplexing and status; reset/power interactions | 8.3.8, 8.3.18; 8.5.1.55-.60 | 32-33 |
-| MII interface | Full 10/100 and half/full operation, CRS/COL/RX_ER behavior, odd-nibble handling, fast RX_DV and full-duplex collision signaling controls | 8.3.9; 8.5.1.10-.11, .17 | 17-18, 33, 37-39 |
-| RMII interface | Leader/follower clock source, MII/RMII selection, revision 1.0/1.2 behavior, follower TX-clock shift, receive elasticity buffer, underflow/overflow observation, CRS_DV/RX_DV output selection | 8.3.10; 8.5.1.23, .55 | 19-20, 33, 37-39 |
-| Management interface | Clause 22 transactions, PHY addressing, preamble/suppression constraints, MDC/MDIO timing; vendor and EEE indirect address/read/write operations; namespace validation | 8.3.11.1-6; 7.6; 8.5.1.13-.14 | 11-14 |
-| 100BASE-TX data path | Coding/scrambling/NRZI/MLT-3 and receive processing are hardware; account for exposed scrambler bypass, error detection, signal/descrambler status and analog controls rather than invent software encoding APIs | 8.3.12.1-2; 8.5.1.11, .16-.17, .61-.65 | 19-20, 34-35 |
-| 10BASE-Te data path | Required VOD_CFG3 initialization; receiver threshold/squelch and gain controls, NLP transmit control, jabber enable/disable/status, polarity evidence and preamble-length mode | 8.3.13.1-4; 8.5.1.26, .33, .63, .65 | 17-19, 34-35 |
-| All loopback modes | MII, PCS input/output, digital, analog and reverse/far-end; exact 10/100 restrictions, termination, required companion writes, far-end FIFO depth and 100-Mbit transmit-during-MII-loopback option | 8.3.14.1-6; 8.5.1.1, .17, .22 | 23 |
-| BIST/PRBS | Generator/checker disabled, single-packet generation, checker-only and continuous combined modes; packet length/IPG, generator active, lock/sync loss, count mode and explicit counter latch/clear acquisition | 8.3.15; 8.5.1.22, .27-.28 | 24 |
-| Cable diagnostics | Manual start and hardware autorun-on-link-down configuration; done/fail; A/B transmit and cross/same-pair capture; segment, averaging, DC-removal and shadow/threshold/pulse controls; available peak position/amplitude/polarity/cross evidence; calibrated distance/fault interpretation | 8.3.16.1; 8.5.1.10, .29, .36-.53 | 25-26 |
-| Fast Link Drop | Supported MII conditions: RX error, MLT-3 error, low-SNR threshold, energy loss and descrambler-loss mechanisms; window/count/threshold settings, latched cause and mode limitations | 8.3.17; 8.4.1.1; 8.5.1.12, .15, .34-.35 | 19-20, 34 |
-| Link-loss recovery | Explicit hardware link-loss-recovery control and semantics, distinct from application retry/reset policy; source interpretation and compatible FLD settings | 8.5.1.10 | 18, 34 |
-| LED presentation | Every documented source choice for each LED, activity/error/link-loss/LPI indications, common blink rate/stretch bypass, per-LED polarity and forced-drive value/enable | 8.3.18; 8.5.1.24-.25, .31, .67, .71 | 32 |
-| Pin multiplexing | LED/GPIO constant output, WoL, interrupt, TX_ER/COL/CRS and supported clock routing; pin-specific restrictions and clock-vs-LED ownership | 8.3.18; 8.5.1.55-.60 | 27, 31-33 |
-| Interrupts | Global/output enable and polarity, software test interrupt, all MISR1/MISR2 sources and enables, read-clear collection, shared WoL/polarity source selection and deferred service | 8.5.1.17-.19, .73 | 20, 27 |
-| Status/counters | Current and latched link, speed/duplex, signal/descrambler, receive error, false carrier, polarity, remote fault, jabber, MDI routing, page/IRQ state and physical error counters; validity and destructive-read ownership | 8.5.1.2, .7, .15-.16, .18-.21, .23, .25-.28, .73 | 19-21, 34 |
-| Signal quality | Raw mean-square-error observation and source-supported SNR/quality interpretation; resolve address/scaling conflict before claiming derived units | 8.5.1.54; SNLA423A 2.3.3 | 34 |
-| Compliance stimulus | Documented 10BASE-Te pattern selections, 100BASE-TX zero-run patterns, enable/reconfigure/disable sequences, forced-mode prerequisites and cleanup; fixture ownership separate from normal traffic | 8.5.1.32; SNLA266B section 5 | 23, 35, 51, 73 |
-| Analog and MAC output controls | Documented MDI/MDIX transmit-amplitude components, 10-Mbit termination controls, receive comparator/gain, MAC slew/impedance controls and supported combinations; no arbitrary reserved-bit tuning | 8.5.1.55, .61-.65, .68 | 35, 51, 73 |
-| Timing and compatibility controls | Minimum IPG control, extended full-duplex behavior with forced link partners, RX_ER during idle, odd-nibble handling and mode-specific compatibility behavior | 8.5.1.10-.11, .66 | 17-18, 33, 35 |
-| Reset and strap evidence | BMCR PCS reset vs PHYRCR hard reset vs restart, external reset/POR, all loaded strap values and decoded state, POR-only straps, exact reapplication and observation | 8.4.1.1-2; 8.5.1.1, .30, .69-.70; 7.6 | 14-16, 33 |
-| Resistor calibration contingency | CDCR calibration-enable observation and the documented deassert/hard-reset response, as an explicit admitted operation with restoration, never an unbounded automatic recovery loop | 8.5.1.29 | 15-16, 25, 35 |
+| Feature family | Complete scope to account for | Exact source |
+| --- | --- | --- |
+| Identity and capabilities | Raw IDs, OUI/model/revision, BASIC/ENHANCED distinction, declared exact part vs observable identity, address and capability evidence | 8.5.1.2-4, .25; 8.4.1 |
+| Standard control | Software PCS reset, forced speed/duplex, negotiation enable/restart, MII isolation and its RMII-clock effect, collision test | 8.5.1.1 |
+| Advertisement and negotiation | All documented 10/100 half/full abilities; selector, pause/asymmetric pause; reject prohibited local ANAR remote-fault bit 13 while preserving partner/status observation; partner abilities, completion and parallel-detection faults | 8.3.1; 8.5.1.1-7, .25 |
+| Next-page exchange | Local next-page/message/code/acknowledge2 settings; partner page, toggle/acknowledgement and page-received evidence; interaction with EEE negotiation | 8.5.1.7-9; 8.3.3.2 |
+| MDI/MDIX | Automatic crossover, robust automatic crossover in forced operation, manual MDI/MDIX, observed pair routing and port-mirror/polarity-swap controls | 8.3.2; 8.5.1.10, .12, .16, .25 |
+| EEE capability/negotiation | Actual DP83826 enable procedure, local/partner ability, bypass configuration, negotiated validity, LPI evidence and wake-error counters using the documented MMD spaces | 8.3.3.1-2; 8.3.11.1; additional EEE register descriptions need source closure |
+| EEE with legacy MAC | Explicit enter/exit TX LPI control, MAC/application synchronization, no transmit while PHY is in LPI, absent PHY frame buffering, cancellation/restore | 8.3.4 |
+| WoL | Magic Packet MAC-address match, Secure-ON password enable/data, CRC gate, enable/disable, pulse length vs level indication, level acknowledgement, wake/status/interrupt routing and error evidence | 8.3.5.1-3; 8.5.1.19, .56-.59, .72-.79; SNLA261A |
+| PHY power states | Normal operation; active-sleep enable policy and automatic partner-dependent state; explicit IEEE/deep power-down and PLL state, applicable timing, retained configuration and clock effects | 8.3.6.1-3; 8.5.1.1, .17, .22 |
+| RMII repeater | Leader/follower and follower/follower arrangements; CRS_DV vs RX_DV selection, configuration validation and observable state; physical two-PHY wiring remains application-owned | 8.3.7; 8.3.10; 8.4.1; 8.5.1.23, .55 |
+| Clock output | MAC-interface, XI pass-through, PLL/free-running and recovered-clock options where supported by each pin/mode; clock disable/multiplexing and status; reset/power interactions | 8.3.8, 8.3.18; 8.5.1.55-.60 |
+| MII interface | Full 10/100 and half/full operation, CRS/COL/RX_ER behavior, odd-nibble handling, fast RX_DV and full-duplex collision signaling controls | 8.3.9; 8.5.1.10-.11, .17 |
+| RMII interface | Leader/follower clock source, MII/RMII selection, revision 1.0/1.2 behavior, follower TX-clock shift, receive elasticity buffer, underflow/overflow observation, CRS_DV/RX_DV output selection | 8.3.10; 8.5.1.23, .55 |
+| Management interface | Clause 22 transactions, PHY addressing, preamble/suppression constraints, MDC/MDIO timing; vendor and EEE indirect address/read/write operations; namespace validation | 8.3.11.1-6; 7.6; 8.5.1.13-.14 |
+| 100BASE-TX data path | Coding/scrambling/NRZI/MLT-3 and receive processing are hardware; account for exposed scrambler bypass, error detection, signal/descrambler status and analog controls rather than invent software encoding APIs | 8.3.12.1-2; 8.5.1.11, .16-.17, .61-.65 |
+| 10BASE-Te data path | Required VOD_CFG3 initialization; receiver threshold/squelch and gain controls, NLP transmit control, jabber enable/disable/status, polarity evidence and preamble-length mode | 8.3.13.1-4; 8.5.1.26, .33, .63, .65 |
+| All loopback modes | MII, PCS input/output, digital, analog and reverse/far-end; exact 10/100 restrictions, termination, required companion writes, far-end FIFO depth and 100-Mbit transmit-during-MII-loopback option | 8.3.14.1-6; 8.5.1.1, .17, .22 |
+| BIST/PRBS | Generator/checker disabled, single-packet generation, checker-only and continuous combined modes; packet length/IPG, generator active, lock/sync loss, count mode and explicit counter latch/clear acquisition | 8.3.15; 8.5.1.22, .27-.28 |
+| Cable diagnostics | Manual start and hardware autorun-on-link-down configuration; done/fail; A/B transmit and cross/same-pair capture; segment, averaging, DC-removal and shadow/threshold/pulse controls; available peak position/amplitude/polarity/cross evidence; calibrated distance/fault interpretation | 8.3.16.1; 8.5.1.10, .29, .36-.53 |
+| Fast Link Drop | Supported MII conditions: RX error, MLT-3 error, low-SNR threshold, energy loss and descrambler-loss mechanisms; window/count/threshold settings, latched cause and mode limitations | 8.3.17; 8.4.1.1; 8.5.1.12, .15, .34-.35 |
+| Link-loss recovery | Explicit hardware link-loss-recovery control and semantics, distinct from application retry/reset policy; source interpretation and compatible FLD settings | 8.5.1.10 |
+| LED presentation | Every documented source choice for each LED, activity/error/link-loss/LPI indications, common blink rate/stretch bypass, per-LED polarity and forced-drive value/enable | 8.3.18; 8.5.1.24-.25, .31, .67, .71 |
+| Pin multiplexing | LED/GPIO constant output, WoL, interrupt, TX_ER/COL/CRS and supported clock routing; pin-specific restrictions and clock-vs-LED ownership | 8.3.18; 8.5.1.55-.60 |
+| Interrupts | Global/output enable and polarity, software test interrupt, all MISR1/MISR2 sources and enables, read-clear collection, shared WoL/polarity source selection and deferred service | 8.5.1.17-.19, .73 |
+| Status/counters | Current and latched link, speed/duplex, signal/descrambler, receive error, false carrier, polarity, remote fault, jabber, MDI routing, page/IRQ state and physical error counters; validity and destructive-read ownership | 8.5.1.2, .7, .15-.16, .18-.21, .23, .25-.28, .73 |
+| Signal quality | Raw mean-square-error observation and source-supported SNR/quality interpretation; resolve address/scaling conflict before claiming derived units | 8.5.1.54; SNLA423A 2.3.3 |
+| Compliance stimulus | Documented 10BASE-Te pattern selections, 100BASE-TX zero-run patterns, enable/reconfigure/disable sequences, forced-mode prerequisites and cleanup; fixture ownership separate from normal traffic | 8.5.1.32; SNLA266B section 5 |
+| Analog and MAC output controls | Documented MDI/MDIX transmit-amplitude components, 10-Mbit termination controls, receive comparator/gain, MAC slew/impedance controls and supported combinations; no arbitrary reserved-bit tuning | 8.5.1.55, .61-.65, .68 |
+| Timing and compatibility controls | Minimum IPG control, extended full-duplex behavior with forced link partners, RX_ER during idle, odd-nibble handling and mode-specific compatibility behavior | 8.5.1.10-.11, .66 |
+| Reset and strap evidence | BMCR PCS reset vs PHYRCR hard reset vs restart, external reset/POR, all loaded strap values and decoded state, POR-only straps, exact reapplication and observation | 8.4.1.1-2; 8.5.1.1, .30, .69-.70; 7.6 |
+| Resistor calibration contingency | CDCR calibration-enable observation and the documented deassert/hard-reset response, as an explicit admitted operation with restoration, never an unbounded automatic recovery loop | 8.5.1.29 |
 
 MISR1 covers link quality, energy detect, link, speed, duplex, negotiation
 completion, false-carrier half-full and receive-error half-full events. MISR2
@@ -245,17 +212,16 @@ documented chip function.
 | Feature/source | Addresses beyond the main catalogue | Required treatment |
 | --- | --- | --- |
 | EEE initialization, 8.3.3.1, page 26 | Vendor offsets `0x04D1`, `0x04D3`, `0x04DF`, `0x033E`, `0x033F`, `0x0123`, `0x031B`, `0x0466`, `0x04CF`, `0x0416`, `0x04F5`, `0x04E0`, `0x031F`, `0x04F4`; the recipe also names EEE address `0x203C` and already catalogued `0x001F`, `0x0308`, `0x0000` | Audit the entire ordered recipe, hard-reset/negotiation effects, register namespaces, restoration and every failure boundary. Do not expose undocumented internal fields as freely tunable settings. |
-| EEE control/status, 8.3.3.2 and 8.3.11.1 | Printed MMD 3 addresses `0x1001`, `0x1014`, `0x1016`; printed MMD 7 addresses `0x203C`, `0x203D`; vendor DEVAD 31 `0x04D1` (EEECFG3). Exact tuples are selected source-implied under D2; physical Q1 remains open | Preserve the printed namespace/address separately from verified wire offsets. The cited DP83826 sections identify these EEE addresses but do not prove an alias translation or provide a complete detailed field catalogue; close this from exact applicable official evidence. Never convert them to vendor offsets or native Clause 45 merely by name. |
-| Legacy-MAC LPI, 8.3.4 | Vendor `0x04D1` control fields; printed MMD 7 address `0x203C`, mapped by the explicit source-implied D2 association under Q1 | Typed enter/exit and enable/advertise procedures need explicit application/MAC coordination. No PHY TX buffering is available in LPI. |
+| EEE control/status, 8.3.3.2 and 8.3.11.1 | Printed MMD 3 addresses `0x1001`, `0x1014`, `0x1016`; printed MMD 7 addresses `0x203C`, `0x203D`; vendor DEVAD 31 `0x04D1` (EEECFG3). The selected tuples are source-implied and physical Q1 remains open | Preserve the printed namespace/address separately from verified wire offsets. The cited DP83826 sections identify these EEE addresses but do not prove an alias translation or provide a complete detailed field catalogue; close this from exact applicable official evidence. Never convert them to vendor offsets or native Clause 45 merely by name. |
+| Legacy-MAC LPI, 8.3.4 | Vendor `0x04D1` control fields and printed MMD 7 address `0x203C`, mapped by the explicit source-implied association under Q1 | Typed enter/exit and enable/advertise procedures need explicit application/MAC coordination. No PHY TX buffering is available in LPI. |
 | Deep power-down, 8.3.6.3 | Vendor `0x0428`, bit 2, followed by IEEE power-down | Resolve relationship to PHYSCR PLL-disable and define exit/clock restoration before implementing. |
 | Digital loopback, 8.3.14.4; SNLA423A 2.5 | Vendor `0x0122`, `0x0123`, `0x0130` in addition to the base loopback/reset registers | Allow only the sourced loopback preparation values/ordering, validate speed/mode, and reconcile overlap with the EEE recipe at `0x0123`. |
 | Compliance stimulus, 8.5.1.32 | Vendor `0x0428`, bits 4/5; COMPT `0x0027` bit 4 is used by prose despite being grouped as reserved in its table | Resolve and implement exact enable/reconfigure/stop procedure; normal low-level RMW must not automatically authorize these reserved-field exceptions. |
 | Signal quality, SNLA423A 2.3.3 | `0x0225` in the app note vs `0x0218` in SNLS647I | Conflict requiring clarification, not two automatically equivalent APIs. Record raw evidence and withhold derived SNR until address/scaling are resolved. |
 
 The bare address `0x203C` in the EEE recipe is insufficient to select DEVAD;
-section 8.3.3.2 supplies the printed MMD 7 association, not a proved wire-offset translation. A future implementation must check
-the exact host/MMD access convention, including any vendor tooling translation,
-instead of interpreting the printed hexadecimal number as a Clause 22 address.
+Section 8.3.3.2 supplies the printed MMD 7 association. Confirm the selected
+wire offset and any vendor tooling translation in the [Q1 wire probe](../hardware-validation.md#q1-wire-probe-and-peer-trial).
 
 ## Source conflicts and limitations requiring explicit closure
 
@@ -295,9 +261,7 @@ instead of interpreting the printed hexadecimal number as a Clause 22 address.
     bit-mask flag does not establish custom pattern matching on DP83826; SNLA261A
     explicitly excludes that feature.
 
-## Corrections from the prompt audit
-
-The correctness review adds these specific constraints to the source ledger:
+## Source interpretations
 
 - **W0C and mixed registers:** SNLS647I table 8-18 defines W0C/W1S. RXFCFG1
   bit 11 is W0C (table 8-90): zero acknowledges level indication. Unrelated
@@ -314,20 +278,20 @@ The correctness review adds these specific constraints to the source ledger:
   speed-dependent BMCR table 8-19: BISCR[4:0]=00100 at 100BASE-TX and 00001 at
   10BASE-Te. Use the detailed definition absent stronger exact-part evidence and
   retain the discrepancy plus independent vectors for both speeds.
-- **EEE wire mapping is source-implied, physically open:** D2 selects only the
-  five explicit tuples recorded in the ledger from SNLS638C low-offset text,
+- **EEE wire mapping is source-implied, physically open:** The ledger selects
+  five explicit tuples from SNLS638C low-offset text,
   SNLS505H's worked trace and exact-part DEVAD associations. Keep the conflicting
   full-number notation and Q1; there is no generic digit-stripping rule. Before
   initialization require whole-word capability 0002 and, after reset, advertisement
   readback 0002. Status/counter belong to the collector. No exact-part trace was found.
-- **TDR derived recipe:** D3 selects SNLA428's six transmit-A runs, retaining the
+- **TDR derived recipe:** The driver uses SNLA428's six transmit-A runs, retaining the
   distinct datasheet raw tuning. The additional 0411 recipe-only row and shared 0416
   actions have no general read/restore permission. Q7 qualification remains open;
   matching-row interpretation and whole-word peak classification never imply pairB.
-- **Forced mode and compliance:** D4 uses coherent BMCR/current-link with the
+- **Forced mode and compliance:** The driver uses coherent BMCR/current-link with the
   extended-duplex exception, retaining raw PHYSTS questions under Q11. All 14 exact
-  COMPT10M actions are eligible; the opaque 100M branch stays gated. D8 keeps
-  next-page intent transient, never part of ordinary persistent advertisement.
+  COMPT10M actions are eligible. The opaque 100M branch stays gated. Next-page
+  intent is transient and excluded from ordinary persistent advertisement.
 
 ## Corrections from public-library extraction
 
@@ -347,23 +311,12 @@ record exact source locations and independent datasheet comparisons:
   `0xFF` and half-full `0x7F`. Preserve the raw sample and record this conflict;
   do not invent counter width, overflow or saturation semantics.
 
-## Hardware-only scope and closure rule
+## Hardware-only scope
 
 BASIC/ENHANCED pinout selection, oscillator/crystal and board wiring, voltages,
 magnetics, physical strap resistor choices and their sample timing are hardware
 properties. The library can validate declared configuration, read documented strap
 state and expose software-overridable controls; it cannot change a POR-only strap
 by pretending to perform a register write. Strap1/Strap6 resampling limits remain
-part of the reset contract. DP83826I has MII/RMII, not RGMII; later DP83822 support
-must independently include its documented RGMII capabilities.
-
-Full coverage requires every feature row and every non-reserved field to map to
-maintained source evidence, a public operation/value, allowed states, timing and
-ownership rules, CLI help/dispatcher, host failure tests, runner cases and a
-physical evidence status. Record hardware-only, truly absent and source-blocked
-items explicitly. A first-board wiring limitation may block physical testing or
-that board's activation, but cannot remove the generic software capability.
-
-The catalogue itself proves coverage of the archived document's listed addresses,
-not correctness of a driver, current silicon clarification, electrical compliance
-or support for another part. Implementation and qualification remain future work.
+part of the reset contract. DP83826I supports MII and RMII. DP83822 has separate
+[RGMII admission rules](../variants.md#dp83822-declaration-and-medium).

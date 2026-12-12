@@ -25,7 +25,6 @@ Run maintenance checks from the development checkout. The portable core
 requires only CMake, a build tool and a C++17 compiler. Tests default to OFF.
 Git, Python, Doxygen and sibling projects are optional for ordinary consumers.
 The supported paths are portable CMake and native ESP-IDF on ESP32-P4.
-PlatformIO is unsupported in this execution.
 
 | Changed inputs | Check from the repository root |
 | --- | --- |
@@ -37,7 +36,7 @@ PlatformIO is unsupported in this execution.
 | Exported files or install rules | Run the [source archive and relocated install checks](docs/packaging.md#source-archive-and-version). |
 | Console protocol, runners or artifacts | Use the [runner guide](docs/hil-runner.md) for offline preparation and replay. Fixture activity requires authorization for the identified equipment and action. |
 
-Use the [CI policy](AGENTS.md#verification-and-ci). The
-[recorded checkpoint](docs/reports/implementation/71-ci-checkpoint.md#phase-d-final-verification)
-covers its exact commit. Local checks, native image links, CI and physical
-observations each have their own results.
+Follow the [CI policy](AGENTS.md#verification-and-ci) and check the
+[hosted workflow](https://github.com/janhavelka/DP8382x/actions/workflows/ci.yml)
+for the exact tested commit. Track source and physical gates in the
+[qualification record](docs/qualification.md).

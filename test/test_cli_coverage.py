@@ -350,8 +350,9 @@ class CliCoverageTests(unittest.TestCase):
         exact = self.matrix.split("### DP83825I procedures\n", 1)[1].split("\n### ", 1)[0]
         for line in exact.splitlines():
             if line.startswith("| `"):
-                registration, = quoted(line.split("|")[4])
-                self.assertIn(registration, names)
+                registrations = quoted(line.split("|")[4])
+                self.assertTrue(registrations, line)
+                self.assertLessEqual(registrations, names, line)
         for row in self.a_rows(self.matrix, "Procedures").values():
             stem, = quoted(row[4])
             for grade in ("ai", "ae"):

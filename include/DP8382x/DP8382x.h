@@ -5,6 +5,44 @@
 #include <DP8382x/Config.h>
 #include <DP8382x/Dp83822Cable.h>
 
+/**
+ * @mainpage DP8382x C++ API
+ *
+ * DP8382x provides a portable C++17 driver for selected TI Ethernet PHYs and
+ * an ESP-IDF v6.1 adapter for the ESP32-P4 Ethernet MAC.
+ *
+ * @section portable_api Portable driver
+ *
+ * Supply a @ref DP8382x::Config with the board's exact variant, MDIO address,
+ * interface, medium, and @ref DP8382x::Transport callbacks. The application owns
+ * hardware readiness, scheduling and retries. Serialize every access to the
+ * driver instance and give complete MDIO batches exclusive controller access.
+ *
+ * 1. Bind the configuration with @ref DP8382x::DP8382x::bind "bind()".
+ * 2. Once the board is ready, call
+ *    @ref DP8382x::DP8382x::startInitialize "startInitialize()" with a finite
+ *    @ref DP8382x::OperationBudget. Save the token when the call returns IN_PROGRESS.
+ * 3. Advance the operation with @ref DP8382x::DP8382x::pollOperation "pollOperation()"
+ *    until it reaches a terminal result. The application schedules each poll.
+ * 4. Collect the @ref DP8382x::OperationResult with
+ *    @ref DP8382x::DP8382x::takeResult "takeResult()". Supply
+ *    @ref DP8382x::OperationResultOutputs to copy selected feature evidence.
+ *    Resolve any reported cleanup obligation before admitting conflicting work.
+ *
+ * @ref DP8382x::LinkSnapshot, @ref DP8382x::SettingsSnapshot and
+ * @ref DP8382x::HealthSnapshot describe distinct evidence. Snapshot getters
+ * copy cached values without MDIO or clock access. Check validity and
+ * freshness before applying your application's readiness policy.
+ *
+ * @section esp_idf_api Native ESP-IDF adapter
+ *
+ * Use @ref DP8382x::EspIdf::PhyConfig and @ref DP8382x::EspIdf::Phy to manage
+ * board readiness, framework installation, stopped configuration and link
+ * publication. The ESP32-P4 adapter admits MII and RMII profiles. Installed
+ * resources and borrowed callback contexts must survive terminal retirement
+ * until system restart on the pinned SDK.
+ */
+
 /// @brief Portable PHY driver and copied transport observations.
 namespace DP8382x {
 

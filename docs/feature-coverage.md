@@ -1,198 +1,85 @@
 # DP8382x feature coverage
 
-The [software admission table](variants.md#software-admission) identifies
-the exact grades, revisions, interfaces and media. The procedure rows give
-the implemented routes, executing tests and remaining gates. Follow the
-[hardware validation guide](hardware-validation.md) for controlled stimulus
-and measurement. Terminal feature evidence in the procedure rows is delivered
-through caller-selected destinations in the [operation contract](api-contracts.md#operation-acceptance-scenarios-and-examples).
-The reports preserve dated results for specific revisions.
+The [software admission table](variants.md#software-admission) identifies the
+exact grades, revisions, interfaces and media. The procedure rows map each
+admitted route to executing tests and open source or fixture requirements.
+The caller selects destinations for terminal feature evidence when it takes
+the operation result. [Operation contract](api-contracts.md#operation-acceptance-scenarios-and-examples)
+
+## Reading the evidence
 
 - **Implemented.** Typed procedures own programming, readback and partial
-  effects. For example, the original DP83826I/E EEE procedure owns the
-  initialization recipe and collector. Q1 still requires a wire decode and
-  a separate partner trial. [Q1 procedure](hardware-validation.md#q1-wire-probe-and-peer-trial)
-- **Inapplicable to the silicon or medium.** SNLS505H section 4 limits FX to
-  DP83822IF/HF. Section 7.4.6 excludes autonegotiation on FX.
-  [Optical profiles](#dp83822if-and-dp83822hf-optical-operation)
-- **Hardware-only.** Strap states are sampled from board inputs and retained
-  for identity and policy checks. A-generation FLD programming has its own
-  verified register path. Strap11 and the register setting require separate
-  measurement for the unresolved EMC guidance. [A-generation scope](variants.md#a-generation-software-scope)
-- **Source-blocked.** DP83825I has implemented RMII copper procedures and
-  open interrupt/calibration/DSP requirements. For DP83822, FX on RGMII
-  remains an open applicability question. [DP83825I procedure map](#dp83825i-procedures),
-  [DP83822 source decisions](#dp83822-reset-and-source-dispositions)
-- **Outside the PHY.** MAC and DMA, IP and EtherCAT protocol readiness, servo
-  timing and board power delivery belong to their owners. [Layer responsibilities](architecture.md#layer-responsibilities)
+  effects. Original DP83826I/E EEE has a host-tested recipe and collector.
+  Q1 also requires a wire decode and a separate partner trial. [Q1 procedure](hardware-validation.md#q1-wire-probe-and-peer-trial)
+- **Applicability.** SNLS505H sections 4 and 7.4.6 restrict FX to DP83822IF/HF
+  and forced link. FX over RGMII remains an open applicability question. [Optical profiles](#dp83822if-and-dp83822hf-optical-operation)
+- **Hardware evidence.** The driver captures strap states from board inputs.
+  A-generation FLD register programming has a verified software path. Strap11
+  and the register setting require separate EMC measurements. [A-generation scope](variants.md#a-generation-software-scope)
+- **Source gates.** Open needs apply to specific branches. DP83825I has tested
+  RMII copper procedures and open interrupt, calibration and DSP requirements.
+  [DP83825I procedure map](#dp83825i-procedures) · [DP83822 source decisions](#dp83822-reset-and-source-dispositions)
+- **Application responsibilities.** MAC and DMA, IP and EtherCAT protocol
+  readiness, servo timing and board power delivery belong to their owners. [Architecture](architecture.md#layer-responsibilities)
 
-Twelve `p22_identity_*` tests cover each DP83822I/H/IF/HF declaration on
-copper MII, RMII and RGMII. The portable identity probe accepts revision 0
-and preserves partial and rejected reads. Each row checks the live strap
-capture, all eight transfer failure positions, late completion and failed
-release. For all four grades, `p22_straps` exercises the offline decoder
-against all 32 copper addresses, the reset defaults, per-pin encodings and
-reserved or incomplete captures. `p22_startup` checks the live CR2 medium,
-board and latch agreement, reset words, and readiness. Twelve `p22_copper_*` rows exercise
-forced and negotiated profiles, 10BASE-Te, crossover and fast link drop.
-`p22_link` and `p22_collector` exercise link flaps, counter saturation and
-interrupt service across the same twelve declarations. An IRQ policy
-installation writes its masks after readback while delivery is disabled.
-A consuming read withdraws confidence in the installed enable byte. [DP83822 implementation record](reports/implementation/63-p22-copper-core.md)
+## DP83826I and DP83826E
 
-The DP83822 `mac-interface` and `clock-phase` procedures use the cooperative
-boot transition and synchronous interface owner on all four copper grades.
-`p22_clock` and `p22_collector` cover W1S phase actions, shift polarity,
-clock muxes, RMII recipe ordering and replay. The interface campaigns run on
-the compiled host fixture. Pin timing and optical qualification remain open.
-[Procedure and physical limits](interface-clock.md)
+The [primary ledger](registers/dp83826i.json) accounts for 35 feature families,
+79 detailed registers, 18 opaque recipe records, and five source-implied
+printed EEE associations. Its 52 procedure contracts have API, CLI, test and
+fixture assignments. The matrix applies to exact DP83826I. BASIC and ENHANCED
+are operating modes. The rows name any interface restrictions. DP83826E shares its
+register map, 10BASE-Te sequence and prohibition on local remote-fault
+advertisement. E regressions use their own declared bindings. The original I/E
+parts share the remaining deep-power, pin and electrical source gates. [Shared silicon evidence](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/56-e-support.md#shared-silicon-record)
 
-The DP83826AI/AE software covers the 21 procedures assigned to prompt 58.
-The exact IDs, grade-specific executing tests and limits are in the
-[implementation record](reports/implementation/58-a-core-link.md). Prompt 59
-adds 31 diagnostic and optional procedures. The A matrix below records per-grade
-checks, exclusions and the remaining physical qualification.
+Use the ledger fields' `legal`, `prohibited`, `access` and `validity` records
+together with procedure prerequisites and gates. Ranges give unshifted
+encodings and exclude prohibited values. Entry IDs in this matrix join to
+the ledger. The historical research, core and related IDs in the evidence
+column correspond to assignment metadata in that ledger.
 
-DP83826E shares the original I register map, including the 10BASE-Te sequence
-and the prohibition on local remote-fault advertisement. The primary matrix
-below remains the I evidence. The E regressions run with their own declared
-bindings. Deep-power exit, unresolved pin and electrical procedures and
-physical measurements retain the gates recorded by their owners.
-[DP83826E qualification](reports/implementation/56-e-support.md)
+The driver supports restricted direct and indirect access, mixed-register
+updates and a single collector. Initialization owns mandatory VOD verification
+and persistent replay. HARD, RESTART and external-reset/POR reconciliation
+retain the controller quiet floor and partial effects. Negotiated profiles,
+typed next pages and forced controls share configuration and replay. Live link
+observation retains forced, pause and change evidence, and typed event reads
+retain partial samples. FCSCR accumulation is source-qualified. RECR and RMII
+derived interpretations remain gated. Passive health, configuration verification
+and explicit reconciliation use the shared operation slot. An owner schedules
+restoration as a separate finite operation. [API contracts](api-contracts.md) · [Access effects](side-effect-access.md) · [Link observation](link-observation.md) · [Event counters](event-counters.md) · [Reconciliation](reconciliation.md)
 
-The [transaction ownership test map](reports/implementation/53-regression-transaction-ownership.md)
-ties the indirect-access, reset, calibration, EEE, link and configuration rows to
-named CTests. The installed-adapter cases cover reentry at each of the four
-read, four write and five masked-update frame boundaries. They record the SDK
-cache and possible MAC effects separately from the MDIO trace.
-The pinned `native_start_callback_ownership` suite checks that a single owner
-start admits at most one AN restart and one initial link observation, including
-when another task calls back during start.
+The native adapter shares the core operations and collector. Pinned-driver
+tests exercise separate SDK cache and MAC effects, cross-owner batch
+exclusion, raw invalidation, reconciliation, and typed MAC and PHY flow
+control. They cover reentry at the boundary of each of the four read, four
+write and five masked-update frames. The `native_start_callback_ownership`
+suite checks at most one AN restart and one initial link observation per
+owner start, including a callback from another task. Lifecycle tests cover
+fine and coarse reset timing, retained events, and separate cancellation
+and restoration tokens. The adapter retains installed resources, with reusable
+teardown tracked as a separate SDK gate. [Native adapter](esp-idf.md)
 
-The [lifecycle regression tests](reports/implementation/54-regression-lifecycle-deadlines.md)
-exercise reset readiness and admission on fine and coarse clocks, retained
-event evidence, and separate cancellation and restoration tokens through the CLI.
-
-The [P4 application owner](../examples/esp_idf/owner/README.md) consumes the
-verified configuration, management-health and resolved-link evidence from
-these features to admit sessions. Its host and SDK verification is recorded
-in the [prompt 41 report](reports/implementation/41-owner-admission-example.md).
-Its [raw frame handoff](reports/implementation/42-owner-frame-boundary.md)
-uses that admission decision for each submission. Chip register coverage is unchanged.
-
-The [hardware validation case table](hardware-validation.md#case-table) maps
-identity, initialization, reset, profile, link and 10BASE-Te evidence to
-executable campaign cases. Host transcripts and injected serial tests
-establish software behavior. Physical case evidence remains open.
-The [finite soak](hil-runner.md#finite-soak) repeats an admitted case through
-the same owner and verifies per-iteration evidence after interruption.
-The feature procedure rows below name their executable
-[diagnostic and control cases](hardware-validation.md#feature-fixtures).
-Raw collector and independent instrument requirements remain in that guide.
-The [physical decision cases](hardware-validation.md#exact-part-decision-cases)
-specify the outstanding measurements for EEE and forced LPI (Q1/Q2), wake
-configuration and acknowledgement (Q3), the LEDCR alias (Q4), PHY power
-(Q6), cable diagnostics and loopback (Q7/Q8), interrupt configuration
-(Q9), LED0 (Q12), the destructive counter and RMII collector (Q16/Q17),
-FLD straps (Q18) and compliance sessions (Q19). Each is **BLOCKED / NOT RUN**
-on hardware. The separate [fixture tables](hardware-validation.md#feature-fixtures)
-retain each implemented selector's applicable part, equipment and limits.
-
-This matrix summarizes the [authoritative ledger](registers/dp83826i.json),
-without duplicating its numeric map. All 35 families have complete source
-dispositions. All 79 detailed entries, 18 opaque recipe records and five
-source-implied printed EEE associations are accounted for; no research row is PENDING.
-The 52 procedure contracts have explicit API/CLI/test ownership and host/fixture plans.
-
-Research COMPLETE includes selected interpretations and unresolved source gates.
-Software implementation is PARTIAL: prompts 11–13 provide the
-[restricted direct/indirect subset](direct-access.md), complete named catalog,
-[collector and mixed-register updates](side-effect-access.md), with executing
-host tests. Raw access and low-level capture do not complete typed features.
-Prompt 14 completes [identity admission and foundational capabilities](identity.md)
-with independent host tests. Prompt 15 completes [NONE/PCS initialization](initialization.md),
-mandatory VOD verification and retained restoration. Prompt 16 completes HARD/RESTART, persistent quiet floors and external-reset/POR
-reconciliation. Prompt 17 completes [negotiated profiles and typed next pages](negotiation.md),
-with shared replay and partial-evidence tests. Prompt 18 completes [forced and coupled controls](forced-settings.md) through
-the same configuration/replay path. Prompt 19 completes [live/cached link observation](link-observation.md)
-with ten-read consistency, forced/pause qualification and retained change evidence.
-Prompt 20 completes [typed events/counters](event-counters.md), per-source partial
-history and source-qualified FCSCR accumulation. RECR/RMII derived interpretations
-remain gated. Prompt 21 completes [passive health](health.md), with separate
-managed transaction counts, state projection and retained error evidence. There
-is no stage-21 silicon procedure: health is library policy. Prompt 22 adds
-[explicit verification and reconciliation](reconciliation.md), reusing the
-existing initialization/configuration procedures without another restoration
-ledger or automatic recovery. Prompt 23 completes [loopback sessions](loopback.md):
-all four ledger procedures use one bounded operation/collector/restoration owner,
-with independent host tests. Stages 24-35 implement the admitted typed procedures
-described below. Source-gated branches remain incomplete. Prompt 37 adds a real
-P4 SDK fixture link and native host tests for the [current adapter subset](esp-idf.md);
-hardware qualification is NOT RUN. Ledger tests establish their own research layer.
-
-Prompt 38 maps the existing link/initialization/access families to native
-`startConfigure`, `startInitialize`, `reconcileSdkState`, `modifyBasicControl`,
-`writeClause22`/`writeMmd`/`modifyMmd` and `acquireEvidence`. All delegate the shared
-procedures and collector; raw SDK ioctls still reject. Flow policy calls correctly
-typed MAC/PHY entries with separate effects. Native forced 10/100 half/full,
-SDK cache/getter semantics, cross-owner batch exclusion, raw invalidation and
-public reconciliation have executing pinned-driver evidence. This adds no new
-silicon procedure, part support or physical qualification; ledger source gates
-remain unchanged. The [stage report](reports/implementation/38-esp-idf-state-arbitration.md)
-records exact coverage and limits.
-
-The [independent prompts 37-39 audit](reports/implementation/37-39-independent-audit.md)
-adds execution evidence for board/initialization exclusion, discovery transport
-accounting and callback/lock bounds. These corrections preserve the same typed
-chip procedures, source gates and physical qualification status.
-
-The [prompts 13-18 audit](reports/implementation/13-18-independent-audit.md)
-rechecks these completed routes and adds interrupted-verification, malformed
-receipt and complete next-page grammar/capacity coverage. No later feature or
-physical gate is closed by this software audit.
-
-Prompt 6 completes the [portable/native ownership design](design-decisions.md)
-for all these entry families. It introduces no feature support claim. Prompt 37
-implements the selected public native lifecycle with terminal resource retention;
-reusable teardown, source limitations and physical gates remain separate. Full pause evidence, SDK projection, raw access and the
-single collector have explicit owners in that matrix.
-
-The single matrix below maps all 35 feature IDs and all 52 procedure IDs to
-configuration routes and observable results. Every row applies to exact
-DP83826I. BASIC and ENHANCED are operating modes. The mode column adds
-interface restrictions where the operation requires them. The legal-value rule
-below covers all 283 fields and the gated or opaque actions in the ledger. Each
-multistep operation follows its typed route.
-
-For each feature, legal values are the referenced ledger fields' `legal`,
-`prohibited`, `access` and `validity` records plus procedure prerequisites and
-gates. Ranges are unshifted encodings excluding prohibited values; they never
-authorize writes to read-only fields or supply missing physical interpretations.
-
-Prompt 8 adds the shared operation/cleanup contract used by these owners:
-initialize/configure/verify share finite polling, retained effects, cleanupOwed
-and an acyclic persistent restore order; restoration is a later bounded operation. Later feature operations
-extend that same slot/result with working behavior; their signatures and existing
-silicon gates remain explicit. No feature's implementation status changes here.
-
-The shared CLI routes below cover all 35 feature IDs and 52 procedure IDs.
-Feature transcripts execute the shared processor and portable owner.
-`native_cli_features` checks selected routes through the pinned SDK owner.
-The network and raw-frame P4 applications use that processor and bridge on
-their existing owner tasks. `example_cli_network`, `example_cli_slow_stop` and
-`owner_cli_integration` cover application admission and retained service.
+The CLI routes cover the 35 feature IDs and 52 procedure IDs. The compiled
+transcript fixtures use the shared CLI and portable owner. Tests such as
+`native_cli_features` exercise the pinned SDK owner. The network and
+raw-frame applications use the same processor on their owner tasks.
+`example_cli_network`, `example_cli_slow_stop` and `owner_cli_integration`
+cover application admission and retained service. The
 `cli_native_console_framing`, `cli_native_console_input_gap`,
 `cli_native_console_retention` and `cli_native_console_concurrent_logs`
-cover the shared console queues. [CLI guide](cli.md),
-[network example](../examples/esp_idf/basic/README.md),
-[raw-frame owner](../examples/esp_idf/owner/README.md)
+suites cover the shared console queues. [CLI guide](cli.md) · [Native examples](../examples/esp_idf/README.md)
 
-Platform and fixture policy can deny individual routes. Source-gated branches
-remain gated. Physical cases are NOT RUN, including the IRQ pin cases.
-See campaigns 72 and 73 and the
-[qualification questions](prompts/REMAINING_PROMPTS_AUDIT.md#8-physical-qualification-cases-to-add).
+Case names refer to the hardware validation guide. Host transcripts,
+injected serial tests and interrupted-soak replay establish software
+behavior. Physical cases, including IRQ pin delivery and all Q1–Q19
+decisions, remain **BLOCKED / NOT RUN**. Manual Q10 requires a separately
+instrumented partner. [Hardware cases](hardware-validation.md#case-table) · [Feature fixtures](hardware-validation.md#feature-fixtures) · [Physical decisions](hardware-validation.md#exact-part-decision-cases) · [Finite soak](hil-runner.md#finite-soak)
 
-In the owner column, each command points to the ledger field, write action or printed EEE address it handles. An asterisk matches an ID suffix or substring, and a question mark matches one pin digit. Observation and source-gated paths carry their own qualifications. Campaign names refer to the [hardware case table](hardware-validation.md#case-table). Manual Q10 needs a separately instrumented partner.
+In the owner column, each command points to the ledger field, write action or
+printed EEE address it handles. An asterisk matches an ID suffix or substring;
+a question mark matches one pin digit.
 
 | Ledger ID / responsibility | Mode and restriction | Source and core evidence | Owner route and evidence | Procedures or feature | CLI route | Record | Host evidence | Physical case |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -284,150 +171,58 @@ In the owner column, each command points to the ledger field, write action or pr
 | `wol_configure` | BASIC/ENHANCED | Core 31. Gates wol_bit_mask, wol_live_reconfigure, rxfs_sfd_reference. | WakeSettings / startConfigureWake / readWakeStatus / wakeSnapshot | `wol` | `wol configure`, `wol read`, `wol status` | `result` (terminal and event state without match values) | cli_control_transcript. Core: wol_vectors, wol_routing | Q3: wake frame and acknowledgement. Case `wol-magic`, `wol-secure`, `wol-pulse` |
 | `wol_acknowledge` | BASIC/ENHANCED | Core 31. Gates none named. | acknowledgeWake / pollOperation / takeResult | `wol` | `wol acknowledge`, `wol read`, `wol status` | `result` (terminal and retained event evidence) | cli_control_transcript. Core: wol_acquisition, wol_failures | Q3: wake frame and acknowledgement. Case `wol-magic`, `wol-secure` |
 
-All programmable feature families retain SOFTWARE scope and primary owners in
-prompts 11–36. Straps are hardware observations; absent capabilities require
-explicit rejection; outside-PHY application responsibilities retain their own
-scope. Missing board wiring or runtime opt-in never deletes a programmable feature.
-Next-page exchange belongs to 17, extended full duplex/crossover to 18,
-isolation to 33 and collision testing to 35.
+## DP83826I/E source gates
 
-The [prompt-5 report](reports/implementation/5-silicon-power-interface-ledger.md)
-records full coverage, independent reviews and 24 unresolved gates. A feature
-gate applies to its affected branch, not automatically every operation in the
-family: for example IEEE/active-sleep policy and quiesced WoL setup remain
-independently specified while deep-power exit and live credential guarantees
-need more evidence. Procedure and action gates remain authoritative.
+Record source, host execution, package, SDK and physical evidence separately.
+A gate applies to its affected branch. IEEE power, active sleep and quiesced
+WoL setup have independently specified routes. Deep-power exit, live
+credential guarantees and the corresponding physical cases need more
+evidence. The ledger contains the complete access decisions and open gates.
+[Ledger checks](registers/README.md) · [Qualification status](qualification.md)
 
-The [fresh prompts 4–5 audit](reports/implementation/4-5-silicon-ledger-audit.md)
-retains this source coverage and corrects analog transition/restore ordering.
-Exact semantic-field and procedure-mask oracles strengthen the research evidence.
+The current policies include stable EEE and consuming acquisition routes,
+the SNLA428 transmit-A helper, the selected PHYSTS forced-mode
+interpretation, the 14 compliance actions for 10 Mbit/s, and transient
+next-page ownership. Physical cases Q1, Q7, Q11, Q19 and Q10 cover the
+respective open evidence. Analog transition and restore ordering has
+independent semantic-field and procedure-mask checks. [Source dispositions](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/4-5-silicon-ledger-audit.md)
 
-Run the [ledger checks](registers/README.md) on every extension. Retain separate
-source, driver-host, package, SDK and physical evidence; campaigns 72–73 own
-physical qualification. The [admission table](variants.md#software-admission)
-lists the parts, revisions and interfaces covered by the family rows below.
-
-WP3 retains research completeness with 97 register records (79 detailed, 18 opaque)
-and five source-implied EEE associations. D2's stable reads, collector routes and
-fail-closed checks do not qualify physical offsets. D3's SNLA428 transmit-A helper,
-D4 forced-mode interpretation, D7 all 14 10M compliance actions and D8 transient
-next-page ownership are selected research policies. Their physical questions
-remain Q1/Q7/Q11/Q19/Q10 respectively. The procedure rows identify the
-implemented branches and the open source and fixture gates.
-
-Prompt 24 completes `bist_run` and `bist_capture` control/raw-acquisition scope
-through [bounded BIST sessions](bist.md), with independent host/consumer tests.
-The `bist_result_semantics` gate still blocks PASS/exact-interval claims; SDK
-and physical BIST qualification remain NOT RUN.
-
-Prompt 25 completes `cable_configure`, `cable_manual` and `cable_capture` through
-[manual cable sessions](cable.md), including raw controls, the selected six-run
-recipe, bounded separate HARD restoration and independent interpretation tests.
-The cable family was partial at stage 25; stage 26 below completes `cable_autorun`.
-CDCR calibration recovery remains prompt 35; Q7 and source conflicts remain open.
-SDK linking and physical cable accuracy are NOT RUN.
-
-The `cable_admission`, `cable_lifecycle` and `electrical_calibration` suites
-also exercise an observed DP83826 CDCR[14] high followed by a low read. They
-check the adjacent clear/HARD frames, blocked standalone HARD and the
-outstanding cable session. [Calibration contingency](electrical.md#calibration-contingency)
-
-Prompt 26 completes `cable_autorun`: explicit policy, verified manual handoff,
-bounded shared single-run raw acquisition and final shared reset replay. All cable
-software procedures now have host/portable evidence; unknown freshness/coherence,
-engine quiescence and Q7 physical accuracy remain explicit source/fixture limits.
-Calibration recovery still belongs to its separate prompt-35 procedure.
-
-Prompt 27 completes `interrupt_configuration` and `interrupt_test` through
-[owned IRQ policy and service](interrupts.md): all source enables, global/output/
-polarity, qualified shared-source attribution, explicit test stop, finite service
-and shared reset replay. Pending half-full requests survive incomplete passes.
-Host tests cover complete procedures; Q9 pin/latching behavior and the RXFS SFD
-interpretation gate remain open. The interrupt owner applies/restores the selected
-LED1/2 mux=4 route; stage 32 LED profiles validate dependencies on that owner.
-
-## Prompt 28 power implementation
-
-[Power operations](power.md) implement `power_ieee`, `power_active_sleep` and
-`power_pll_control`, including profile intent, non-HARD PLL preparation and shared
-restoration. `power_deep` has a tested zero-I/O rejection; entry/exit remain
-BLOCKED by `deep_power_exit`. Thus the whole power feature remains PARTIAL in the
-ledger, despite completion of its independently supported procedures. Host tests
-and portable examples do not close Q6 or establish SDK support.
-
-Stage 29 implements `eee_initialize` and `eee_negotiation_status` through the
-[EEE guide](eee.md), exact eighteen-row recipe, shared restoration and single
-DEVAD-qualified collector. Host coverage is in `test/eee.cpp`; Q1 physical wire,
-control and interoperability qualification remains pending. Explicit LPI is implemented separately in stage 30.
-
-
-Stage 30 implements `legacy_lpi`: two bounded bit 12 calls, persistent OP-9 session
-barrier, passive request evidence and separate explicit stop/restoration.
-[Guide](lpi.md) and [report](reports/implementation/30-legacy-mac-lpi.md) record
-host tests; physical Q1/Q2 and SDK/controller results remain NOT RUN.
-
-
-Stage 31 implements `wol_configure` and `wol_acknowledge` with exact-part MAC/
-Secure-ON matching, CRC/pulse/level controls, typed status, shared collection,
-quiesced route/configuration and reset replay. [Guide](wake-on-lan.md) and
-[report](reports/implementation/31-wake-on-lan.md) separate host protocol tests
-from Q3 live-reconfiguration, W0C/RH-bit and physical wake qualification.
-
-
-Stage 32 implements `led_configure` and `pin_configure` through one typed
-`PinSettings` profile and shared reset/power restoration. All admitted source,
-force/polarity, blink/stretch and mux values have independent literal/failure
-tests. [The guide](led-gpio.md) lists source-gated routes and
-[the report](reports/implementation/32-led-gpio.md) separates host evidence from
-Q12. IRQ/WoL source owners retain their own mux writes and collector.
-
-
-Stage 33 implements `clock_configure`, `mii_configure`, `rmii_configure`,
-`repeater_configure`, `compatibility_configure` and `isolation_configure` through
-one `InterfaceSettings`/`configureInterface` pass. Independent host vectors and
-failure/restore tests are in `test/interface.cpp`; the
-[guide](interface-clock.md) and [report](reports/implementation/33-clock-interface-repeater.md)
-keep Q12 clock-mux, Q17 raw-RCSR and physical repeater evidence separate.
-Clock selectors without an established activation route remain rejected.
-
-Stage 34 completes `configure_fast_drop`, `signal_quality_sample`,
-`tx100_configure`, `tx10_configure` and `link_recovery_configure` through
-[quality controls](quality.md). `startConfigureQuality` owns explicit grouped
-settings; `readSignalQuality` returns unscaled raw MSE. `test/quality.cpp` covers
-independent literals, collector retention, failure/cancellation, shared replay
-and exact bounds. The typed quality CLI exposes these operations. Physical MII detector
-latency, MSE calibration and partner/traffic evidence remain NOT RUN. The
-`mse_address`, `fld_threshold_recipe`, `fld_reset_defaults` and `analog_rx_gain`
-gates remain visible; no raw interpretation or fixture result is invented.
-
-Prompt 35 implements `analog_configure`, `collision_test`, `compliance_session`
-and `calibration_recovery` through the [electrical guide](electrical.md). Source
-dispositions include gated receiver gain, IOCTRL example and 100M 0428 access;
-software coverage does not close Q19 or qualify hardware.
-
-## Prompt 36 bounded integration review
-
-The [review report](reports/implementation/36-primary-feature-closure.md) samples
-the existing rows rather than creating another catalogue. It corrects common
-reset observation (`access`, `reset`, `interrupts`) and stale refresh evidence
-(`eee`), with registered direct/alias, retained-result and interleaving tests.
-Admitted procedures and their physical gates remain distinct.
-The [independent audit](reports/implementation/36-independent-audit.md) additionally
-checks quarantined link freshness and reset observations inside profile/collision batches.
-
-**Primary closure is BLOCKED**, even though this bounded review and its fixes
-are delivered. `power_deep` remains incomplete under owner 28: safe shared-0428
-composition, exit order and SMI/clock readiness need exact-part evidence before
-a complete finite entry/exit/restoration procedure can be implemented and tested.
-Owners 32/33 retain the unresolved `pin_fields` branches; owner 35 retains
-`ioctrl_example`, `analog_rx_gain` and the `compt_reserved` 100M branch. Their
-exact next evidence remains in the factual ledger and owning guides. Missing
-fixtures do not make these controls optional or convert blocked source facts
-into absent silicon.
-
-The CLI, offline campaigns and SDK adapter consume the procedure and field dispositions above.
-Independent native lifecycle/transport/link integration can use the reviewed
-implemented subset while these unrelated gates remain open.
+- **BIST and cable.** Bounded BIST control and raw capture have host evidence.
+  `bist_result_semantics` still limits PASS and exact-interval claims. Manual
+  and autorun TDR share bounded raw acquisition and separate HARD restoration.
+  Freshness, coherence, engine quiescence and Q7 accuracy remain open.
+  `cable_admission`, `cable_lifecycle` and `electrical_calibration` check a retained
+  CDCR[14] high observation across a later low read, the adjacent clear/HARD
+  frames, blocked standalone HARD and the outstanding cable session.
+  [BIST](bist.md) · [Cable diagnostics](cable.md) · [Calibration contingency](electrical.md#calibration-contingency)
+- **Interrupts and pins.** The IRQ owner applies and restores the selected
+  LED1/2 mux=4 route. The typed pin profile validates the dependency on that
+  owner. Service retains pending half-full requests through incomplete passes.
+  Q9 pin/latching behavior, RXFS SFD interpretation and Q12 pin evidence
+  remain open. [Interrupts](interrupts.md) · [LED and GPIO](led-gpio.md)
+- **Power.** IEEE power, active sleep and PLL control include desired policy,
+  non-HARD PLL preparation and shared restoration. Deep power returns a tested
+  zero-I/O rejection until `deep_power_exit` establishes safe shared-0428
+  composition, exit order and SMI/clock readiness. Q6 remains open. [Power](power.md)
+- **EEE, LPI and wake.** The EEE owner applies the eighteen-row recipe with
+  shared restoration and a DEVAD-qualified collector. The legacy LPI owner
+  uses two bounded bit 12 calls with an OP-9 session barrier and explicit stop.
+  WoL has exact-part matching, CRC, pulse and level control, status and
+  quiesced route/configuration replay. Q1–Q3 still need physical evidence
+  for wire operation, live reconfiguration, W0C/RH-bit effects and wake.
+  [EEE](eee.md) · [Legacy LPI](lpi.md) · [Wake-on-LAN](wake-on-lan.md)
+- **Clock, interface and quality.** The typed interface profile covers MII,
+  RMII, the repeater, compatibility and isolation. Unestablished clock
+  activation routes remain gated by `pin_fields`. Q12, Q17 and repeater
+  measurements remain open. Quality controls group fast link drop, TX10/100
+  and link recovery settings, and retain the unscaled raw MSE sample.
+  The `mse_address`, `fld_threshold_recipe`, `fld_reset_defaults` and
+  `analog_rx_gain` gates remain open alongside physical latency, calibration
+  and partner/traffic evidence. [Clock and interface](interface-clock.md) · [Quality](quality.md)
+- **Electrical.** The electrical owner covers analog configuration, collision
+  tests, compliance sessions and calibration recovery. The `ioctrl_example`,
+  `analog_rx_gain` and `compt_reserved` 100 Mbit/s branches still need exact-part
+  evidence. Q19 needs a physical fixture. [Electrical](electrical.md)
 
 ## DP83826AI and DP83826AE
 
@@ -683,9 +478,9 @@ The revision-0 core covers 18 procedures, including exact identity, default
 initialization, PCS/HARD/RESTART, RMII clock-role verification and clock mux
 selection, link profiles, next pages, live status and fast link drop.
 Both declared RMII roles have compiled fixture and offline replay evidence.
-[Prompt 60 verification](reports/implementation/60-p25-source-core.md#phase-d-final-verification)
+[Revision-0 test evidence](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/60-p25-source-core.md#phase-d-final-verification)
 
-The ledger assigns 15 further procedures to prompt 61, including functional
+The ledger covers 15 further procedures, including functional
 mode recipes, power and EEE, event/counter services, BIST, loopback, TDR,
 analog/electrical settings, wake and pin profiles. Full revision-0 software
 coverage is blocked on the 000C enable relationship, CDCR resistor calibration
@@ -870,6 +665,26 @@ The analog owner accepts complete documented fields and preserves unowned bits u
 - 04A0[6] names Bit Mask Flag without specifying pattern programming on this part. The wake owner preserves it. The password exception at 04A5..04A7 is used only by a Secure-ON profile.
 - 04D1[2:1] controls next-page reception and analog RX shutdown during LPI Quiet. Both fields are R/W in table 7-92. The EEE owner applies the selected policy after table 6-7 writes 00C2. Bits 10:4 are named without independent field behavior and stay at the recipe values. Only bit 0 carries the R marking that conflicts with the cited recipe.
 
+## DP83822
+
+Twelve `p22_identity_*` tests cover DP83822I/H/IF/HF on copper MII, RMII
+and RGMII, including the live strap capture, each of its eight transfer
+failures, late completion and failed release. `p22_straps` checks all 32
+copper addresses, reset defaults, pin encodings and reserved or incomplete
+captures. `p22_startup` checks CR2 medium, board/latch agreement, reset and
+readiness. Twelve `p22_copper_*` tests exercise negotiated and forced
+profiles, 10BASE-Te, crossover and fast link drop. `p22_link` and
+`p22_collector` exercise link flaps, counter saturation and IRQ service.
+IRQ policy installation writes its masks after readback while delivery is
+disabled. A consuming read withdraws confidence in the installed enable byte.
+
+The `mac-interface` and `clock-phase` procedures share the cooperative boot
+transition and synchronous interface owner on all four copper grades.
+`p22_clock` and `p22_collector` cover W1S phase actions, shift polarity,
+clock muxes, RMII recipe ordering and replay. The compiled host fixture
+exercises the interface campaigns. Pin timing and optical qualification
+remain open. [Interface and clock](interface-clock.md) · [Device profiles](variants.md#dp83822-declaration-and-medium)
+
 ### DP83822IF and DP83822HF optical operation
 
 | Procedure | Executing software scope | Physical evidence |
@@ -878,7 +693,7 @@ The analog owner accepts complete documented fields and preserves unowned bits u
 | fiber-fault | Force-link and independently disabled FEF generation and detection under mask 2060h | Separate DUT and peer loss/return traces pending. |
 | fiber-drive | LDCTRL bits 11:8, 16 codes with preserved copper fields and readback | Per-code differential swing measurements pending. |
 
-[Procedure evidence and test matrix](reports/implementation/65-p22-fiber.md)
+[Optical fixture requirements](hardware-validation.md#dp83822if-and-hf-optical-fixtures)
 
 ### DP83822 diagnostic procedures
 
@@ -886,7 +701,7 @@ The loopback, BIST, cable and quality suites exercise the four exact grades.
 The compiled diagnostic transcript checks SNLA383 profiles and split-field
 electrical patterns. The campaign runner also replays TDR, ALCD, BIST, tuning, compliance, IF/HF optical reverse and the local RMII repeater profile. It checks separate restoration receipts and preserves the two opaque recipe gates.
 For source gates, register literals and physical evidence see the
-[prompt 66 report](reports/implementation/66-p22-diagnostics.md).
+[diagnostic and electrical evidence](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/66-p22-diagnostics.md).
 
 | DP83822-only CLI command | Executing CTest |
 | --- | --- |
@@ -903,7 +718,7 @@ For source gates, register literals and physical evidence see the
 
 ### DP83822 procedures
 
-SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows apply to those four BOM declarations unless a row specifies IF/HF. The grade/interface tests expand across all four copper declarations. Physical evidence is outstanding for every grade. The ledger gives the legal settings, reset values, write policy, source and fixture prerequisites for each joined field. [Exact-part ledger](registers/dp83822.json) and [verification by grade](reports/implementation/67-p22-optional-closure.md#verification-by-grade)
+SNLS505H assigns one register map to revision 0 of I, H, IF and HF. All rows apply to those four BOM declarations unless a row specifies IF/HF. The grade/interface tests expand across all four copper declarations. Physical evidence is outstanding for every grade. The ledger gives the legal settings, reset values, write policy, source and fixture prerequisites for each joined field. [Exact-part ledger](registers/dp83822.json) and [verification by grade](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/67-p22-optional-closure.md#verification-by-grade)
 
 | Procedure | Core owner | CLI entry | Executing test | Applicability and outstanding evidence |
 | --- | --- | --- | --- | --- |

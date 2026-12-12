@@ -141,11 +141,11 @@ event queue or a guarantee that every physical flap was observed.
 
 ## Evidence and limits
 
-[Original-source review](reports/implementation/19-source-review.md) covers
+[Original-source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-source-review.md) covers
 SNLS647I tables 8-19/20/23/24/25/29/34/43 and IEEE 802.3 Table 28B-3.
 [Host tests](../test/link.cpp) inject each read failure and read-boundary change,
 exercise independent pause literals, clock/budget boundaries and shared ownership.
-The [stage report](reports/implementation/19-link-observation.md) separates host,
+The [stage report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-link-observation.md) separates host,
 portable-consumer, SDK and physical results. Q11, real cable/partner behavior,
 MDIO timing and hardware qualification remain NOT RUN. The original DP83826I/E
 `forced_physts` gate leaves its forced-mode PHYSTS bits raw. DP83822 copper

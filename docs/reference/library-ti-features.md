@@ -1,23 +1,16 @@
 # TI feature facts and public-driver comparison
 
-Planning evidence reviewed **2026-10-26**; no implementation or measurement is
-claimed. This supplements the [complete inventory](dp83826i-feature-inventory.md)
-and [public-source index](public-research.md), especially prompts 23-36. Reopen the
-exact source and current implementation before using a row. Facts below are
-navigation and independent test-vector inputs, not permission to copy a driver,
-write reserved fields generally, or assume a sequence has been tested.
+First reviewed on **2026-10-26**. This supplements the
+[complete inventory](dp83826i-feature-inventory.md) and
+[public-source index](public-research.md). The [primary ledger](../registers/dp83826i.json)
+records detailed register encodings, destructive capture actions and reserved
+result banks using the original PDF tables. Reopen the exact sources before
+using a comparison row. [Evaluating evidence](README.md#evaluating-evidence)
 
-Prompt 4's [diagnostic ledger report](../reports/implementation/4-silicon-diagnostic-ledger.md)
-now records the current original-PDF audit, procedure ownership and remaining
-gates. The [primary ledger](../registers/dp83826i.json) is authoritative: detailed
-table encodings, destructive capture actions and reserved result banks take
-precedence over the source-code comparison anchors below.
-
-Prompt 5's [completion report](../reports/implementation/5-silicon-power-interface-ledger.md)
-closes power/wake/pin/electrical source dispositions. Original timing columns
-confirm EEE values below are NOM. The [independent vectors](../register-vectors.md)
-preserve LED placement, odd-nibble polarity, W0C neutrality and the DP83826
-MAC table's byte-5/MSB convention; SNLA261A does not override it.
+Original timing columns identify EEE values below as NOM. The
+[independent vectors](../register-vectors.md) preserve LED placement,
+odd-nibble polarity, W0C neutrality and the DP83826 MAC table's byte-5/MSB
+convention. SNLA261A uses different MAC byte labels.
 
 Evidence labels: **D** = stated by the archived exact-part datasheet; **C** =
 corroborated by another inspected primary source; **O** = observed software
@@ -55,13 +48,9 @@ qualification. All physical checks remain NOT RUN.
   replacements for DS register semantics.
 - The [TI core catalogue](library-ti-core.md) records the independently reviewed
   RTOS driver lines and source revision behind the LED mask/pin comparisons.
-  Apply the shared [evidence contract](../prompts/EVIDENCE.md) to all these rows.
 
-GitHub connector reads succeeded. Source lines refer to the pinned files above;
-the audit covers these feature implementations and associated tables, not every
-SDK dependency, board, revision or source on the internet. Archived vendor bytes
-and hashes are unchanged. Real MDIO traces, silicon clarification and suitable
-measurements must close the unresolved rows before support is claimed.
+Source lines refer to the pinned files above. Open rows require MDIO traces,
+silicon clarification or other measurements as recorded in the ledger.
 
 ## Public-driver findings that become negative tests
 
@@ -120,7 +109,7 @@ these reviewed sources; caller budgets remain software policy.
 | D, tables 8-37, 8-91 | MISR2 high-to-low: EEE error, AN error, page received, loopback FIFO OF/UF, MDI crossover, sleep, polarity/WoL, jabber. RXFS `0x04A1[12]` selects polarity=0/WoL=1 for the shared source | Do not emit both source labels without the selector evidence. WoL enable automatically selects WoL per the table. |
 | D, 8.3.6; table 8-40 | Active-sleep policy PHYSCR `[14:12]=6`, mask/value `0x7000/0x6000`; BISCR bit 8 = 0 sleeping, 1 normal; sleep checks partner with NLP about every 1.4 s | Policy accepted is not asleep. 1.4 s is the documented behavior, not a deadline for external partner appearance. |
 | D/C, 8.3.6.2; MCU-C 749-778 | BMCR bit 11 `0x0800` requests IEEE power-down; SMI and internal clocks remain. DPD enters by setting `0x0428[2]` first, then IEEE power-down by pin or BMCR | DPD also stops PLL. The entry order does not establish an arbitrary wake delay or prove a reverse-order exit. Pin ownership and clock availability matter. |
-| D/X, 8.3.3.2 | EEE bypass-disabling controls are `0x04D1[0]=1` and `[3]=1` (combined `0x0009`); advertisement is printed MMD 7 `0x203C[1]` | DS prints MMD 3 `1001/1014/1016`, MMD 7 `203C/203D`. D2 selects only the five source-implied low tuples in the ledger, with whole-word capability/advertisement checks and Q1 physical gate. No generic digit stripping or DEVAD 31 alias. |
+| D/X, 8.3.3.2 | EEE bypass-disabling controls are `0x04D1[0]=1` and `[3]=1` (combined `0x0009`); advertisement is printed MMD 7 `0x203C[1]` | DS prints MMD 3 `1001/1014/1016`, MMD 7 `203C/203D`. The ledger selects five source-implied low tuples, with whole-word capability/advertisement checks and the Q1 physical gate. No generic digit stripping or DEVAD 31 alias. |
 | D, 8.3.4 | Legacy MAC sequence: enable controls/advertisement, restart AN with BMCR bit 9 `0x0200`, request TX LPI with `0x04D1[12]=1`, stop with bit 12=0 | No PHY frame buffering. Application must coordinate transmit silence/wake; control readback is not proof of partner wake or safe frame delivery. |
 | D/U, 7.6 p15 | 100-Mbit EEE sleep **210 us**, quiet **20 ms**, wake Tw_sys_tx **36 us**, refresh **200 us** are in the **NOM** column | Do not present these as worst-case timeout/guaranteed readiness. Actual MAC/partner timing needs appropriate bounds and measurements. |
 | D, table 8-90 | RXFCFG1 `0x04A0`: CRC gate bit 12; W0C level acknowledgement bit 11; pulse selector `[10:9]`; level/pulse bit 8; WoL enable bit 7; Secure-ON bit 5; Magic Packet bit 0 | Unrelated writes keep W0C neutral. Pulse codes 0-3 = 8/16/32/64 cycles at 125 MHz, derived 64/128/256/512 ns. Do not promote bit 6's bare bit-mask label into unsupported DP83826 custom pattern matching. |
@@ -139,7 +128,7 @@ The first hard reset invalidates owned settings. Several addresses are absent
 from the detailed register catalogue, and the overlapping loopback/clock/profile
 controls need reconciliation and restoration. Neither the selected MCU nor
 Zephyr driver establishes this recipe, its reverse/disable procedure or the
-physically unqualified EEE wire mapping selected in D2. A missing recipe in a vendor driver does not remove
+source-implied EEE wire mapping pending Q1 measurements. A missing recipe in a vendor driver does not remove
 EEE from required library scope.
 
 ## LED, interface and link-quality controls
@@ -187,7 +176,7 @@ The recipe-only 0411 and shared 0416 words, GENCFG exception, whole peak word,
 matching-row formula, positive caller propagation delay and Q7 gate are explicit
 ledger records. Reserved banks stay reserved; no pair-B diagnosis is inferred.
 
-EEE's selected D2 inference uses SNLS638C tables 7-99..103 low-offset descriptions,
+The EEE offset inference uses SNLS638C tables 7-99..103 low-offset descriptions,
 SNLS505H 7.4.2.9's literal read trace, exact-part DEVAD association and the
 SNLS603D p47 notation analogy on a different part. Counter-readings remain:
 SNLS647I 8.3.3.1 prints 7h/203Ch and SNLA328 prints 03/1001 and 1014. No exact-part
@@ -216,16 +205,15 @@ and SNLA344C's PHYCR bit 5 label is evidence of a named control, not permission 
 copy its contradictory script. These physical questions remain Q8/Q12.
 
 
-Stage 31 fresh comparison: TI Linux `ti-linux-6.18.y` commit
+For wake handling, TI Linux `ti-linux-6.18.y` commit
 `fe51a7637cfb7c37e90778949da9338daac552f7`, `drivers/net/phy/dp83822.c`
 (GPL-2.0), lines 212-270, retains the same asymmetric MAC/Secure-ON wire words,
 three-bit disable and shared-family write-one indication handling. Exact SNLS647I
 W0C remains selected, with Q3 pending. No implementation was copied. The
-[stage 31 report](../reports/implementation/31-wake-on-lan.md) records fresh official
+[wake source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/31-wake-on-lan.md) records official
 PDF hashes, original-table review and the quiesced procedure/route boundaries.
 
-
-Stage 32 reopens original SNLS647I tables 8-42/43/49/73..78/85/89 and 8.3.18.
+The pin analysis used original SNLS647I tables 8-42/43/49/73..78/85/89 and 8.3.18.
 [The pin guide](../led-gpio.md) selects the exact mode/mux permissions and records
 all reserved/conflicting branches. IO_CFG1[6] is a runtime override;0308[0] is
 a legitimate read-only resulting CLKOUT/LED status, not a writable strap.
@@ -233,21 +221,19 @@ BICSR1 counter-clear command, not an ordinary counter read, affects PRBS LED
 indication. Independent pin masks and source extrema are in
 [the vectors](../register-vectors.md#stage32-independent-ledgpio-literals).
 
-
-Stage 33 rechecked original SNLS647I tables 8-19/41/73/84 visually and the current
+The interface analysis rechecked original SNLS647I tables 8-19/41/73/84 visually and the pinned
 TI Zephyr source at `450af1144b8caeb58724bcbae081b409f6bf5c3a` (Apache-2.0).
 Its MII/leader/follower masks agree, but it validates after a read and lacks RC
-retention/readback; no implementation was copied. [The report](../reports/implementation/33-clock-interface-repeater.md)
+retention/readback. The [interface source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/33-clock-interface-repeater.md)
 records exact paths, current revision and independent source vectors. RCSR's
 100ppm packet arithmetic does not relax table 7.6 electrical clock requirements.
 
-Stage 34 re-audit checked SNLS647I tables 8-28..30/35/44/51..53/72 directly.
+The signal-quality analysis checked SNLS647I tables 8-28..30/35/44/51..53/72 directly.
 The FIFO in PHYSCR is specifically far-end-loopback buffering. Independent
-implementation vectors and current source/sibling evidence are recorded in
-[the stage report](../reports/implementation/34-quality-link-loss.md); source
-gates and vendor payloads remain unchanged.
+implementation vectors and source evidence are in the
+[signal-quality source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/34-quality-link-loss.md).
 
-### Stage 35 implementation reconciliation
+### Analog, compliance and calibration procedures
 
 The source-admitted analog, compliance, collision and calibration procedures
 now execute through [electrical controls](../electrical.md). SNLS647I original
