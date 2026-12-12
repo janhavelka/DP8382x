@@ -655,6 +655,10 @@ void DP8382x::_retainIndependentSettings(uint16_t address, uint16_t value) noexc
              _settings.desiredValid && _settings.desired.mode == LinkMode::AUTONEGOTIATED) {
     changed = ((value ^ _settings.rawAnar) & ANAR_VERIFY) != 0U;
     _settings.rawAnar = value;
+  } else if (address == cmd::REG_PHYCR && _config.medium == Medium::COPPER &&
+             _settings.phycrValid && _settings.desiredValid) {
+    changed = ((value ^ _settings.rawPhycr) & routingMask(_settings.desired)) != 0U;
+    _settings.rawPhycr = value;
   }
   if (changed) {
     _settings.trust = ConfigurationTrust::DIRTY;

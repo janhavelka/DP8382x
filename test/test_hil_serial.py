@@ -201,6 +201,7 @@ class SerialTests(unittest.TestCase):
                 provisional, raw = artifacts.verify_artifacts(path)
                 self.assertEqual((provisional["verdict"], raw), ("INCONCLUSIVE", b""))
                 self.assertEqual(provisional["serial"]["open"]["state"], "not_started")
+                self.assertEqual(runner.verify(path), provisional)
                 super().open()
 
         status, error, data, raw = self.run_passive_replay(ObserveReservation)
@@ -214,6 +215,12 @@ class SerialTests(unittest.TestCase):
         self.assertEqual(data["serial"]["writes"][0]["bytes"], len(self.backend.lines[0]))
         self.assertEqual(data["serial"]["restoration"], "not_requested")
         self.assertEqual(runner.verify(path), data)
+        self.assertEqual(data["serial"]["case_rx_bytes"], len(raw))
+        for invalid in (False, len(raw) - 1, len(raw) + 1):
+            changed = {**data, "serial": {**data["serial"], "case_rx_bytes": invalid}}
+            path.write_text(json.dumps(changed), encoding="utf-8")
+            with self.assertRaisesRegex(artifacts.EvidenceError, "case byte boundary"):
+                runner.verify(path)
         for key, invalid in (("port", "socket://localhost:7000"), ("authorization", "unknown"),
                              ("backend", "unidentified")):
             with self.subTest(key=key):
@@ -394,6 +401,8 @@ class SerialTests(unittest.TestCase):
                                                        f"session {RECOVERY}\n".encode()])
                 self.assertEqual(raw, responses()[0] + original + reply)
                 self.assertEqual(data["serial"]["recovery"]["state"], state)
+                self.assertEqual(data["serial"]["case_rx_bytes"], len(responses()[0]) + split)
+                self.assertEqual(runner.verify(self.path / f"{name}.json"), data)
                 self.assertTrue(all(not case["executed"] for case in data["cases"]))
                 self.assertFalse(data["complete"])
                 self.assertEqual(self.backend.closes, 1)
@@ -480,6 +489,18 @@ class SerialTests(unittest.TestCase):
                 self.assertEqual(data["serial"]["close"]["state"],
                                  "stalled" if phase == "close" else "not_started")
                 self.assertEqual(raw, b"".join(responses()) if phase == "close" else b"")
+                if phase == "close":
+                    path = self.path / f"{phase}.json"
+                    self.assertEqual(runner.verify(path), data)
+                    data["verdict"] = data["cases"][0]["verdict"] = "FAIL"
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    with self.assertRaisesRegex(artifacts.EvidenceError, "correlated transcript"):
+                        runner.verify(path)
+                    data["schema"] = 2
+                    del data["serial"]["case_rx_bytes"]
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    with self.assertRaisesRegex(artifacts.EvidenceError, "correlated transcript"):
+                        runner.verify(path)
 
     def test_stalled_provenance_and_diagnostics_cannot_extend_session(self):
         for phase in ("provenance", "stderr"):
@@ -508,6 +529,11 @@ class SerialTests(unittest.TestCase):
         self.assertEqual(data["serial"]["close"]["state"], "stalled")
         self.assertEqual(data["cases"][0]["verdict"], "FAIL")
         self.assertEqual(data["verdict"], "FAIL")
+        self.assertEqual(data["schema"], 3)
+        self.assertEqual(data["serial"].pop("case_rx_bytes"), data["transcript"]["length"])
+        data["schema"] = 2
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(runner.verify(path)["verdict"], "FAIL")
 
         data["verdict"] = "INCONCLUSIVE"
         path.write_text(json.dumps(data), encoding="utf-8")

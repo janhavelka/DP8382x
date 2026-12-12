@@ -382,6 +382,18 @@ class Dp83826GradeTests(FeatureFixture):
 
 
 class CompiledFeatureTests(FeatureFixture):
+    def test_setup_token_accepts_delayed_delivery(self):
+        code, data, raw = self.run_case("irq", "-late-setup")
+        self.assertEqual(code, 0, data["issues"])
+        rows = decoded(raw)
+        admitted, terminal = rows[:2]
+        self.assertEqual((admitted.state, terminal.state, admitted.op), ("admitted", "terminal", terminal.op))
+        terminal.fields["time_us"] = str(int(admitted.fields["deadline_us"]) + 1)
+        setup = runner.SetupReplay(runner.CampaignSession(NONCE, data["expectations"], data["campaign"]["declaration"]))
+        self.assertTrue(setup.accept(admitted))
+        self.assertTrue(setup.accept(terminal))
+        self.assertEqual(setup.index, 1)
+
     def test_complete_cases_and_every_required_field(self):
         mutations = 0
         for name, (_, module) in feature_modules().items():

@@ -112,7 +112,12 @@ struct Controller {
     CHECK(batch.frameCount<=budget.maxFrames);b.locked=true;const auto call=b.calls++;CHECK(call<b.firstFrame.size());b.firstFrame[call]=b.frames;
     for(uint8_t i=0;i<batch.frameCount;++i) {
       const auto& q=batch.frames[i];auto& f=r.frames[i];uint16_t value=q.value;
-      if(q.readIndex!=NO_READ_INDEX) { CHECK(q.readIndex<i && r.frames[q.readIndex].valueValid);value=static_cast<uint16_t>((r.frames[q.readIndex].value&q.preserveMask)|q.value); }
+      if(q.readIndex!=NO_READ_INDEX) {
+        CHECK(q.readIndex<i && r.frames[q.readIndex].valueValid);
+        const auto sampled=r.frames[q.readIndex].value;
+        if (!q.acceptsRead(sampled)) { r.status=Status::Error(Err::CONFIG_MISMATCH,"Dependent write guard"); break; }
+        value=static_cast<uint16_t>((sampled&q.preserveMask)|q.value);
+      }
       const uint16_t target=q.registerAddress==14 && (b.selector&0x4000U)!=0U?b.address:uint16_t{q.registerAddress};
       const uint16_t devad=q.registerAddress==14 && (b.selector&0x4000U)!=0U?static_cast<uint16_t>(b.selector&31U):uint16_t{31};
       CHECK(b.frames<b.trace.size());const auto frame=b.frames++;b.trace[frame]={q.kind,q.registerAddress,value,target,devad,b.now};
@@ -393,6 +398,29 @@ void externalResetReconciliation() {
   }
 }
 void collision() {
+  for (bool observeBeforeWrite : {false, true}) {
+    Controller bus;
+    Driver driver;
+    ready(driver, bus);
+    OperationToken token;
+    CHECK(driver.startCollisionTest({LinkSpeed::MBPS_100,true,true,true,true}, budget(), token).inProgress());
+    CHECK(poll(driver, bus, token).inProgress());
+    CHECK(driver.operationSnapshot().phase == OperationPhase::COMMAND);
+    const auto first = bus.frames;
+    bus.words[0] = 0x2100; // Preflight verified negotiated mode. An external writer selected forced mode.
+    if (observeBeforeWrite) {
+      LinkSnapshot link;
+      CHECK(driver.readLinkStatus(link, budget().io).ok());
+      CHECK(driver.operationSnapshot().state == OperationState::RESULT_PENDING);
+    } else {
+      CHECK(poll(driver, bus, token).is(Err::CONFIG_MISMATCH));
+      CHECK(bus.frames == first + 1U); // Guard read only.
+    }
+    const auto result = take(driver, token);
+    CHECK(result.status.is(Err::CONFIG_MISMATCH) && result.mismatch.valid && result.mismatch.observed == 0x2100);
+    CHECK(writes(bus, first, 0) == 0U && bus.words[0] == 0x2100);
+    CHECK(!result.mutationAttempted && !result.cleanupOwed && !result.temporaryMayBeActive);
+  }
   for(bool stop:{false,true}) for(unsigned fault=0;fault<5U;++fault) {
     Controller b; Driver d; ready(d,b); OperationToken token;
     if(stop) {

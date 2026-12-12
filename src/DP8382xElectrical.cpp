@@ -202,15 +202,12 @@ MdioBatch DP8382x::_electricalBatch() const noexcept {
       batch=electricalRead(0); batch.frameCount=2;
       // BMCR command neutral 8000/0200; do not enable power-down or isolation.
       batch.frames[1]={FrameKind::WRITE,0,static_cast<uint16_t>(_operation.kind==OperationKind::COLLISION_START?0x0080:0),0x717F,0};
-      if (_electrical.collision.registerOnly) {
-        // Compare under the same controller lock. Stop may retry an uncertain clear.
-        auto& write = batch.frames[1];
-        if (_operation.kind==OperationKind::COLLISION_START) {
-          write.requiredMask=0xFF80U;
-          write.requiredValue=_result.savedBmcr & 0x3100U;
-        } else {
-          write.requiredMask=0xCE00U;
-        }
+      if (_operation.kind==OperationKind::COLLISION_START) {
+        // Check the preflight mode under the same controller lock as activation.
+        batch.frames[1].requiredMask=_electrical.collision.registerOnly ? 0xFF80U : 0x3100U;
+        batch.frames[1].requiredValue=_result.savedBmcr & 0x3100U;
+      } else if (_electrical.collision.registerOnly) {
+        batch.frames[1].requiredMask=0xCE00U;
       }
       return batch;
     case ElectricalStep::COLLISION_VERIFY: return electricalRead(0);

@@ -150,8 +150,15 @@ def _stderr_size(value):
 
 def _validate_serial(data):
     serial = data["serial"]
-    if not _object(serial, SERIAL_FIELDS):
+    has_prefix = type(serial) is dict and "case_rx_bytes" in serial
+    fields = SERIAL_FIELDS | {"case_rx_bytes"} if has_prefix else SERIAL_FIELDS
+    if not _object(serial, fields):
         raise EvidenceError("Invalid serial receipt fields")
+    if "schema" in data and has_prefix != (data["schema"] == 3):
+        raise EvidenceError("Serial case byte boundary disagrees with schema")
+    if has_prefix and ("soak" in data or type(serial["case_rx_bytes"]) is not int or
+                       not 0 <= serial["case_rx_bytes"] <= MAX_TRANSCRIPT_BYTES):
+        raise EvidenceError("Invalid serial case byte boundary")
     expected = data["expectations"]
     uart = serial["console"] == UART_CONSOLE
     if (serial["console"] not in (UART_CONSOLE, USB_CONSOLE) or expected.get("console") != serial["console"]
@@ -448,7 +455,9 @@ class EvidenceFiles:
         self.publication_cancelled = False
         self._truncated = False
         self._scope = SERIAL_SCOPE if provisional is not None and "serial" in provisional else "host_protocol"
-        self._schema = 2 if self._scope == SERIAL_SCOPE else 1
+        self._schema = 1
+        if self._scope == SERIAL_SCOPE:
+            self._schema = 3 if "case_rx_bytes" in provisional["serial"] else 2
         placeholder = {
             "schema": self._schema, "scope": self._scope, "run": run, "verdict": "INCONCLUSIVE",
             "suite": "unknown", "fixture": "unknown", "started_utc": datetime.now(timezone.utc).isoformat(),
@@ -542,11 +551,13 @@ class EvidenceFiles:
         if self._write_failed:
             raise EvidenceError("Transcript write failed before finalization")
         fields = DATA_FIELDS | {"serial"} if self._scope == SERIAL_SCOPE else DATA_FIELDS
-        stderr_size = _validate_data(data, fields, self._scope)
+        stderr_size = _validate_data({**data, "schema": self._schema}, fields | {"schema"}, self._scope)
         try:
             content = _bounded_read(self.transcript_path, self._limit)
             if len(content) != self._length:
                 raise EvidenceError("Transcript length changed before finalization")
+            if self._schema == 3:
+                _check_case_bytes(data, len(content))
             if len(content) + stderr_size > self._limit:
                 raise EvidenceError("Combined stdout and stderr exceed the capture limit")
             info = _transcript_info(content, self.truncated)
@@ -592,6 +603,12 @@ def _decode(content):
                       parse_int=_integer, parse_float=_decimal, parse_constant=_bad_number)
 
 
+def _check_case_bytes(data, length):
+    case_bytes = data["serial"]["case_rx_bytes"]
+    if case_bytes > length or (data["complete"] and case_bytes != length):
+        raise EvidenceError("Serial case byte boundary disagrees with transcript length")
+
+
 def verify_artifacts(path: Path) -> tuple[dict, bytes]:
     """Verify JSON schema, verdict and sibling transcript bytes before replay."""
     try:
@@ -603,7 +620,7 @@ def verify_artifacts(path: Path) -> tuple[dict, bytes]:
         fields = DATA_FIELDS | ARTIFACT_FIELDS | ({"serial"} if scope == SERIAL_SCOPE else set())
         stderr_size = _validate_data(data, fields, scope)
         run = data["run"]
-        schemas = (1, 2) if scope == SERIAL_SCOPE else (1,)
+        schemas = (1, 2, 3) if scope == SERIAL_SCOPE else (1,)
         if (type(data["schema"]) is not int or data["schema"] not in schemas
                 or type(run) is not str or not RUN_NAME.fullmatch(run) or path.name != f"{run}.json"
                 or not _verdict(data["verdict"])):
@@ -615,6 +632,8 @@ def verify_artifacts(path: Path) -> tuple[dict, bytes]:
                 or type(info["truncated"]) is not bool):
             raise EvidenceError("Invalid transcript receipt")
         content = _bounded_read(path.with_suffix(".txt"), MAX_TRANSCRIPT_BYTES)
+        if data["schema"] == 3:
+            _check_case_bytes(data, len(content))
         if scope == SERIAL_SCOPE and len(content) > data["serial"]["max_bytes"]:
             raise EvidenceError("Transcript exceeds its declared serial capture limit")
         if "soak" in data and len(content) + stderr_size > data["soak"]["plan"]["max_bytes"]:

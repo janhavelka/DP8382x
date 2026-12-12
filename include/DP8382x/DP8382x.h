@@ -1947,6 +1947,8 @@ public:
   /// @return IN_PROGRESS on admission; later startInitialize replays persistent state.
   Status stopCompliance(const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Start MII collision-test session; SNLS647I table 8-19, external TX_EN required.
+  /// @note Observed mode drift after preflight stops activation. The dependent BMCR write
+  /// checks the preflight mode under the same controller lock as its prerequisite read.
   /// @note Reset observed during the BMCR RMW stops with DEVICE_INVALIDATED
   /// unless a primary failure already occurred; possible stimulus retains debt.
   /// @param[in] options Expected speed and board/traffic admission.
@@ -2241,7 +2243,7 @@ public:
   /// @note SNLS647I tables 8-19/20/23..25/29/34/43 and IEEE 802.3 Table 28B-3.
   /// Copper reads PHYSTS before BMSR at both bookends to retain the fault mirror.
   /// Observing active reset aborts publication and requires reinitialization. A delivered BMCR mode
-  /// or owned copper ANAR field that contradicts a verified profile withdraws trust even if a
+  /// or owned copper ANAR or PHYCR routing field that contradicts a verified profile withdraws trust even if a
   /// later frame fails. Independent observations preserve the completed operation's result.
   /// Destructive words belong to the existing collector, even on partial failure.
   /// FX returns raw indication words with changeTracked false and withholds resolved

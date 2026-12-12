@@ -210,7 +210,57 @@ in Doxygen, the changelog and the link and ESP-IDF guides. README quick
 starts invoke the same APIs. Register facts, feature coverage, procedure
 assignments and the CLI grammar did not change.
 
-Phase c reviews the integrated diff from `11226b4` through the synchronized
-driver checkpoint in fresh threads. Full native and clean phase d acceptance
-belong to the wrapper. Repeat clean archive and SDK consumer checks against
-the accepted revision before closeout.
+## Phase c independent review and fixes
+
+The wrapper verified clean `main` equal to `origin/main` at
+`b74af7af6d55b11f05146eae87de52185b77b413` at 01:20:06 on 12 December.
+Its eleven committed paths match `commit_20261212-010256.json`. Precommit
+receipt `20261212-011537-native-58764` passed whitespace, configure, build
+and 656 native tests on the driver patch against `e9773e5`.
+
+Two fresh read-only reviewers traced the combined `11226b47..b74af7a` diff
+in parallel. Both used the session model for cross-file reasoning. One
+examined the collector, active feature and retained optical result, copper
+observation and native timer. The other examined the CLI producer, command
+correlation, restoration, incomplete capture and schema-1/2 replay. The lead
+checked both handoffs against the code, tests and actual diff. The peer
+revisions in the phase b table still matched clean peer trees. The pinned
+SDK raw ioctl and MAC polling source, test registrations and workflow
+definitions still support the phase b ownership and timing conclusions.
+
+| Severity and disposition | Reproduction, fix and closure |
+| --- | --- |
+| High · fixed · collision start | Change negotiated BMCR to forced `2100` after MII preflight. Previously a link read retained the mismatch and left activation pending. The dependent batch could set bit 7 and incur cleanup debt. The collector now freezes the start on the independent read. The activation batch also checks the preflight mode under the controller lock. In `test/electrical.cpp::collision`, both paths return the observed mismatch with zero BMCR writes and zero new cleanup debt. Stop still has its own clear procedure. |
+| High · fixed · SDK crossover agreement | On a running DP83825I, change PHYCR from `8001` to `0001`. The timer delivered the word while settings retained the old routing and SDK agreement. `_retainIndependentSettings` now keeps the raw word and uses the configuration owner's routing mask. The timer withdraws UP once. A timeout on the ninth read stays primary. SNLS638C table 7-28 distinguishes automatic selection, the manual pair and pause status. `p25RoutingObservation` checks complete and partial delivery, a manual pair change, inactive bit 14 in automatic mode, and bits 13:12. |
+| High · fixed · selftest deadline | A first successful sample recorded at the common deadline could be followed by a second successful sample and PASS. `Dp8382xCli.cpp::selftestStep` checks time again before the second call. `Session.accept` rejects that sequence and still accepts a final sample recorded at expiry. The test moves the firmware timestamps on a compiled transcript while preserving the original deadline. |
+| Medium · fixed · retained command delivery | A campaign or compiled setup rejected a successful token delivered after expiry, even though polling had already frozen the result. `CampaignSession.accept` and `baseline_reply` now apply the time allowance at admission and correlate the terminal token and original deadline. Compiled verify and IRQ setup tests deliver the terminal one microsecond after expiry. Direct commands retain their existing timing checks. |
+| High · fixed · interrupted serial evidence | A passing passive transcript with a stalled close could verify after changing the manifest's case and aggregate to FAIL. The verifier now rebuilds single-session case claims from confirmed commands, transcript and intervention receipts. Schema 3 records the byte boundary supplied to the case decoder before teardown and recovery. Schema 2 retains its failure precedence and replays the available command prefix. Schema 1 retains its historical aggregate. Injected serial tests cover a genuine failure, a fabricated failure with unchanged RX bytes, invalid byte boundaries, and a late reply completed during nonce recovery. Soaks keep their existing consumed-record boundary. |
+| Medium · fixed · initialization restoration | Changing only the terminal's `temporary` flag to 1 could leave restoration PASS. `cases_for` now requires a cleared temporary override before it credits claimed restoration. The compiled transcript regression retains primary OK and reports restoration FAIL. |
+| Medium · fixed · CI fixture inventory | The lead found that the phase b DP83825I role regression skipped without a fixture but had no selector in `test/check_ci_python.py`. Unbuilt discovery requires an exact skip set. The selector now requires the skip in discovery and a passing method in the compiled `cli_hil_runner` log. |
+
+### Phase c checks
+
+Windows x64, working patch against `b74af7a`. Logs are in `build/p79-c`.
+The original collision test failed six new assertions and the pinned host
+test failed on the retained PHYCR word before the production edits.
+
+| Layer | Result |
+| --- | --- |
+| Host driver | **PASS.** Debug and Release each passed the 196 focused driver CTests listed in phase b. The electrical filter also passed 22/22 in each build. |
+| Offline CLI and runner | **PASS.** The 11 registered CLI and offline suites passed. Final direct rechecks passed 18 serial, 29 campaign, 12 artifact and 16 protocol tests. The final selftest, delayed campaign verify and delayed compiled setup regressions each passed separately. All serial backends used here were injected. |
+| Local CI test inventory | **PASS.** `python -B test/check_ci_python.py` verified 303 passes and 80 expected skips in 383 discovered tests. The checker verified all four required fixture methods in a fresh verbose `ctest --test-dir build/p76-b2-tests -R '^cli_hil_runner$' --no-tests=error --verbose` log. |
+| Pinned SDK host | **PASS, 411/411.** The DP83825I timer regression also passed separately. The source probe checked 256 control and 16 data vectors and reproduced 192 partial-control hazards at the pinned SDK revision. |
+| Portable/package consumers | **PASS.** Both checkout tests-OFF consumers ran with exceptions disabled. The development export matched all 174 files of the entry archive, SHA-256 `70fa246fa99661977745dafc35a4b19e1eb4e4c0ca1c20f9237f21f5cbc0527c`, before overlaying the package changes. Both the extracted executable and relocated installed consumer built and ran. |
+| ESP32-P4 SDK link | **PASS, 3/3**, ESP-IDF v6.1 `fff9895c`. Checkout basic and owner embedded `b74af7a / dirty` with BIN sizes 800992 and 675936 bytes. The development export linked 20 component units, BIN size 800928 bytes, identity `unknown / unknown`. Each board readiness gate was closed. Initial pinned/export commands encountered Git directory ownership checks. Rechecks passed with process-local access to the exact checkout and SDK directories. |
+| Documentation and source records | **PASS.** Doxygen validated 328 pages and five negative fixtures. Reference, ledger, pinned-header and whitespace checks passed. The public header, electrical, link, SDK and runner guides and changelog reflect the changes. README build entry points, register facts, procedure assignments, feature coverage and CLI wire grammar remain applicable. |
+| Remote CI | **NOT RUN** for 79. Prompt 71 tested `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. |
+| Physical | **NOT RUN**, 0 cases. The prompt 72/73 fixture grants, 13 physical decisions, original DP83826 SFD clarification, optical Q14, RMII Q15 and native RX quiescence retain their phase b gates. |
+
+Use the phase b focused driver, pinned host, CLI, portable, Doxygen and
+checkout SDK commands with the same build directories. The development
+export used `git archive --format=tar.gz -o build/p79-c/entry.tar.gz HEAD`
+and `python -B build/p79-c/dev_export.py` with `portable` and `sdk` separately.
+The SDK export root was `C:/esp/build/dp8382x-loop/79c/src`. The standalone
+runner regressions used the compiled fixture from `build/p76-b2-tests/test/cli`.
+Phase d needs the wrapper's clean acceptance receipt and exact-revision
+package/SDK checks after this edit checkpoint is committed and synchronized.

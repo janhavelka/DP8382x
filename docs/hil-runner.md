@@ -99,12 +99,13 @@ traffic is quiesced and the observed counts remain unchanged.
 the two-sample passive selftest and a final idle-slot check. The operation
 must complete on its admitted token. At admission its deadline may be at most
 5 seconds ahead of the firmware timestamp. Both selftest samples share one
-deadline, at most 2 seconds ahead of each valid sample timestamp. These checks
-use the firmware record clock. Host session time and physical MDIO timing
-have separate evidence.
+deadline, at most 2 seconds ahead of each valid sample timestamp. A first
+sample recorded at expiry leaves no time to start the second call. The final
+sample and a frozen operation result can be recorded after the work finishes.
+The host session uses a separate clock.
 
 Persistent replay requires a current strap receipt for the declared part and
-zero cleanup debt. On DP83825I, SOR1 bit 3 and RCSR bit 7 must both match the
+zero cleanup debt and a cleared temporary override. On DP83825I, SOR1 bit 3 and RCSR bit 7 must both match the
 declared RMII clock role. A stale or contradictory receipt fails restoration
 and retains the firmware's primary status. Missing terminal evidence or a successful cleanup
 cannot erase an observed primary failure.
@@ -377,7 +378,9 @@ Admissions carry no cleanup result. Cached queries carry no command deadline.
 Scheduled feature reads use the producer's 2-second bound. Scheduled writes,
 starts, observations and resets use 5 seconds. Starts, observations and
 resets require their admitted token when successful. Direct feature reads and
-writes require a direct terminal. Clean stopped-owner, controller and slot
+writes require a direct terminal. For operations with an admitted token, a
+terminal delivered after expiry must carry the original token and deadline.
+This also applies to the compiled fixture's setup commands. Clean stopped-owner, controller and slot
 checks precede eligible restoration, with a separately verified feature exit.
 The record clock may be unavailable, including throughout a passive run. A
 valid timestamp cannot follow an unavailable clock within one boot. The offline
@@ -450,13 +453,19 @@ restoration proved.
 Serial JSON uses scope `serial_session` and adds typed fixture declarations,
 console and baud applicability, requested control-line states, limits, write
 attempts, open/close and resynchronization results. `commands` contains only
-timely full writes. A stalled serial carrier exits with status 2. The schema-2
-serial manifest retains a definite case or restoration FAIL through that exit.
+timely full writes. A stalled serial carrier exits with status 2. Schema 2 and
+later retain a definite case or restoration FAIL through that exit.
 With no known failure, a stalled carrier leaves the verdict INCONCLUSIVE.
 `verify-artifacts` reports the stored verdict after checking it against the
 evidence. Historical schema-1 serial manifests use their original rule for
 single-session hard exits, which recorded INCONCLUSIVE even with a failed case.
-Schema-1 soak manifests already gave failures precedence.
+Schema-1 soak manifests already gave failures precedence. New single-session
+serial manifests use schema 3. Their `serial.case_rx_bytes` records how many
+captured bytes reached the case decoder before teardown or nonce recovery.
+Verification replays that prefix against confirmed commands and recorded
+interventions, including when close stalls. For unfinished schema-2 single
+sessions, verification uses the confirmed command prefix and recovery receipt.
+Soak manifests keep their schema-2 consumed-record count.
 The in-memory RX prefix includes ordinary
 text and machine records. It is persisted after serial teardown, so abrupt
 process loss can leave only an empty transcript or a partial prefix. If final

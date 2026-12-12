@@ -2841,6 +2841,48 @@ void p25AdvertisementObservation(bool forced, uint16_t changedBits, bool partial
     }
 }
 
+void p25RoutingObservation(uint16_t changedBits, bool partial, bool manual) {
+    Host::reset();
+    Fixture f;
+    f.config.core.rmiiClock = RmiiClock::LEADER_25MHZ;
+    f.mac.registers[3] = 0xA140;
+    f.mac.registers[23] = 0x006D;
+    f.install();
+    f.initialize();
+    if (manual) {
+        LinkSettings profile;
+        profile.advertisement.technologyMask = LINK_100_FULL;
+        profile.crossover.pairSelection = PairSelection::MDI;
+        f.configure(profile);
+    }
+    assert(f.start() == ESP_OK && f.journal().publishedTuple.up);
+    const uint16_t original = manual ? 0x0001 : 0x8001;
+    assert(f.mac.registers[0x19] == original);
+    f.mac.registers[0x19] ^= changedBits;
+    if (partial) {
+        f.mac.readResults.assign(8, ESP_OK);
+        f.mac.readResults.push_back(ESP_ERR_TIMEOUT);
+    }
+    Host::tickTimers();
+    const auto journal = f.journal();
+    SettingsSnapshot settings;
+    SdkStateSnapshot sdk;
+    LinkSnapshot link;
+    assert(f.owner->settingsSnapshot(settings).ok() && f.owner->sdkStateSnapshot(sdk).ok());
+    assert(f.owner->linkSnapshot(link).ok() && link.valid && link.linkUp);
+    assert(settings.phycrValid && settings.rawPhycr == (original ^ changedBits));
+    assert(settings.desired.crossover.pairSelection == (manual ? PairSelection::MDI : PairSelection::AUTOMATIC));
+    // SNLS638C table 7-28. Force-MDIX is inactive in auto, and pause bits are status.
+    const bool lost = manual || changedBits == 0x8000;
+    assert(settings.trust == (lost ? ConfigurationTrust::DIRTY : ConfigurationTrust::VERIFIED));
+    assert(settings.observedStale == lost && sdk.reconciled == !lost && journal.stopRequired == lost);
+    assert(journal.publishedTuple.up == !lost && countCall("mac.down") == (lost ? 1U : 0U));
+    assert(link.stale == partial && link.rawPhycr == (partial ? original : (original ^ changedBits)));
+    if (partial) assert(journal.lastObservationStatus.is(Err::MDIO_TIMEOUT));
+    else if (lost) assert(journal.lastObservationStatus.detail == static_cast<int32_t>(ObservationDetail::AGREEMENT_LOST));
+    else assert(journal.lastObservationStatus.ok());
+}
+
 void observationPublicationAdmission() {
     Host::reset(); Fixture f; f.install(); f.initialize();
     f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
@@ -4110,6 +4152,11 @@ int main(int argc, char** argv) {
         p25AdvertisementObservation(false, 0x0400, true, true);
         p25AdvertisementObservation(false, 0x4000, false);
         p25AdvertisementObservation(true, 0x0400, false);
+        p25RoutingObservation(0x8000, false, false);
+        p25RoutingObservation(0x8000, true, false);
+        p25RoutingObservation(0x4000, false, true);
+        p25RoutingObservation(0x4000, false, false);
+        p25RoutingObservation(0x3000, false, false);
     }
     else if (suite == "observation_publication_admission") observationPublicationAdmission();
     else if (suite == "application_frames") applicationFrames();

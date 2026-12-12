@@ -400,12 +400,31 @@ class RunnerTests(unittest.TestCase):
                 status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", "--nonce",
                                           NONCE, *EXPECTED, "--out-dir", self.path, "--run", name)
                 self.assertEqual(status, expected_code, error)
-        source = self.path / "stale-straps.input"
-        source.write_bytes(original.replace(line, line.replace(b"straps_stale=0", b"straps_stale=1")))
-        status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", "--nonce", NONCE,
-                                  *EXPECTED, "--out-dir", self.path, "--run", "stale-straps")
-        self.assertEqual(status, 1, error)
-        self.assertEqual(runner.verify(self.path / "stale-straps.json")["cases"][2]["restoration"]["verdict"], "FAIL")
+        for field in ("straps_stale", "temporary"):
+            source = self.path / f"{field}.input"
+            source.write_bytes(original.replace(line, line.replace(f"{field}=0".encode(), f"{field}=1".encode())))
+            status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", "--nonce", NONCE,
+                                      *EXPECTED, "--out-dir", self.path, "--run", field)
+            self.assertEqual(status, 1, error)
+            result = runner.verify(self.path / f"{field}.json")["cases"][2]
+            self.assertEqual((result["primary"]["code"], result["restoration"]["verdict"]), ("OK", "FAIL"))
+        samples = [record for record in records if record.cmd == "diagnostics.selftest" and record.state == "progress"]
+        # A first sample recorded at expiry prevents the second call. The final
+        # sample and its terminal can themselves be recorded at or after expiry.
+        for index, expected_code in ((0, 2), (1, 0)):
+            deadline = int(samples[index].fields["deadline_us"])
+            start = int(samples[index].fields["time_us"])
+            delayed = original
+            for record in records:
+                stamp = int(record.fields["time_us"])
+                if stamp >= start:
+                    old = f" time_us={stamp} ".encode()
+                    delayed = delayed.replace(old, f" time_us={deadline + stamp - start} ".encode())
+            source = self.path / f"sample-expiry-{index}.input"
+            source.write_bytes(delayed)
+            status, _, error = invoke("verify-transcript", source, "--suite", "fixture-operations", "--nonce", NONCE,
+                                      *EXPECTED, "--out-dir", self.path, "--run", f"sample-expiry-{index}")
+            self.assertEqual(status, expected_code, error)
         for name, sample in {
             "admission-only": original[:original.index(line)],
             "admitted-cleanup": original.replace(admission, admission.replace(

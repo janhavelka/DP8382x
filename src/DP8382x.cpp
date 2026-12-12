@@ -1855,7 +1855,9 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
     // The raw read remains valid; the interrupted operation freezes separately.
     _finishOperation(configError(ConfigDetail::DEVICE_INVALIDATED));
   }
-  if (!_polling && (((_sfdWorking || _interruptWorking || _wakeWorking || (_qualityWorking && !_qualityVerifyOnly) || (_analogWorking && !_analogVerifyOnly)) && _result.mismatch.valid) ||
+  const bool collisionStarting = _electricalWorking && _operation.kind == OperationKind::COLLISION_START;
+  if (!_polling && (((_sfdWorking || _interruptWorking || _wakeWorking || collisionStarting ||
+      (_qualityWorking && !_qualityVerifyOnly) || (_analogWorking && !_analogVerifyOnly)) && _result.mismatch.valid) ||
       (_pinsWorking && _pinResult.mismatch.valid) ||
       (_interfaceWorking && _interfaceResult.mismatch.valid)) &&
       _operation.state == OperationState::RUNNING) {

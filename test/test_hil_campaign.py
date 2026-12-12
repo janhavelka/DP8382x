@@ -196,6 +196,19 @@ class CompiledCampaignTests(unittest.TestCase):
         result, data, _ = self.run_case("observe", "-basic", ("--operating-mode", "basic", "--interface", "MII"))
         self.assertEqual((result, data["verdict"]), (0, "PASS"))
 
+    def test_retained_verify_can_be_delivered_after_deadline(self):
+        data, raw = self.positives["owned-apply"]
+        rows = decoded(raw)
+        admission = next(row for row in rows if row.cmd == "configuration.verify" and row.state == "admitted")
+        terminal = next(row for row in rows if row.req == admission.req and row.state == "terminal")
+        terminal.fields["time_us"] = str(int(admission.fields["deadline_us"]) + 1)
+        campaign = data["campaign"]
+        session = runner.CampaignSession(NONCE, data["expectations"], campaign["declaration"], campaign["interventions"])
+        for row in rows[:rows.index(terminal) + 1]:
+            session.accept(row)
+        self.assertEqual(session.results[-1].terminal, terminal)
+        self.assertEqual(session.campaign.last.req, terminal.req)
+
     def test_every_field_occurrence_is_required(self):
         mutations = sum(assert_required_fields(self, name, data, raw)
                         for name, (data, raw) in self.positives.items())

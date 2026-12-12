@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Stop collision activation if the preflight mode changes. Withdraw running SDK
+  agreement when a delivered copper PHYCR word contradicts the selected crossover.
+- Check selftest sample order at deadline expiry, allow later delivery of a
+  frozen operation result, and replay case claims from interrupted serial runs.
+
 - Preserve the original operation result when an optical link read observes
   later duplex drift. Retain delivered changes to the owned copper advertisement
   across a later read failure and withdraw SDK agreement on a running link.

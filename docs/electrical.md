@@ -51,6 +51,11 @@ failure. An invalid current code may require explicitly admitted HARD recovery.
 
 ## Compliance and collision ownership
 
+A link read between MII collision preflight and activation can expose a change
+in speed, duplex or negotiation mode. The start token then returns
+`CONFIG_MISMATCH` with the observed BMCR. The activation batch also checks these
+bits under the controller lock. Either check can stop the first collision write.
+
 If collision entry/exit consumes an active reset during its BMCR RMW, it stops
 with INVALID_CONFIG/DEVICE_INVALIDATED unless a primary callback/clock failure
 already occurred. The same batch may have accepted the write before returning;

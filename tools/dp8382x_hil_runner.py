@@ -2,6 +2,7 @@
 """Verify DP8382x console protocol and preserve bounded evidence."""
 
 import argparse
+import io
 import base64
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -186,6 +187,11 @@ class Session:
         elif record.state == "progress":
             if command.form != "samples" or len(self.samples) >= 2 or record.op != 0:
                 raise ProtocolError("unexpected or oversized sample sequence")
+            if self.samples:
+                previous = self.samples[-1]
+                if (previous.primary != "OK" or int(previous.fields["time_us"]) >=
+                        int(previous.fields["deadline_us"])):
+                    raise ProtocolError("selftest could not start another sample")
             if record.fields["deadline_valid"] != "1" or (record.primary == "OK" and
                                                           record.fields["time_valid"] != "1"):
                 raise ProtocolError("sample has no usable timing evidence")
@@ -321,7 +327,8 @@ class CampaignSession(Session):
             return
         fields = record.fields
         limit = TIMED_COMMANDS.get(record.cmd)
-        timed_success = record.primary == "OK" and limit is not None
+        # A token's deadline governs its work. TAKE can deliver the frozen result later.
+        timed_success = record.primary == "OK" and limit is not None and not record.op
         retryable_link = record.cmd in ("link.read", "link.partner") and link_changed(record)
         check_feature_envelope(record)
         if timed_success or retryable_link:
@@ -424,7 +431,7 @@ def cases_for(suite, results, pending_samples=()):
                     straps = straps and dp83822_straps_match(
                         int(fields["sor1"]), int(fields["sor2"]), board["interface"], int(board["address"]),
                         board.get("rmii_role"), board.get("boot_medium", "copper"))
-                if not straps:
+                if not straps or fields["temporary"] != "0":
                     passed, restore = False, "FAIL"
             if fields["cleanup"] not in ("none", "OK"):
                 restore = "FAIL"
@@ -626,7 +633,7 @@ def baseline_reply(record, command, prior, admission, session):
     fields = record.fields
     timestamp = int(fields["time_us"])
     if (fields["time_valid"] != "1" or fields["deadline_valid"] != "1" or
-            not 0 < int(fields["deadline_us"]) - timestamp <= TIMED_COMMANDS[command.name] or
+            (admission is None and not 0 < int(fields["deadline_us"]) - timestamp <= TIMED_COMMANDS[command.name]) or
             (session.last_time is not None and timestamp < session.last_time)):
         raise ProtocolError("invalid clock or deadline in compiled setup")
     session.last_time = timestamp
@@ -1061,6 +1068,7 @@ class SerialExchange:
         self.port = port
         self.limit = limit
         self.capture = bytearray()
+        self.decoded_bytes = 0
         self.truncated = False
         self.decoder = Decoder(max_bytes=limit)
 
@@ -1075,6 +1083,7 @@ class SerialExchange:
             remaining = self.limit - len(self.capture)
             chunk = self.port.read(min(READ_CHUNK, remaining + 1), deadline, self._retain)
             if chunk:
+                self.decoded_bytes = len(self.capture)
                 decode_chunk(self.decoder, accept, chunk[:remaining])
                 if self.truncated:
                     raise SerialError("serial capture limit reached")
@@ -1163,6 +1172,7 @@ def capture_serial(args, nonce, expected, settings, factory, declaration=None):
     issues = []
     interrupted = False
     console_pending = False
+    case_bytes = 0
 
     def request_action(action, deadline):
         nonlocal console_pending, interrupted
@@ -1181,10 +1191,13 @@ def capture_serial(args, nonce, expected, settings, factory, declaration=None):
         return "timed_out" if result.state in ("late", "stalled") else "failed"
 
     def receipt(complete):
-        return {**settings, "open": port.opened.receipt(), "close": port.closed.receipt(),
+        serial = {**settings, "open": port.opened.receipt(), "close": port.closed.receipt(),
                 "writes": port.writes, "recovery": recovery, "framing_uncertain": port.framing_uncertain,
                 "hard_exit": bool(port.exit_reason or console_pending), "restoration": (
                     "reported_by_case" if declaration else "not_requested" if complete else "unavailable")}
+        if not soak:
+            serial["case_rx_bytes"] = case_bytes
+        return serial
 
     end = start + limits["session_timeout"]
     cleanup_ceiling = end - limits["finalize_timeout"]
@@ -1286,6 +1299,8 @@ def capture_serial(args, nonce, expected, settings, factory, declaration=None):
             else:
                 session.campaign.stop("cancelled" if port.cancelled else "fault")
     finally:
+        # Recovery can append late bytes or a fresh nonce to the same transcript.
+        case_bytes = exchange.decoded_bytes
         if cleanup_start is None:
             cleanup_start = time.monotonic()
         cleanup_end = min(cleanup_ceiling, cleanup_start + limits["cleanup_timeout"])
@@ -1481,11 +1496,67 @@ def verify_soak(data, transcript):
         raise EvidenceError("compiled setup lacks its terminal evidence")
 
 
+def verify_partial_serial(data, transcript):
+    """Rebuild the case prefix from confirmed writes, timely replies and operator receipts."""
+    serial = data["serial"]
+    commands = list(data["commands"])
+    recovery = serial["recovery"]["state"] != "not_started"
+    if recovery and len(commands) > 1 and commands[-1].startswith("session "):
+        commands.pop()  # A fresh nonce cannot complete the timed-out request.
+    if commands and not commands[0].startswith("session "):
+        raise EvidenceError("serial prefix lacks its session handshake")
+    nonce = commands[0].split(" ", 1)[1] if commands else "unissued"
+    suite = data["suite"]
+    campaign = data.get("campaign")
+    session = make_session(suite, nonce, expectations(data["expectations"], suite),
+                           campaign["declaration"] if campaign else None)
+    receipts = campaign["interventions"] if campaign else []
+    decoder = Decoder(max_bytes=serial["max_bytes"])
+    prefix = transcript[:serial.get("case_rx_bytes", len(transcript))]
+    records = (row for line in io.BytesIO(prefix) for row in decoder.feed(line))
+    for step in live_steps(session):
+        if isinstance(step, Intervention):
+            used = len(session.campaign.interventions)
+            if used == len(receipts):
+                break
+            session.intervene(receipts[used])
+            continue
+        if session.issued == len(commands):
+            break
+        if commands[session.issued] != step.text:
+            raise EvidenceError("serial write differs from the admitted command")
+        session.issue()
+        if recovery and session.issued == len(commands):
+            # The last ordinary write was unanswered when nonce recovery began.
+            break
+        try:
+            for record in records:
+                session.accept(record)
+                if len(session.results) == session.issued:
+                    break
+            else:
+                break
+        except ProtocolError:
+            break  # Live capture stopped at the same malformed or uncorrelated record.
+    if data["issues"] and all(issue.startswith("serial close ") for issue in data["issues"]):
+        session.finish()  # Capture reached the end of the plan before this failure.
+    if (session.issued != len(commands) or session.identity != data["identity"] or
+            (campaign and session.campaign.interventions != receipts) or
+            case_evidence(suite, session)["cases"] != data["cases"]):
+        raise EvidenceError("partial serial claims differ from the correlated transcript")
+
+
 def verify(path):
     """Verify the pair and replay complete evidence with the same protocol and assertions."""
     data, transcript = verify_artifacts(path)
     if "soak" in data:
         verify_soak(data, transcript)
+    elif data["scope"] == SERIAL_SCOPE and data["schema"] >= 2 and not data["complete"]:
+        if data["ended_utc"]:
+            verify_partial_serial(data, transcript)
+        elif (data["verdict"] != "INCONCLUSIVE" or data["commands"] or data["identity"] or
+              transcript or data["issues"] != ["Run not finalized"]):
+            raise EvidenceError("invalid provisional serial receipt")
     elif data["complete"]:
         commands = data["commands"]
         if not commands or not commands[0].startswith("session "):

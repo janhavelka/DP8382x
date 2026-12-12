@@ -268,8 +268,8 @@ The update neutralizes commands and never echoes
 the power-pin OR. Accepted/uncertain mutation preserves desired intent but
 withdraws identity/readiness/trust. Ordinary raw BMCR/MMD alias writes still reject.
 Run `startInitialize({NONE})`, deliver its result and reconcile before restart.
-If a running link observation finds a BMCR mode or owned negotiated copper
-advertisement that contradicts the verified profile, the adapter withdraws SDK
+If a running link observation finds a BMCR mode, negotiated copper advertisement
+or PHYCR crossover setting that contradicts the verified profile, the adapter withdraws SDK
 agreement, publishes administrative DOWN for
 a previously published UP and requires stop. A coherent physical sample can
 still report the live mode. If a later read times out, the timeout remains the
