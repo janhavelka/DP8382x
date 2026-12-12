@@ -5,9 +5,10 @@ and RESTART, captures raw straps and verifies mandatory VOD. It replays
 stable RCSR settings when the application owns them. CDCR calibration recovery
 has a separate entry point. Link and physical reset timing require their own evidence.
 
-This guide covers **DP83826I / SNLS647I**, including DP83826IRHBR. The driver
-admits board-declared revision 1 in BASIC or ENHANCED mode on copper MII or
-RMII. Physical qualification is pending for both modes. The
+This guide covers **DP83826I / SNLS647I**, including DP83826IRHBR. The board
+declares the part and its copper MII or RMII wiring. The driver reads both
+PHY ID words and accepts revision 1 in BASIC or ENHANCED mode. Physical
+qualification is pending for both modes. The
 [ledger](registers/dp83826i.json) owns numeric definitions, ordered procedures,
 source citations, ownership and gates. [Independent vectors](register-vectors.md)
 give literal expectations. The [coverage matrix](feature-coverage.md) lists
@@ -175,12 +176,14 @@ owned masks, waits, timeout policy, partial effects, cleanup and restoration.
 The [feature matrix](feature-coverage.md) maps those procedures to shipped
 API and CLI entries and identifies operations held at a source gate.
 
-After full reset, first establish identity/address/mode and readiness; then apply
-required initialization and persistent interface/clock/power dependencies, coupled
-crossover/compatibility, advertisement/pages, AN or forced activation, and event
-enables. EEE initialization owns its reset-bearing sequence; replay other settings
-acyclically without recursively resetting EEE again. Do not replay temporary
-diagnostic settings, sampled commands or consumed events as desired state.
+After a HARD reset, initialization reacquires identity and straps, verifies
+mandatory VOD, then restores the owned negotiated or forced link profile.
+Owned interface and clock settings follow the link profile. Pin, WoL and IRQ
+replay precede the final power policy. The [initialization guide](initialization.md)
+details power preparation, optional feature replay and the single effective
+HARD reset for an owned EEE policy. Negotiated replay clears the next-page
+bit. Transient pages, diagnostic stimuli and consumed events stay out of the
+persistent profile.
 
 Each frame is bounded and terminal. The aggregate budget includes admission,
 lock acquisition and controller execution; a finite frame/poll limit still applies
@@ -203,10 +206,12 @@ Admit disruptive tests only after exact identity, mode, speed, interface and
 fixture prerequisites are satisfied and the application has coordinated MAC/
 stack ownership. Save persistent owned settings before the first mutation.
 Validate locally before I/O; budget any necessary live prerequisite reads as a
-separate phase. Every session has a finite primary duration and transaction/poll
-limit supplied at admission, and a separate finite cleanup allowance. These are
-application policy, not undocumented silicon completion times. Never hold the
-controller lock while waiting for hardware or printing results.
+separate phase. The application sets the dwell between loopback or BIST start
+and stop. It consumes the start result, ends the dwell and explicitly requests
+stop. Each operation has its own deadline, frame allowance and stalled-poll
+limit. A failed operation can leave a stimulus active until separately
+admitted cleanup succeeds. Release the controller lock before waiting for
+hardware or printing results.
 
 Near-end loopback disables negotiation except for the documented external-loop
 exception. MII loopback's speed-dependent companion selection follows the detailed

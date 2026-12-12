@@ -4,7 +4,7 @@
 The host, portable-consumer and ESP32-P4 link evidence below covers the
 implemented procedures. Full original I/E and DP83825I software coverage still
 has source dependencies. No physical case has run on any part. Prompts 72 and
-73 remain BLOCKED. Prompt 80 is in progress at phase b.
+73 remain BLOCKED. Prompt 80 awaits phase d acceptance.
 
 ## Revisions and scope
 
@@ -63,7 +63,7 @@ library sources, declarations, SDK inputs, CLI grammar, tests or build rules.
 | Layer | Command, result and limit |
 | --- | --- |
 | Host driver, CLI and offline runner | **PASS, 656/656.** Release configure/build and CTest in `C:/esp/build/dp8382x-loop/local-verification/host`, wrapper receipt `20261212-015400-acceptance-66100`. The test targets enable strict warnings and Release-active checks. Tests cover selector words, partial reads/writes, collision preflight drift, malformed CLI input, selftest deadlines, terminal delivery and restoration. The 79 runner probes also exercised stalled close, fabricated case verdicts, mixed-up strap roles and temporary overrides on compiled or injected transports. [Cases and commands](79-review-ownership-evidence.md#phase-c-checks). |
-| Host sanitizer and real SDK driver on host | **PASS, 196/196** selected Release UBSan trap tests in `build/p79-d/ubsan` and **411/411** pinned-driver tests in `build/p76-b2-tests/pinned`. The latter runs pinned SDK driver sources with simulated OS/controller callbacks, including cross-entry locking and withdrawal of SDK agreement. The two counts are separate selections. [CTest filters and targets](79-review-ownership-evidence.md#driver-fixes-and-checks). |
+| Host sanitizer and pinned SDK host build | **PASS, 196/196** selected Release UBSan trap tests in `build/p79-d/ubsan` and **411/411** CTest registrations in `build/p76-b2-tests/pinned`. Seven registrations directly run the pinned driver test executable with simulated OS/controller callbacks. The build also exercises adapter, example, UART, CLI and Python checks, including cross-entry locking and withdrawal of SDK link agreement. [CTest filters and targets](79-review-ownership-evidence.md#driver-fixes-and-checks). |
 | Portable and package consumers | **PASS.** `python -B test/check_ci_consumers.py test/consumer build/p77-b-noexceptions` ran both tests-OFF checkout consumers. `tools/check_package.py --consumers` on the accepted archive built and ran the extracted portable application and the relocated installed `find_package` owner. Ordinary C++17 consumers need CMake, a build tool and compiler. The checker disables Git/Python/Doxygen discovery and package registries and uses isolated source and install roots. The archive carries the license, headers, portable/SDK sources and examples. Vendor payloads, research reports, HIL results and development tests stay outside. [Package guide](../../packaging.md), [distribution checker](../../../tools/check_package.py). |
 | P4 checkout and package links | **PASS, 3/3** on ESP-IDF v6.1 `fff9895c82d744c7237be8847347bdd1b07c6643`, RISC-V GCC 15.2.0. `scripts\idf.cmd` linked the board-disabled checkout basic and raw owner for `esp32p4` (builds `76bb` and `76bo`). Their BINs are 800,992 and 675,936 bytes and embed `3c1291d… / clean`. The same accepted package linked the extracted basic example from 20 exported units with `unknown / unknown` Git identity, 800,928 bytes. The lead rehashed the four retained checkout BIN/ELF files and checked their embedded full revision against `build/p79-d/checkout-identities.json`. [Full digests, extraction and SDK commands](79-review-ownership-evidence.md#phase-d-acceptance). |
 | Application | **PASS** for simulated ownership and linked application paths. The basic application owns netif and DHCP. The raw owner registers the RX callback while stopped, copies admitted frames, frees SDK RX buffers and retains its TX buffer through the synchronous transmit call. It uses four 1,518-byte slots per direction. SDK acceptance provides a queue receipt. Physical frame delivery, local IP traffic, master cycle time and servo response are **NOT RUN**. Power delivery belongs to the board. [Raw application](../../../examples/esp_idf/owner/main/FramePort.h), [session and frame contract](../../ethercat-integration.md), [board gate](../../esp32p4-board.md). |
@@ -100,7 +100,7 @@ later implementation. A hosted result for that implementation is outstanding.
 | DP83825I software closure (61 BLOCKED) and DP83822 limits | TI/variant owners need the 000C/MISR1 enable relationship, CDCR[14] completion and recovery, and independent DSP encodings/ranges on DP83825I. Recheck with `p25_events` and `p25_diagnostics` after exact-part clarification. DP83822 retains deep-power recovery, opaque restoration and FX/RGMII applicability gates. [DP83825I disposition](61-p25-feature-closure.md#phase-d-final-disposition), [DP83822 dispositions](../../feature-coverage.md#dp83822-reset-and-source-dispositions). |
 | First physical case (72 BLOCKED, **NOT RUN, 0 cases**) | Fixture owner must identify and electrically verify the as-built ESP32-P4NRW32X/DP83826IRHBR assembly, rails, pin map, straps, clock and reset, then match the basic image and reset-silent console, peer and cable. Grant the exact cold-boot, MDIO and network actions. Capture power through first MDIO and request 1. Rev 1 ENHANCED copper RMII, address 0 and ID `2000:A131` are expectations. There is no physical pass or failed board trace. Remaining 72 decisions are Q5/Q10/Q11/Q13/Q14/Q15, including separate IF/HF optical fixtures and a DP83825I RMII-role fixture. [First physical run](../../hardware-validation.md#first-physical-run), [72 disposition](72-hw-link-campaign.md). |
 | Feature and timing cases (73 BLOCKED, **NOT RUN, 0 cases**) | After cold boot, the fixture owner must release all affected LEDs and authorize a replayable Q4 acquisition, common blink change, decoded MDIO and restoration. The stock runner has no Q4 selector. Use the specified direct and MMD entry words, readback and separate restoration result. Its 13 decisions are Q1–Q4, Q6–Q9, Q12 and Q16–Q19. They cover separate EEE wire/peer trials, LPI, WoL, pins, cable/loopback, counters, FLD and compliance. No physical measurements exist for these or the six 72 decisions. [Q4 protocol](../../hardware-validation.md#q4-ledcr-comparison-and-restoration), [case fixtures](../../hardware-validation.md#exact-part-decision-cases), [73 disposition](73-hw-feature-campaign.md). |
-| Native teardown and application qualification | SDK/adapter owner needs a public pre-handoff RX fence before freeing live driver/glue/context. Keep them through boot. Reproduce the pinned pre-callback case before accepting a new route. Q13 under load needs its own grant and trace. The network/controls owners need an identified local peer for packet delivery and a separately scoped master, timing instruments and load for cycle/servo measurements. [RX lifetime gate](../../esp-idf.md#rx-lifetime-gate), [application scope](../../ethercat-integration.md). |
+| Native teardown and application qualification | SDK/adapter owner needs a public pre-handoff RX fence before freeing live driver/glue/context. Keep them through boot. Reproduce both pre-callback cases with `ctest --test-dir build/p76-b2-tests/pinned -R '^pinned_driver_.*_rx_lifetime$' --no-tests=error --output-on-failure` before evaluating a new route. Q13 under load needs its own grant and trace. The network/controls owners need an identified local peer for packet delivery and a separately scoped master, timing instruments and load for cycle/servo measurements. [RX lifetime gate](../../esp-idf.md#rx-lifetime-gate), [application scope](../../ethercat-integration.md). |
 
 ## Phase b checks and guide changes
 
@@ -140,5 +140,43 @@ scripts\idf.cmd -C test/esp_idf/adapter_link -B C:/esp/build/dp8382x-loop/80bf -
 `python -B tools/verify_references.py` **PASS** for all 29 vendor artifacts,
 27 text extracts and local Markdown paths. The phase b check also resolved
 the report's heading links against their destination headings. Whitespace
-passed for the guide edits, progress row and new report. Phase c reviews
-the synchronized checkpoint and its exact export. Phase d owns acceptance.
+passed for the guide edits, progress row and new report.
+
+## Phase c independent review
+
+The wrapper synchronized `41eef59f5067e2f050ef66bcbba78ba37940894a` at
+02:12:36 local on 12 December. The commit contained the five requested paths.
+Two fresh read-only reviewers used the session model for cross-file checks.
+The silicon reviewer traced the identity, replay and diagnostic claims through
+the driver and checked the 19 physical decisions. The integration reviewer
+compared the host registrations, package, SDK and CI receipts with the report
+and checked application ownership. The peer revisions matched the phase b
+table. The lead verified five findings and made these corrections.
+
+- The device guide distinguishes the board declaration from the revision read
+  from the PHY, places link replay before interface replay and final power
+  policy after IRQ, and assigns loopback and BIST dwell and stop to the
+  application. [Identity checks](../../../src/DP8382x.cpp),
+  [restoration order](../../initialization.md), [loopback](../../loopback.md)
+  and [BIST](../../bist.md).
+- The host row identifies the 411 registrations in the pinned SDK build.
+  The teardown entry gives the command for its raw and glue RX lifetime
+  cases. Both passed on the retained prompt 79 binaries. They reproduce
+  the pre-callback lifetime hazard. [Test registration](../../../test/esp_idf/CMakeLists.txt).
+
+On Windows x64, the following commands verified the synchronized phase b export.
+
+```powershell
+git archive --format=tar.gz -o build/p80-c/DP8382x.tar.gz HEAD
+python -B tools/check_package.py build/p80-c/DP8382x.tar.gz --consumers --work-dir build/p80-c
+```
+
+**PASS.** The checker matched all 174 files and their directories to
+`41eef59`. The archive was 992,871 bytes, SHA-256
+`3b9bdf2acfb3ac062fd854955d22f55bb65daae8b8b90518fc6216bdd89c4bb2`.
+Only the device, feature and EtherCAT guides differed from the phase b entry
+archive. The extracted and relocated consumers built and ran with the
+Windows toolchain above. After the review fixes, `python -B
+build/p80-c/draft_consumers.py` overlaid the revised device guide on the
+verified export and both consumers passed again. Phase d requires a clean
+acceptance receipt and both consumer runs on the synchronized revised archive.
