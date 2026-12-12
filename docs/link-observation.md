@@ -22,10 +22,14 @@ BMCR reset stales the cached link and leaves the caller's output untouched
 while the collector retains completed reads. Reinitialize before acquiring
 a fresh link.
 
-A delivered BMCR mode that contradicts the verified profile withdraws
-configuration trust even if the remaining reads fail. A coherent observation
-can still publish the physical mode. The native adapter requires stop when
-the observation withdraws SDK agreement.
+A delivered BMCR mode or owned copper ANAR field that contradicts the verified
+profile withdraws configuration trust even if the remaining reads fail. In
+negotiated mode the settings snapshot retains the delivered advertisement.
+In forced mode it keeps the historical advertisement. A complete copper
+observation records the live word in either mode. The native adapter requires
+stop when the observation withdraws SDK agreement. An optical observation can
+withdraw live settings trust while a completed operation awaits delivery.
+Taking that token returns the original status and mismatch evidence.
 
 Initialization and accepted identity are required; verified settings are not
 required merely to observe link. OP-14 admits the call between operation polls

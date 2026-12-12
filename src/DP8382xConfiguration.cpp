@@ -642,14 +642,35 @@ void DP8382x::_observeConfiguration() noexcept {
   _settings.timeValid = true;
 }
 
-// Maintenance reads can withdraw existing link proof without applying a profile.
-void DP8382x::_retainOwnedMode(uint16_t value) noexcept {
+// A verified profile at batch entry owns these fields throughout the delivered prefix.
+void DP8382x::_retainIndependentSettings(uint16_t address, uint16_t value) noexcept {
+  bool changed = false;
+  if (address == cmd::REG_BMCR && _settings.bmcrValid) {
+    changed = ((value ^ _settings.rawBmcr) & BMCR_VERIFY) != 0U;
+    if (changed) { _settings.rawBmcr = value; }
+  } else if (address == cmd::REG_CR1 && _part->forcedRequiresRobust && _settings.cr1Valid) {
+    changed = ((value ^ _settings.rawCr1) & cmd::MASK_CR1_ROBUST_MDIX) != 0U;
+    if (changed) { _settings.rawCr1 = value; }
+  } else if (address == cmd::REG_ANAR && _config.medium == Medium::COPPER && _settings.anarValid &&
+             _settings.desiredValid && _settings.desired.mode == LinkMode::AUTONEGOTIATED) {
+    changed = ((value ^ _settings.rawAnar) & ANAR_VERIFY) != 0U;
+    _settings.rawAnar = value;
+  }
+  if (changed) {
+    _settings.trust = ConfigurationTrust::DIRTY;
+    _settings.observedStale = true;
+    _invalidateLink();
+  }
+}
+
+// Only the operation that owns this mode check may attach it to a result.
+void DP8382x::_retainOwnedMode(uint16_t value, ConfigurationMismatch* mismatch) noexcept {
   _settings.rawBmcr = value; _settings.bmcrValid = true;
   if (!_settings.desiredValid) { return; }
   const auto expected = modeWord(_settings.desired);
   if ((value & BMCR_VERIFY) == expected) { return; }
   _settings.trust = ConfigurationTrust::DIRTY; _settings.observedStale = true;
-  if (!_result.mismatch.valid) { _result.mismatch = {true, false, 0, cmd::REG_BMCR, BMCR_VERIFY, expected, value}; }
+  if (mismatch && !mismatch->valid) { *mismatch = {true, false, 0, cmd::REG_BMCR, BMCR_VERIFY, expected, value}; }
 }
 
 Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatch& batch) noexcept {

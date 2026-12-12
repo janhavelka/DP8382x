@@ -268,10 +268,13 @@ The update neutralizes commands and never echoes
 the power-pin OR. Accepted/uncertain mutation preserves desired intent but
 withdraws identity/readiness/trust. Ordinary raw BMCR/MMD alias writes still reject.
 Run `startInitialize({NONE})`, deliver its result and reconcile before restart.
-If a running link observation finds a BMCR mode that contradicts the verified
-profile, the adapter withdraws SDK agreement, publishes administrative DOWN for
+If a running link observation finds a BMCR mode or owned negotiated copper
+advertisement that contradicts the verified profile, the adapter withdraws SDK
+agreement, publishes administrative DOWN for
 a previously published UP and requires stop. A coherent physical sample can
-still report the live mode. A delivered BMCR isolation bit also withdraws SDK
+still report the live mode. If a later read times out, the timeout remains the
+observation error and the settings snapshot retains the delivered contradiction.
+A delivered BMCR isolation bit also withdraws SDK
 agreement, including when a later read times out. The copper link and the
 configured negotiation profile retain their own evidence. On a DP83825I RMII
 leader, isolation also disables the 50 MHz output (SNLS638C table 7-3).

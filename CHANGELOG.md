@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the original operation result when an optical link read observes
+  later duplex drift. Retain delivered changes to the owned copper advertisement
+  across a later read failure and withdraw SDK agreement on a running link.
+
 - Check the initialization and selftest deadlines during offline replay. Require
   current strap evidence for restoration, including both DP83825I clock-role
   indications. A failed case or restoration remains visible in new serial

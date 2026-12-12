@@ -106,7 +106,7 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
     const auto ready = _dp83822Ready();
     if (!ready.ok()) { return fail(ready); }
     const auto& words = _transport.lastBatch.frames;
-    _retainOwnedMode(words[1].value);
+    _retainOwnedMode(words[1].value, nullptr);
     LinkSnapshot next;
     next.changeTracked = false;
     next.rawBmcr = words[1].value;

@@ -1,10 +1,8 @@
 # 79 — Independent ownership, bounds and evidence review
 
-## Phase b checkpoint
+## Phase b findings
 
-Three runner findings are fixed in this checkpoint. Two reproduced driver
-findings remain open. Both affect software behavior and have host reproduction
-paths. Neither requires bench access.
+Phase b fixed five reproduced software findings. The first checkpoint covered the runner. The [driver fixes and checks](#driver-fixes-and-checks) cover retained optical results and SDK agreement after an advertisement changes.
 
 The review froze clean `main` at `11226b477f81714ba2062801bdbfb6f530510a61`,
 with no staged or working patch. The wrapper verified upstream equality at
@@ -28,8 +26,8 @@ five findings against the implementation and exercised each one offline.
 | High · fixed · fixture deadlines | In `tools/dp8382x_hil_runner.py::Session.accept`, replacing initialization's admission and terminal deadlines together could still pass the compiled fixture plan. The same issue applied to the two selftest samples. The producer's `CONFIG_US` and `DIRECT_US` in `examples/common/Dp8382xCli.cpp` are 5,000,000 and 2,000,000 µs. The shared admission check and the sample check now enforce those upper bounds against the firmware record clock, while preserving token and deadline equality. `RunnerTests.test_compiled_fixture_and_full_identity` accepts exactly the ceiling and rejects one microsecond more with every copy changed consistently. A later delivery of a frozen operation result is distinct from its admission. |
 | Medium · fixed · initialization restoration | `cases_for` accepted the restoration flag on DP83825I even when the returned SOR1 or RCSR contradicted the declared role. The stored case failed while restoration passed. The runner now checks current part-specific strap evidence before crediting restoration. Campaigns and fixture replay share the DP83825I SOR1[3]/RCSR[7] role check. `test_dp83825_restoration_requires_the_declared_clock_role` tests both declared roles, changes each role bit, each validity flag and staleness, and checks that the primary remains OK while restoration fails. A separate DP83826I replay falsifies strap freshness. |
 | High · fixed · failure before stalled close | An injected degraded health record failed the passive case. A subsequent stalled close forced the old single-session aggregate to INCONCLUSIVE. New serial manifests use schema 2 to give an established case or restoration FAIL precedence. The carrier still takes its bounded exit 2. A published verdict is included in best-effort diagnostics. Schema-1 pairs verify under their recorded rules. `SerialTests.test_known_failure_survives_stalled_close` exercises the child process, the two files, rejection of a changed schema-2 verdict, and historical replay. The soak test checks both schema versions. |
-| High · OPEN · retained optical operation result | `src/DP8382xLink.cpp::readLinkStatus` calls `_retainOwnedMode` in `src/DP8382xConfiguration.cpp` while a successful configuration token can be RESULT_PENDING. On both DP83822IF and HF, configure forced 100/full, leave the result pending, change BMCR duplex and issue the ordinary four-read optical observation before taking it. The delivered primary was OK with a later mismatch (expected `2100`, observed `2000`). Live settings correctly became DIRTY. Close with a regression in `test/p22_fiber_operations.cpp` proving the completed result retains its original mismatch and settings evidence while live trust changes. Preserve mismatch reporting during active procedures. |
-| High · OPEN · running SDK agreement after ANAR drift | `src/DP8382x.cpp::_retainEvidence` checks observed BMCR mode and robust crossover. It misses the ANAR read during `readLinkStatus`. On a running DP83825I RMII leader, change ANAR from `0101` to `0501`. The timer returned OK, retained `rawAnar=0101`, VERIFIED, reconciled, UP and no required stop. If the read immediately after ANAR timed out, the adapter already withdrew UP and required stop on the transport error, but settings still said VERIFIED with `0101`. Close with complete/partial acquisitions in `test/esp_idf/host/native.cpp` that retain the observed word, dirty the owned advertisement, withdraw SDK agreement, preserve the timeout and leave desired intent intact. Compare only owned bits for an applicable negotiated profile. Include ignored-bit and forced-profile controls. |
+| High · fixed · retained optical operation result | On DP83822IF and HF, configure forced 100/full, leave the result pending, change BMCR duplex and issue the four-read optical observation before taking the token. The original implementation attached a later mismatch (expected `2100`, observed `2000`) to an OK result. Live settings correctly became DIRTY. `src/DP8382xLink.cpp::readLinkStatus` now updates live settings without attaching a mismatch to that result. |
+| High · fixed · running SDK agreement after ANAR drift | On a running DP83825I RMII leader, change ANAR from `0101` to `0501`. The timer returned OK, kept `rawAnar=0101`, VERIFIED and UP, and allowed continued operation. A timeout immediately after ANAR withdrew UP but left settings VERIFIED. `src/DP8382x.cpp::_retainEvidence` now retains the delivered contradiction in both cases. |
 
 ### Source and coverage
 
@@ -84,7 +82,7 @@ partial ALCD sample and running mode/isolation cases for comparison.
 | MB85RC `af1aba71d72eb39742d0beac8a0cc5ed73a462d9` | `include/MB85RC/MB85RC.h`, `src/MB85RC.cpp` variant selection/read/recovery, `test/test_basic.cpp`, `examples/common/CliShell.h`, `tools/hil_runner.py`, `tools/test_hil_runner.py` and AGENTS.md. Adopt independent variant checks, retained partial responses and no reconnect on uncertain framing. The PHY runner additionally binds boot, nonce and operation. |
 | TCA9548A `373a75dde44a6db441fac439d12174623de5263f` | `tools/test_hil_artifacts.py` checks preserved identity, transcript hashes and path collisions for `tools/tca9548a_hil.py`. Adopt the integrity checks with this repository's two-file artifact format. Its AGENTS.md and the common project rules were checked. |
 
-### Checks and remaining work
+### Runner checkpoint checks
 
 Checks ran on Windows x64 on 12 December 2026. Logs and the two local
 reproduction programs are in `build/p79-b`. The CLI executable came from the
@@ -94,7 +92,7 @@ came from this working tree.
 | Layer | Result |
 | --- | --- |
 | Host runner | **PASS after correction.** Before the fixes, the altered initialization deadline passed, ten clock-role mutations credited restoration and the stalled-close case lost its aggregate FAIL. The ten compiled-fixture CTests first passed 9/10. The soak test projected a new receipt into a single-session receipt while expecting schema-1 semantics. It now checks both versions explicitly. The affected runner, serial and soak recheck passed 3/3. Protocol tests passed 16/16 and artifact tests 12/12. Full native acceptance for this patch belongs to the wrapper. |
-| Pinned SDK host | **PASS, 11/11** existing cross-entry, raw-rejection, reset-window, elapsed-deadline and DP83825I mode-drift cases. The new independent ANAR probe reproduced the OPEN defect on the same host build. |
+| Pinned SDK host | **PASS, 11/11** existing cross-entry, raw-rejection, reset-window, elapsed-deadline and DP83825I mode-drift cases. The new independent ANAR probe reproduced the original ANAR defect on the same host build. |
 | Portable/package consumer | **PASS** for the frozen entry archive. All 174 files matched `11226b4`, SHA-256 `9404a31697223f0bd7f85d9fca55d1242ecdbc5476b0ca11deb3140952f48b8c`. Both the extracted tests-OFF project and the relocated installed consumer built and executed with GCC 15.1.0. |
 | ESP32-P4 SDK link | **NOT RUN** in this runner checkpoint. The accepted implementation at `22010f6` passed two checkout links and one exported link. Repeat the affected links when the driver changes. |
 | Source records | **PASS.** The pinned SDK header encoding probe exercised 256 control and 16 data vectors and reproduced 192 partial-control hazards. The ledger passed. Reference verification checked 29 payloads, 27 extracts and the local links. |
@@ -119,13 +117,100 @@ The [runner guide](../../hil-runner.md) and changelog describe the behavior
 change. The public C++ header/Doxygen inputs, README quick starts, CLI wire
 grammar and register/feature ledgers have no changed contract in this
 checkpoint. The wrapper owns native acceptance and synchronization.
-Phase b continues with the two OPEN findings above. First reproduce them in
-the registered `p22_fiber_operations` and `p25_native_observation_mode_drift` cases.
-Use `build/p76-b2-tests` for the Release fiber target
-(`dp8382x_fiber_tests`) and its `pinned` subdirectory for
-`dp8382x_native_host_tests`. The two independent entry probes and their
-literal output are in `retained.cpp/.log` and `advert.cpp/.log` in the
-checkpoint log directory. After the fixes, rerun affected configuration,
-link, SDK-host and consumer tests and both board-disabled checkout links as
-specified in [the prompt 78 build commands](78-review-silicon.md). Phase c
-reviews the integrated revision. Phase d requires its clean acceptance receipt.
+
+## Driver fixes and checks
+
+The wrapper synchronized the ten runner, test and documentation paths at
+`e9773e5e8a8c6cc8cb5ad58aef0cecec4f48d2f3` on 12 December at 01:02:54.
+Precommit receipt `20261212-005917-native-69908` passed whitespace,
+Release configure/build and 656 native tests on the runner patch against
+`11226b4`. Two fresh read-only reviewers traced the optical operation slot
+and negotiated advertisement separately on clean `e9773e5`. Both used the
+session model for cross-file ownership analysis. The lead checked each call
+site, registered the regressions, reproduced both failures before the driver
+edits and checked the integrated diff.
+
+- **Optical result.** The configuration owner verified BMCR `2100` and
+  finished. A later four-frame observation saw `2000` on both IF and HF.
+  It cost one callback, dirtied live settings and preserved the desired full
+  duplex. Token delivery took zero controller or clock calls and returned OK
+  with its original mismatch and cleanup evidence. A link read between
+  configuration admission and the first poll also left that operation free
+  to verify its own result. Active quality, analog and collision procedures
+  retain their explicit mismatch destination in the collector.
+- **Copper agreement.** The collector keeps the verified-at-entry decision
+  across a delivered batch prefix and uses the configuration owner's ANAR
+  verification mask. A simultaneous BMCR contradiction still leaves the
+  later ANAR word observable. A complete read of `0501` retained the
+  physical link sample, withdrew SDK agreement and published DOWN once. On
+  ALNPAR timeout the prior complete link sample became stale, settings kept
+  `0501`, desired pause stayed clear, and MDIO_TIMEOUT remained primary.
+  DP83825I ANAR[14] is reserved in SNLS638C table 7-7. Changing it retained
+  the raw negotiated word and preserved agreement. In forced mode, a change
+  in ANAR[10] appeared only in the link sample. Typed next-page readback
+  remains within its polling owner.
+- **Failure evidence.** The prerepair fiber test reported two unexpected
+  mismatch records. The pinned host test failed on the stale verified ANAR.
+  During recheck a test counted a timed-out read as a delivered frame.
+  The instrumented MAC records the read call before consuming its scripted
+  error and appends a frame only on delivery. The corrected test checks
+  both six calls/five delivered frames on timeout and ten/ten on success.
+
+| Layer | Result on the driver patch against `e9773e5` |
+| --- | --- |
+| Host driver | **PASS.** Debug and Release each passed 196 focused CTests covering optical operations, link, forced and negotiated settings, verification, quality, analog and electrical procedures. |
+| CLI and offline runner | **PASS, 11/11.** The rebuilt Release CLI fixture passed its diagnostic transcript and all ten runner, serial, campaign, feature, soak and interruption suites. |
+| SDK host | **PASS, 411/411.** The build verified the pinned ESP-IDF v6.1 inputs at `fff9895c82d744c7237be8847347bdd1b07c6643`. The DP83825I timer test also passed separately. |
+| Portable consumers | **PASS.** Both checkout tests-OFF executables ran with exceptions disabled. All 174 archive files matched the checkpoint, SHA-256 `95e349d9c233549fa145d53643c26430648cd836afa621e410dae43873e45305`. The development export overlaid the seven changed package paths, then built and ran the extracted portable example and the relocated installed consumer. GCC 15.1.0, CMake 4.0.1, Ninja 1.12.1. |
+| ESP32-P4 SDK link | **PASS, 3/3.** Basic and owner linked from the checkout with identity `e9773e5 / dirty`. The development export linked the basic application using 20 exported component units with identity `unknown / unknown`. Each build disabled board readiness. |
+| Documentation and source records | **PASS.** Doxygen validated 328 pages and rejected five negative fixtures. Checker unit tests passed 8/8, ledger tests 121/121. Reference and ledger validators passed. The pinned SDK header probe checked 256 control and 16 data vectors and reproduced 192 partial-control hazards. |
+| Remote CI and physical | **NOT RUN** for prompt 79. Physical cases executed: 0. Prompt 71 CI tested `9dbea9972dc41058bcfbad81177cd6cb1544c27b`. Prompt 72/73 grants and the physical and source gates above retain their existing dispositions. |
+
+| Image | BIN bytes | BIN SHA-256 | ELF SHA-256 |
+| --- | ---: | --- | --- |
+| Checkout basic | 800848 | `0b413c33cba24000d126d39c5ef53c24f30ce3f3569f11ce52c6163f790a41a6` | `2e3d43d17f80fa4321ba8eb32ea0e85e51b7c6ac05b2c176e26bd76610778c97` |
+| Checkout owner | 675792 | `c4a0a29a3ecf28895258e066cbe2982a9c2044e3783806d893e2e774f4365dae` | `db2236a53cf46bb1841082c056b602d1432c0583d4e39a7c76e0c2df732c8c43` |
+| Export basic | 800784 | `af6abe2453039f0eaaf8581a8c6b9c2f767c3f7f95a0d3678f72c5f24ecc5a19` | `e7aa4cf815a34e3b56db5444a1926f29a92488d3c2565b5bf461a8bfecf9505e` |
+
+Logs and the development export driver are in `build/p79-b2`. For the two
+core configurations use PowerShell with `$b` set to `build/p77-b-debug` and
+`build/p76-b2-tests` respectively. The two one-case red checks used the
+Release fiber target and pinned native host target before the source edits.
+
+```powershell
+cmake --build $b --parallel 4 --target dp8382x_fiber_tests dp8382x_link_tests dp8382x_forced_tests dp8382x_negotiation_tests dp8382x_verify_tests dp8382x_quality_tests dp8382x_analog_tests dp8382x_electrical_tests
+ctest --test-dir $b -R '^((ai_|ae_|e_|p22_|p25_)?(link|forced|negotiation|verify|quality|analog|electrical)(_|$)|p22_fiber_)' --no-tests=error --output-on-failure -j 4
+ctest --test-dir build/p76-b2-tests -R '^p22_fiber_operations$' --no-tests=error --output-on-failure
+ctest --test-dir build/p76-b2-tests/pinned -R '^p25_native_observation_mode_drift$' --no-tests=error --output-on-failure
+cmake --build build/p76-b2-tests/pinned --parallel 4
+ctest --test-dir build/p76-b2-tests/pinned --no-tests=error --output-on-failure -j 4
+cmake --build build/p76-b2-tests --parallel 4 --target dp8382x_cli_fixture
+ctest --test-dir build/p76-b2-tests -R '^cli_(diagnostic_transcript|hil_(runner|serial|campaign|features(_p22_p25|_p26_grades)?|soak|interruptions(_diagnostics|_controls)?))$' --no-tests=error --output-on-failure -j 1
+cmake --build build/p77-b-noexceptions --parallel 4
+python -B test/check_ci_consumers.py test/consumer build/p77-b-noexceptions
+scripts\idf.cmd -C examples/esp_idf/basic -B C:/esp/build/dp8382x-loop/76bb --no-ccache -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-loop/76bb/sdkconfig build
+scripts\idf.cmd -C examples/esp_idf/owner -B C:/esp/build/dp8382x-loop/76bo --no-ccache -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-loop/76bo/sdkconfig build
+git archive --format=tar.gz -o build/p79-b2/entry.tar.gz HEAD
+python -B build/p79-b2/dev_export.py portable
+python -B build/p79-b2/dev_export.py sdk
+python -B tools/check_doxygen.py
+python -B -m unittest discover -s test -p test_check_doxygen.py
+python -B -m unittest discover -s test -p '*ledger*.py'
+```
+
+The development export uses `tools/check_package.py` to validate the entry
+archive, extract the overlaid payload and run each consumer. The SDK export
+root is `C:/esp/build/dp8382x-loop/79b2/src`. Both checkout builds used
+the cached Win64 esp-clangd tool. The exported build used the pinned
+`clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz`. Each SDK check
+used process-local SDK Git access and a scoped temporary directory.
+The ledger, reference, SDK encoding and whitespace commands are listed in
+the runner checkpoint. Changes to the public observations are documented
+in Doxygen, the changelog and the link and ESP-IDF guides. README quick
+starts invoke the same APIs. Register facts, feature coverage, procedure
+assignments and the CLI grammar did not change.
+
+Phase c reviews the integrated diff from `11226b4` through the synchronized
+driver checkpoint in fresh threads. Full native and clean phase d acceptance
+belong to the wrapper. Repeat clean archive and SDK consumer checks against
+the accepted revision before closeout.

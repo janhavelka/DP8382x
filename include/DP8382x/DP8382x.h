@@ -2240,8 +2240,9 @@ public:
   /// @pre Serialize all instance access and all bus participants; initialized accepted identity required.
   /// @note SNLS647I tables 8-19/20/23..25/29/34/43 and IEEE 802.3 Table 28B-3.
   /// Copper reads PHYSTS before BMSR at both bookends to retain the fault mirror.
-  /// Observing active reset aborts publication and requires reinitialization. A delivered BMCR
-  /// mode that contradicts a verified profile withdraws trust even if a later frame fails.
+  /// Observing active reset aborts publication and requires reinitialization. A delivered BMCR mode
+  /// or owned copper ANAR field that contradicts a verified profile withdraws trust even if a
+  /// later frame fails. Independent observations preserve the completed operation's result.
   /// Destructive words belong to the existing collector, even on partial failure.
   /// FX returns raw indication words with changeTracked false and withholds resolved
   /// link, partner and pause evidence. Only startFiberRefresh issues an optical restart.
@@ -2511,7 +2512,8 @@ private:
   void _beginAnalog(bool verifyOnly) noexcept;
   MdioBatch _analogBatch() const noexcept;
   Status _advanceAnalog(Status status, bool called, const MdioBatch& batch) noexcept;
-  void _retainOwnedMode(uint16_t value) noexcept;
+  void _retainIndependentSettings(uint16_t address, uint16_t value) noexcept;
+  void _retainOwnedMode(uint16_t value, ConfigurationMismatch* mismatch) noexcept;
   void _retainAnalogWord(uint16_t address, uint16_t value) noexcept;
   bool _analogRowValue(uint8_t row, uint16_t& address, uint16_t& mask, uint16_t& value) const noexcept;
   void _nextAnalogRow() noexcept;

@@ -109,13 +109,17 @@ struct Bus {
   }
 };
 OperationBudget budget() { return {{1000000, 1024}, 11, 4}; }
-OperationResult finish(Driver& d, Bus& b, OperationToken t) {
+void pollToResult(Driver& d, Bus& b, OperationToken t) {
   for (unsigned i = 0; i < 200 && d.operationSnapshot().state == OperationState::RUNNING; ++i) {
     const auto op = d.operationSnapshot();
     if (op.nextPollValid && b.now < op.nextPollAtUs) { b.now = op.nextPollAtUs; }
     if (op.busQuietValid && b.now < op.busQuietUntilUs) { b.now = op.busQuietUntilUs; }
     d.pollOperation(t);
   }
+  CHECK(d.operationSnapshot().state == OperationState::RESULT_PENDING);
+}
+OperationResult finish(Driver& d, Bus& b, OperationToken t) {
+  pollToResult(d, b, t);
   OperationResult result; CHECK(d.takeResult(t, result).ok()); return result;
 }
 bool initialize(Driver& d, Bus& b, ResetKind reset = ResetKind::NONE) {
@@ -571,9 +575,47 @@ void profileBounds() {
 }
 #include "p22_fiber_medium.inc"
 
+void retainedOpticalConfiguration() {
+  for (const auto grade : {Variant::DP83822IF, Variant::DP83822HF}) {
+    Bus bus;
+    Driver driver;
+    CHECK(driver.bind(bus.board(grade, 0)).ok() && initialize(driver, bus));
+    OperationToken token;
+    CHECK(driver.startConfigure(profile(0, 0, Duplex::FULL), budget(), token).inProgress());
+    pollToResult(driver, bus, token);
+    CHECK(driver.operationSnapshot().status.ok());
+    CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+
+    bus.c22[0] = 0x2000; // Independent observation after successful full-duplex configuration.
+    const auto first = bus.trace.size();
+    const auto calls = bus.calls;
+    LinkSnapshot sample;
+    CHECK(driver.readLinkStatus(sample, budget().io).ok() && sample.rawBmcr == 0x2000);
+    CHECK(bus.calls == calls + 1 && bus.trace.size() == first + 4);
+    const auto live = driver.settingsSnapshot();
+    CHECK(live.trust == ConfigurationTrust::DIRTY && live.observedStale && live.rawBmcr == 0x2000);
+    CHECK(live.desiredValid && live.desired.forced.duplex == Duplex::FULL);
+
+    const auto clocks = bus.clocks;
+    OperationResult result;
+    CHECK(driver.takeResult(token, result).ok());
+    CHECK(result.token.value == token.value && result.kind == OperationKind::CONFIGURE && result.status.ok());
+    CHECK(!result.mismatch.valid && !result.cleanupOwed);
+    CHECK(bus.calls == calls + 1 && bus.clocks == clocks);
+
+    // The same observation between admission and the first configuration poll
+    // belongs to the link reader. The new operation still owns its readbacks.
+    CHECK(driver.startConfigure(profile(0, 0, Duplex::FULL), budget(), token).inProgress());
+    CHECK(driver.readLinkStatus(sample, budget().io).ok() && sample.rawBmcr == 0x2000);
+    result = finish(driver, bus, token);
+    CHECK(result.status.ok() && !result.mismatch.valid && !result.cleanupOwed);
+    CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+  }
+}
+
 void fiberOperations() {
   vectors(); invalidIntent(); interruptedControls(); profileBounds(); refresh(); interruptedRefresh();
-  opticalLinkHistory(); opticalInterfaceOwnership(); mediumTransitions(); combinedTransitions();
+  opticalLinkHistory(); retainedOpticalConfiguration(); opticalInterfaceOwnership(); mediumTransitions(); combinedTransitions();
 }
 }
 

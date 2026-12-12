@@ -2785,6 +2785,62 @@ void p25ObservationModeDrift(bool partial, bool isolated) {
     }
 }
 
+void p25AdvertisementObservation(bool forced, uint16_t changedBits, bool partial, bool changeBmcr = false) {
+    Host::reset();
+    Fixture f;
+    f.config.core.rmiiClock = RmiiClock::LEADER_25MHZ;
+    f.mac.registers[3] = 0xA140;
+    f.mac.registers[23] = 0x006D;
+    f.install();
+    f.initialize();
+    if (forced) {
+        f.configure(forcedSettings(LinkSpeed::MBPS_100));
+        f.mac.registers[1] = 0x0004;
+        f.mac.registers[0x10] = 0x0005;
+    }
+    assert(f.start() == ESP_OK && f.journal().publishedTuple.up);
+    SettingsSnapshot before;
+    assert(f.owner->settingsSnapshot(before).ok() && before.trust == ConfigurationTrust::VERIFIED);
+    assert(f.mac.registers[4] == 0x0101);
+    const auto observed = static_cast<uint16_t>(0x0101 ^ changedBits);
+    f.mac.registers[4] = observed;
+    if (changeBmcr) f.mac.registers[0] ^= 0x0100;
+    if (partial) f.mac.readResults = {ESP_OK, ESP_OK, ESP_OK, ESP_OK, ESP_OK, ESP_ERR_TIMEOUT};
+    const auto start = f.mac.frames.size();
+    const auto reads = countCall("mac.read");
+    Host::tickTimers();
+    const auto journal = f.journal();
+    SettingsSnapshot settings;
+    SdkStateSnapshot sdk;
+    LinkSnapshot link;
+    assert(f.owner->settingsSnapshot(settings).ok() && f.owner->sdkStateSnapshot(sdk).ok());
+    assert(f.owner->linkSnapshot(link).ok() && link.valid && link.linkUp);
+    assert(settings.desired.mode == before.desired.mode && !settings.desired.advertisement.symmetricPause);
+    assert(countCall("mac.read") == reads + (partial ? 6U : 10U));
+    assert(f.mac.frames.size() == start + (partial ? 5U : 10U));
+    if (forced || changedBits == 0x4000) {
+        // SNLS638C table 7-7 reserves ANAR[14]. Forced mode owns no advertisement.
+        assert(journal.lastObservationStatus.ok() && sdk.reconciled && journal.publishedTuple.up);
+        assert(!journal.stopRequired && settings.trust == ConfigurationTrust::VERIFIED && !settings.observedStale);
+        assert(!link.stale && link.rawAnar == observed);
+        if (forced) assert(settings.rawAnar == before.rawAnar && settings.anarValid == before.anarValid);
+        else assert(settings.anarValid && settings.rawAnar == observed);
+        return;
+    }
+    assert(settings.anarValid && settings.rawAnar == observed && settings.trust == ConfigurationTrust::DIRTY);
+    assert(settings.observedStale && !sdk.reconciled && journal.stopRequired && !journal.publishedTuple.up);
+    assert(countCall("mac.down") == 1 && f.mac.link == ETH_LINK_DOWN);
+    if (changeBmcr) assert(settings.rawBmcr == f.mac.registers[0]);
+    if (partial) {
+        assert(journal.lastObservationStatus.is(Err::MDIO_TIMEOUT) && journal.lastObservationStatus.detail == ESP_ERR_TIMEOUT);
+        assert(link.stale && link.rawAnar == 0x0101);
+    } else {
+        assert(journal.lastObservationStatus.is(Err::NOT_INITIALIZED));
+        assert(journal.lastObservationStatus.detail == static_cast<int32_t>(ObservationDetail::AGREEMENT_LOST));
+        assert(!link.stale && link.rawAnar == observed);
+    }
+}
+
 void observationPublicationAdmission() {
     Host::reset(); Fixture f; f.install(); f.initialize();
     f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
@@ -4049,6 +4105,11 @@ int main(int argc, char** argv) {
             p25ObservationModeDrift(false, isolated);
             p25ObservationModeDrift(true, isolated);
         }
+        p25AdvertisementObservation(false, 0x0400, false);
+        p25AdvertisementObservation(false, 0x0400, true);
+        p25AdvertisementObservation(false, 0x0400, true, true);
+        p25AdvertisementObservation(false, 0x4000, false);
+        p25AdvertisementObservation(true, 0x0400, false);
     }
     else if (suite == "observation_publication_admission") observationPublicationAdmission();
     else if (suite == "application_frames") applicationFrames();

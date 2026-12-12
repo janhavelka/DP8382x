@@ -1417,6 +1417,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
   uint16_t control = 0;
   bool prefix = true;
   bool resetObserved = false;
+  const bool verifiedAtEntry = !_polling && _settings.trust == ConfigurationTrust::VERIFIED;
   // The second baseline BMSR opens the measurement interval. Independent
   // reads can consume its latch even before the next poll submits the command.
   const bool trackAlcdLink = _cableWorking && _operation.kind == OperationKind::CABLE_START &&
@@ -1524,22 +1525,12 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       // Independent reads can disprove a verified configuration, including a
       // delivered prefix followed by an error. Leave any retained operation
       // result and the desired profile intact for the caller.
-      if (!_polling && _settings.trust == ConfigurationTrust::VERIFIED) {
-        const bool modeChanged = address == cmd::REG_BMCR && _settings.bmcrValid &&
-            ((receipt.value ^ _settings.rawBmcr) & 0x3100U) != 0U;
-        const bool robustChanged = address == cmd::REG_CR1 && _part->forcedRequiresRobust && _settings.cr1Valid &&
-            ((receipt.value ^ _settings.rawCr1) & cmd::MASK_CR1_ROBUST_MDIX) != 0U;
-        if (modeChanged || robustChanged) {
-          if (modeChanged) { _settings.rawBmcr = receipt.value; }
-          else { _settings.rawCr1 = receipt.value; }
-          _settings.trust = ConfigurationTrust::DIRTY;
-          _settings.observedStale = true;
-          _invalidateLink();
-        }
+      if (verifiedAtEntry && !resetObserved) {
+        _retainIndependentSettings(address, receipt.value);
       }
       if (address == cmd::REG_BMCR && (_qualityWorking || _analogWorking || (_electricalWorking &&
           (_operation.kind == OperationKind::COLLISION_START || _operation.kind == OperationKind::COLLISION_STOP)))) {
-        _retainOwnedMode(receipt.value);
+        _retainOwnedMode(receipt.value, &_result.mismatch);
       }
       if (address == 0x030EU && _analogWorking) { _settings.rawVod = receipt.value; _settings.vodValid = true; }
       if (_config.variant == Variant::DP83825I && (address == 0x0467 || address == 0x17)) {
