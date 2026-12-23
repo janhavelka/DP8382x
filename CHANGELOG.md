@@ -1,12 +1,25 @@
 # Changelog
 
-## Unreleased
+All notable changes are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
 
 Initial development of the DP8382x driver. The `0.1.0` version in
 `library.json` is the current development identifier. No release has been
 published.
 
-### Driver and integration
+**Known limits**
+
+- Physical qualification is pending for every device and interface, including
+  first-board boot, link, traffic, and recovery. [Hardware validation](docs/hardware-validation.md)
+- Full feature closure still needs exact-part evidence for specific deep-power,
+  pin, electrical, interrupt, and calibration procedures. Reusable ESP-IDF
+  teardown requires an SDK guarantee that the receive task has stopped using the
+  driver and callback resources. [Qualification status](docs/qualification.md)
+
+### Added
 
 - Portable C++17 core with application-owned MDIO, bounded operations,
   cancellation, typed results, and explicit restoration after uncertain writes.
@@ -29,11 +42,4 @@ published.
 - Host tests with simulated MDIO, pinned SDK host tests, sanitizer builds,
   strict API documentation checks, and offline fixture replay. [Verification](CONTRIBUTING.md#local-verification)
 
-### Known limits
-
-- Physical qualification is pending for every device and interface, including
-  first-board boot, link, traffic, and recovery. [Hardware validation](docs/hardware-validation.md)
-- Full feature closure still needs exact-part evidence for specific deep-power,
-  pin, electrical, interrupt, and calibration procedures. Reusable ESP-IDF
-  teardown requires an SDK guarantee that the receive task has stopped using the
-  driver and callback resources. [Qualification status](docs/qualification.md)
+[Unreleased]: https://github.com/janhavelka/DP8382x/tree/main
