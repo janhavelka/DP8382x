@@ -26,8 +26,12 @@ prerequisites are all Done. Read the whole file and both AGENTS.md files.
 Keep the row Open across checkpoints, including while checks are pending.
 If a required external input is unavailable, mark the row Blocked, record
 the missing input and how to resume below the table, and continue eligible
-independent work. Reopen it when the input is available. If no row is
-eligible, stop and distinguish blocked work from a finished queue.
+independent work. If no row is eligible, keep the current number in the
+handoff, set the phase to `idle` and distinguish blocked work from a finished
+queue. The scheduler skips Blocked rows. When the input becomes available,
+the operator can reopen the row between runs, sync the index and set the
+private handoff to the first eligible prompt in phase `b`. Preserve the
+starting revision and any work already checked for each unfinished prompt.
 
 The scheduled Codex runner admits one phase or part of a phase per turn.
 Its private handoff records the prompt, phase, starting revision, checks,
@@ -56,9 +60,13 @@ Keep the final pushed SHA and CI result in the handoff outside Git.
   changing it. If a stated fact is no longer true, follow the source and say so.
 - [AGENTS.md](../../AGENTS.md) governs Git, the pinned SDK wrapper, tests and
   documentation. Update the affected guides and CHANGELOG with each change.
-- Run the local checks for the changed inputs from
-  [CONTRIBUTING](../../CONTRIBUTING.md#local-verification) before pushing. Then
-  confirm every CI job on the final commit. Never weaken a check to pass.
+- Run the applicable [local checks](../../CONTRIBUTING.md#local-verification)
+  on the working tree before requesting a checkpoint. The scheduled wrapper
+  commits and pushes together. For checks that require a committed revision,
+  such as the [archive checks](../packaging.md#source-archive-and-version),
+  test the resulting `HEAD` before closing the prompt. Record the SHA and
+  repeat affected checks after corrections. Confirm every CI job on the
+  final commit. Never weaken a check to pass.
 - Report host tests, linked images, package checks, CI and physical evidence
   separately. Keep board gates closed. Run only offline tests of the
   [hardware test runner](../hil-runner.md). No serial or fixture access,
