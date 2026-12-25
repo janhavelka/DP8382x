@@ -9,7 +9,7 @@ code before the change. Use this table for both manual and scheduled runs.
 | Prompt | Result | Needs | State |
 | --- | --- | --- | --- |
 | [81](81-esp-idf-6.1.1.md) | The one pinned ESP-IDF release moves from v6.1 to v6.1.1 on ESP32-P4 | Nothing | Done |
-| [82](82-esp32-s31-rmii.md) | The adapter supports ESP32-S31 over RMII and links there | 81 | Open |
+| [82](82-esp32-s31-rmii.md) | The adapter supports ESP32-S31 over RMII and links there | 81 | Done |
 | [83](83-port-mirror.md) | The driver enforces a board's port mirror and detects its loss | Nothing | Done |
 | [84](84-usb-console.md) | The example console also runs on USB Serial/JTAG | 81 | Open |
 | [85](85-board-profiles.md) | Both examples, the link fixture and the test runner fit the current P4X and S31 boards | 82, 83, 84 | Open |
