@@ -60,7 +60,9 @@ and MAC behavior during loss of the PHY clock remain unmeasured.
 The P4 basic example demonstrates ordinary Ethernet and DHCP. The owner example
 demonstrates bounded raw frame handoff for applications that supply their own
 protocol stack, including EtherCAT. Both examples use an older P4 pin map. Keep
-them disabled on current boards. For bench use, match the firmware to the verified pin map, straps, reset, and clocks
+the board gates closed. Keep default UART0 images off P4X even with those
+gates closed because the pins carry I2C. Both examples can also build for
+[USB Serial/JTAG](examples/esp_idf/README.md#console-selection). For bench use, match the firmware to the verified pin map, straps, reset, and clocks
 before enabling the board configuration. Reusable native teardown remains gated
 on RX task quiescence. [Native examples](examples/esp_idf/README.md) · [Adapter guide](docs/esp-idf.md) · [Board bring-up](docs/hardware-validation.md#first-physical-run)
 

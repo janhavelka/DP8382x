@@ -362,27 +362,64 @@ contiguous span of at most 256 bytes to the nonblocking writer. The writer
 returns the length of its accepted prefix, including zero for backpressure.
 The queue retains all remaining bytes. No controller lock spans output work.
 
-Both P4 builds use the board's UART0 serial bridge at 115200 baud, 8 data
-bits, no parity and one stop bit. The application pins ESP-IDF log V1 and
-disables the secondary USB console. Its UART task alone calls the driver's
-TX path. The driver takes a TX mutex before accepting bytes into the FIFO.
-Keeping TX with one task prevents contention on that path. A zero-byte return
-leaves the suffix for a later pump turn. The owner continues servicing the
-processor, application events and due operations without waiting for UART.
+Both P4 examples use ESP-IDF log V1, one primary console and no secondary
+output. The default is UART0 at 115200 baud, 8 data bits, no parity and one
+stop bit. [USB Serial/JTAG](../examples/esp_idf/README.md#console-selection)
+has no wire baud rate. The pump task reads up to 128 bytes and offers up to
+256 output bytes per turn, then delays one tick. Only this task calls the
+driver. It shares a 512-byte input ring and a 2048-byte processor-output
+ring with the owner. A zero or short write leaves the unsent suffix queued.
+The owner continues servicing the processor, application events and due
+operations without waiting for console I/O. If task creation fails, startup
+removes the installed driver on the installing task. Only a successful start
+replaces normal SDK logging.
 
-The driver has a 1024-byte RX buffer and a 16-event queue. The UART pump reads
-up to 128 bytes and offers up to 256 output bytes per turn. The owner shares a
-512-byte input ring and 2048-byte processor-output ring with the pump. UART
-overflow, frame, parity or break events and event queue saturation mark an
-ordered input gap. The pinned driver's ISR notification latches FIFO overflow,
+UART0 uses a 1024-byte RX buffer and a 16-event queue. The driver takes
+a private TX mutex before accepting FIFO space. Having one writer avoids
+contention. UART overflow, frame, parity or break events and event queue
+saturation mark an ordered input gap. The pinned driver's ISR notification latches FIFO overflow,
 frame and parity errors even when the event queue drops the report. Startup
 enables framing-error detection explicitly. Draining 16 events during a
 check marks possible queue loss. Checks before and after a read keep a
 damaged fragment away from dispatch. The pump discards the affected driver
 input and reports the gap to the owner. The processor finishes older retained
 bytes, discards any damaged line through its delimiter and resumes on the
-following line. The reported input-byte loss is a lower bound when its exact
-size is unknown.
+following line. A gap with unknown loss counts as one dropped byte.
+
+USB Serial/JTAG uses the interrupt driver directly. In ESP-IDF v6.1.1
+[`usb_serial_jtag.c`](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_usb_serial_jtag/src/usb_serial_jtag.c),
+`usb_serial_jtag_read_bytes` can wait for RX data and returns zero on an
+empty timeout. `usb_serial_jtag_write_bytes` can wait for its mutex and again
+for TX space. It returns zero on contention or insufficient space, or the
+entire length copied to the 512-byte TX ring. Acceptance gives no host
+delivery receipt. Both calls get zero ticks. The pump avoids
+`usb_serial_jtag_wait_tx_done`, which can wait for the mutex and TX idle.
+The [VFS](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_usb_serial_jtag/src/usb_serial_jtag_vfs.c)
+takes stream locks. Its default TX loop can spin within 50 ms of the
+last accepted character. Driver-backed VFS reads can wait indefinitely and
+a TX retry supplies 50 ms in ticks to the driver. VFS writes can silently
+drop characters while reporting a full write.
+
+The RX ISR ignores a failed enqueue of up to 64 bytes. There is no reliable
+overflow notification. With one reader, the bytes just read plus the remaining
+[byte ring](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_ringbuf/ringbuf.c)
+depth bound the preceding occupancy. Above 960 of 1024 bytes, assume possible
+loss even if every packet fit. Reject the read and drain the suspect backlog
+in bounded turns until the ring is empty. A read error also starts this
+discard. The owner rejects input through the next trusted delimiter.
+
+The [SDK connection monitor](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_driver_usb_serial_jtag/src/usb_serial_jtag_connection_monitor.c)
+starts optimistic and checks USB start-of-frame packets on RTOS ticks.
+The pump samples `usb_serial_jtag_is_connected` around each read. A falling
+sample queues a host-frame loss log. While disconnected the pump skips TX,
+discards driver input and signals a gap for discarded bytes or a partial
+line. A clean idle start needs no extra delimiter. After a gap, establish a
+clean input boundary before a fresh session. Closing a terminal, a short
+interruption between samples or a host that stops reading can leave the
+monitor connected. A refused write counts as a stall only. With either
+a stalled or absent host, queued replies remain pending, human output can
+drop and the corresponding counters advance. Old bytes can arrive after
+reconnection. Verify a fresh nonce and boot before trusting replies.
 
 The application status lines and ESP log V1 hook use a separate queue of
 eight ordinary lines of up to 384 rendered bytes, plus one line being drained.
@@ -509,7 +546,7 @@ write/operation receipt. They never invent successful ordinary read output.
 | `help` | None. The human help remains optional output. |
 | `session`, `version`, `local board` | `nonce library firmware tree sdk target backend clock variant interface address console baud`. Non-session commands use `nonce=none`. The address is 0–31, and the interface is MII or RMII. `baud` is the UART rate where applicable. Zero denotes an unavailable or inapplicable rate. Copper sessions add `port_mirror`, the board declaration `unspecified`, `normal` or `mirrored`. |
 | `local color`, `local quiet` | The setting's name with value 0 or 1. |
-| `local console` | `queued dropped_human stalled_writes`. The first is processor queue bytes, the other two are saturating uint32 counts. The P4 builds add `input_queued output_queued lines_queued input_dropped input_gaps lines_dropped lines_truncated uart_stalls output_backpressure`. The first three are queue depths in bytes, bytes and lines. The other values are uint32 totals modulo 2³². `input_dropped` is a lower bound when the driver reports possible loss. `output_backpressure` counts short or refused writes from processor to pump. |
+| `local console` | `queued dropped_human stalled_writes`. The first is processor queue bytes, the other two are saturating uint32 counts. The P4 builds add `input_queued output_queued lines_queued input_dropped input_gaps lines_dropped lines_truncated uart_stalls output_backpressure`. The first three are queue depths in bytes, bytes and lines. The other values are uint32 totals modulo 2³². `input_dropped` counts discarded bytes or one for a gap of unknown size. `uart_stalls` retains its schema-1 name for zero-progress pump writes on either transport. `output_backpressure` counts short or refused writes from processor to pump. |
 | `application status` | The P4 network view uses `installed traffic maintenance retired shutdown carrier ip events`. The raw owner view reports its phase, generation, readiness, restart and maintenance state, frame accounting and retained SDK errors. |
 | `application send` | `queued=1 generation` on raw-frame queue acceptance. Later SDK and frame outcomes remain in `application status`. |
 | `capabilities` | `valid modes interfaces copper fiber gigabit`. Masks are the portable `LINK_*` and `INTERFACE_*` values and zero if invalid. |

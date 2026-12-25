@@ -43,7 +43,8 @@ published.
   links on both. Use `PhyConfig::pinnedEspMac` to attest the SDK EMAC's link
   and MDIO guarantees. RGMII stays disabled. Physical checks remain open.
   P4 includes basic Ethernet/DHCP and raw frame ownership examples
-  with a shared maintenance console. [ESP-IDF examples](examples/esp_idf/README.md)
+  with a shared maintenance console selectable between UART0 and USB
+  Serial/JTAG. Keep UART0 images off P4X. [ESP-IDF examples](examples/esp_idf/README.md)
 - Portable CMake source and installed-package consumption through
   `DP8382x::DP8382x`, a two-PHY portable example, deterministic version metadata,
   and clean source archive checks. [Packaging](docs/packaging.md)

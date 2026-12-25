@@ -404,11 +404,20 @@ def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path) ->
         raise ValueError("SDK build_component_paths omits the extracted component or basic application")
 
 
-def check_sdk_compile_units(database: list, files: dict[str, bytes], root: Path, output: Path, sdk: Path) -> int:
+def check_sdk_compile_units(database: list, files: dict[str, bytes], root: Path, output: Path, sdk: Path,
+                            config: list[str]) -> int:
     """Require the exported library and example sources and reject foreign compilation inputs."""
     library = {root / name for name in files if name.startswith("src/") and name.endswith(".cpp")}
     example = {root / name for name in ("examples/esp_idf/basic/main/main.cpp", "examples/common/Dp8382xCli.cpp",
-                                        "examples/esp_idf/common/Dp8382xUartConsole.cpp")}
+                                        "examples/esp_idf/common/Dp8382xConsolePump.cpp")}
+    backends = {
+        "CONFIG_ESP_CONSOLE_UART_DEFAULT=y": root / "examples/esp_idf/common/Dp8382xUartConsole.cpp",
+        "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y": root / "examples/esp_idf/common/Dp8382xUsbConsole.cpp",
+    }
+    selected = {path for setting, path in backends.items() if setting in config}
+    if len(selected) != 1 or "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y" not in config:
+        raise ValueError("expected one primary SDK console and no secondary console")
+    example.update(selected)
     if not isinstance(database, list):
         raise ValueError("invalid SDK compile database")
     compiled = set()
@@ -428,6 +437,8 @@ def check_sdk_compile_units(database: list, files: dict[str, bytes], root: Path,
         if not unit.is_relative_to(root) or unit.relative_to(root).as_posix() not in files:
             raise ValueError(f"SDK compile source outside the verified package, SDK and build: {unit}")
         compiled.add(unit)
+    if (compiled & set(backends.values())) - selected:
+        raise ValueError("SDK compiled an unselected console backend")
     missing = (library | example) - compiled
     if not library or missing:
         raise ValueError(f"missing extracted component or example compile units: {sorted(missing)}")
@@ -600,10 +611,11 @@ def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | Non
     identity = output / "basic_identity/ExampleIdentity.h"
     check_unknown_identity(identity)
     sdkconfig = root / "examples/esp_idf/basic/sdkconfig"
-    if "# CONFIG_DP8382X_BOARD_READY is not set" not in sdkconfig.read_text(encoding="utf-8").splitlines():
+    config = sdkconfig.read_text(encoding="utf-8").splitlines()
+    if "# CONFIG_DP8382X_BOARD_READY is not set" not in config:
         raise ValueError("extracted ESP32-P4 example did not keep its board gate closed")
     database = json.loads((output / "compile_commands.json").read_text(encoding="utf-8"))
-    component_units = check_sdk_compile_units(database, files, root, output, sdk)
+    component_units = check_sdk_compile_units(database, files, root, output, sdk, config)
     binary_size, binary_hash, elf_hash = check_sdk_images(output)
     print(f"extracted project: {description['project_path']}")
     print(f"extracted component: {root}")

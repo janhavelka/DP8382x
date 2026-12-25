@@ -291,7 +291,13 @@ boot wiring, including drivers that assert or glitch DTR/RTS as they acquire
 the handle. An image that reports `usb-serial-jtag` uses `--baud 0`, which
 declares that baud does not apply on the wire. The driver receives a nominal
 115200. Native USB control lines have their own reset behavior and require
-separate open/close evidence. Both shipped P4 examples report `uart0`.
+separate open/close evidence. Both [P4 examples](../examples/esp_idf/README.md#console-selection)
+support either console. For USB replace the UART arguments below with
+`--console usb-serial-jtag --baud 0`. Keep UART0 images off P4X because
+GPIO37 and GPIO38 carry I2C even with the PHY disabled. USB host frames can
+continue with no reader. After a gap or reconnect, requalify clean input
+and start a new session. Queued bytes may belong to the previous one.
+[Console limits](cli.md#console-service)
 
 For an authorized P4 basic image, set `$FixturePort`, `$BoardId`,
 `$AuthorizationId` and `$FirmwareRevision` from the fixture record. Confirm the

@@ -8,8 +8,11 @@ trust, observed link, session phase, generation and pending result.
 
 Build from the repository root with the pinned ESP-IDF v6.1.1 wrapper.
 
+Keep default UART0 images off P4X even with the board gate closed.
+GPIO37 and GPIO38 carry I2C there. See [USB builds](../README.md#console-selection).
+
 ```bat
-scripts\idf.cmd -C examples/esp_idf/owner -B C:\esp\build\dp8382x-p47-owner set-target esp32p4 build
+scripts\idf.cmd -C examples/esp_idf/owner -B C:\esp\build\dp8382x-p47-owner -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-p47-owner/sdkconfig build
 ```
 
 The image starts with the same closed board gate as the [ordinary Ethernet
@@ -18,17 +21,15 @@ straps and PHY-provided 50 MHz RMII REF_CLK on the actual board before enabling
 the menuconfig board option. The owner reuses the basic example's older GPIO
 mapping. Check the assembled board and image against the
 [first-run pin and mirror requirements](../../../docs/hardware-validation.md#first-physical-run).
-With the gate off, the UART console provides identity, help
+With the gate off, the selected console provides identity, help
 and local status while PHY GPIO, MAC and MDIO stay inactive.
 
 ## Shared CLI
 
-Open the board's UART0 serial bridge at 115200 baud, 8 data bits, no parity
-and one stop bit. The example selects ESP-IDF log V1 and disables the secondary
-USB console. The [network application](../basic/README.md) uses the same
-`ConsoleSources.cmake`, which compiles `Dp8382xCli.cpp` and
-`Dp8382xUartConsole.cpp`. The UART task handles bytes. The application owner
-serializes commands, all PHY access and frame service. [CLI guide](../../../docs/cli.md)
+Use the [console selection guide](../README.md#console-selection) for UART0
+or USB Serial/JTAG. Check the effective configuration and boot identity.
+A dedicated pump handles bytes and the ESP log V1 hook queues ordinary lines.
+The application owner serializes commands, all PHY access and frame service. [CLI guide](../../../docs/cli.md)
 
 | Command | Owner action |
 |---|---|
@@ -60,8 +61,8 @@ Each owner turn calls the bounded shared console service. A cooperative CLI
 poll executes at most one indivisible core batch and releases the controller
 before the next turn. Backpressure retains pending terminal evidence while
 owner servicing and cleanup can continue. `local console` reports queue
-depths, drops and stalls. The UART task latches receive errors that the
-driver's event queue can drop. Startup still uses its own 5 s, 2,048-frame owner
+depths, drops and stalls. The pump reports input gaps on either
+transport. Startup still uses its own 5 s, 2,048-frame owner
 allowance. CLI operations use the limits in the CLI guide.
 
 ## Raw frame service

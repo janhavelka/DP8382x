@@ -408,7 +408,7 @@ static volatile bool authorisedBoard =
 #else
     false;
 #endif
-/// @brief Start the shared UART service and the explicitly authorized raw owner.
+/// @brief Start the shared console service and the explicitly authorized raw owner.
 /// @note The application task handles CLI, lifecycle and frame admission.
 extern "C" void app_main() {
   Cli::Identity identity{};
@@ -423,14 +423,15 @@ extern "C" void app_main() {
   identity.variant = Board::PHY_VARIANT;
   identity.interface = MacInterface::RMII;
   identity.phyAddress = Board::PHY_ADDRESS;
-  identity.console = "uart0";
-  identity.baud = CONFIG_ESP_CONSOLE_UART_BAUDRATE;
+  Cli::setConsoleIdentity(identity);
   if (!attachConsole(identity)) return;
-  const auto uart = Cli::startUartConsole(console.queues);
-  if (uart != ESP_OK) {
-    std::printf("UART0 console setup failed: %s (%ld)\n", esp_err_to_name(uart), static_cast<long>(uart));
+  const auto started = Cli::startConsole(console.queues);
+  if (started != ESP_OK) {
+    std::printf("%s console setup failed: %s (%ld)\n", identity.console, esp_err_to_name(started),
+                static_cast<long>(started));
     return;
   }
+  console.print("console=%s baud=%lu", identity.console, static_cast<unsigned long>(identity.baud));
   console.print("DP8382x %s %s %s IDF %s P4 RMII address %lu poll %lu ms",
       ::DP8382x::VERSION_STRING, EXAMPLE_GIT_COMMIT, EXAMPLE_GIT_TREE, esp_get_idf_version(),
       static_cast<unsigned long>(Board::PHY_ADDRESS), static_cast<unsigned long>(Board::LINK_POLL_MS));

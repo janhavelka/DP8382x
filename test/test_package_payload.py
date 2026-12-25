@@ -437,21 +437,35 @@ class PackageChildTests(unittest.TestCase):
             out = root / "p4-build"
             files = dict.fromkeys(("src/core.cpp", "examples/esp_idf/basic/main/main.cpp",
                                    "examples/common/Dp8382xCli.cpp",
+                                   "examples/esp_idf/common/Dp8382xConsolePump.cpp",
                                    "examples/esp_idf/common/Dp8382xUartConsole.cpp"), b"")
+            uart = ["CONFIG_ESP_CONSOLE_SECONDARY_NONE=y", "CONFIG_ESP_CONSOLE_UART_DEFAULT=y"]
+            usb = [uart[0], "CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y"]
             inputs = [*(root / name for name in files), sdk / "components/esp_eth/eth.c",
                       "project_elf_src_esp32p4.c"]
             entries = [dict(directory=str(out), file=str(source)) for source in inputs]
-            self.assertEqual(package.check_sdk_compile_units(entries, files, root, out, sdk), 1)
+            self.assertEqual(package.check_sdk_compile_units(entries, files, root, out, sdk, uart), 1)
             for bad in (dict(directory=str(out), file=str(package.ROOT / "src/DP8382x.cpp")),
                         dict(directory=str(out), file=str(root / "unpacked-extra.cpp")),
                         dict(directory=str(out), file="../../sibling/extra.cpp"),
                         dict(directory=str(base / "foreign"), file=str(root / "src/core.cpp")),
                         dict(directory="relative", file="core.cpp"), {}, {"file": None}):
                 with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "compile"):
-                    package.check_sdk_compile_units([*entries, bad], files, root, out, sdk)
+                    package.check_sdk_compile_units([*entries, bad], files, root, out, sdk, uart)
             for index in range(len(files)):
                 with self.subTest(missing=inputs[index]), self.assertRaisesRegex(ValueError, "missing"):
-                    package.check_sdk_compile_units(entries[:index] + entries[index + 1:], files, root, out, sdk)
+                    package.check_sdk_compile_units(entries[:index] + entries[index + 1:], files, root, out, sdk, uart)
+
+            usb_file = "examples/esp_idf/common/Dp8382xUsbConsole.cpp"
+            files[usb_file] = b""
+            usb_entry = dict(directory=str(out), file=str(root / usb_file))
+            switched = [entry for entry in entries if not entry["file"].endswith("Dp8382xUartConsole.cpp")]
+            switched.append(usb_entry)
+            self.assertEqual(package.check_sdk_compile_units(switched, files, root, out, sdk, usb), 1)
+            for db, config in ((entries, usb), (switched, uart), ([*entries, usb_entry], usb),
+                               (entries, uart[1:]), (entries, uart + usb), (entries, uart[:1])):
+                with self.subTest(config=config), self.assertRaisesRegex(ValueError, "console"):
+                    package.check_sdk_compile_units(db, files, root, out, sdk, config)
 
     def test_windows_clangd_checks_snapshot_before_extracting_outside_export(self):
         contents = b"pinned archive fixture"

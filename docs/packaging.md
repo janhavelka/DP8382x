@@ -140,7 +140,8 @@ The checker verifies the SDK checkout, target, extracted project, configuration
 file and build directory in the generated project description. The component
 list must include the extracted library and basic application's main component.
 Every other component must come from the pinned SDK. The compilation database
-must include every library source and the example's main, CLI and UART sources.
+must include every library source, the example's main, CLI and shared pump,
+and exactly the UART0 or USB Serial/JTAG backend selected by `sdkconfig`.
 Each entry must compile an archived source, an SDK source or a generated build
 source from a working directory inside the temporary build. The checker prints
 the project and component paths before removing that tree.

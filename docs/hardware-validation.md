@@ -21,7 +21,7 @@ action under `--power-record` and supply the cookie with `--previous-boot`.
 In the linked serial plan replace the passive suite and run name. Set
 `--clock rmii-ext-50MHz` for the basic image and supply `--sdk` and `--tree`
 from its build. Pass the full firmware Git revision to `--firmware`. Verify
-UART0 baud and the fitted address. Record
+the selected console, UART0 baud or USB Serial/JTAG baud 0, and the fitted address. Record
 the image digest, runner revision, board and cable IDs, peer port and its
 independently read settings. Qualify exclusive, reset-silent attachment
 at a clean input line before the power trial. Reserve

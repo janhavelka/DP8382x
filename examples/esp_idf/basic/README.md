@@ -36,7 +36,7 @@ by default, separately from the required low pulse. Qualify both on the board.
 conditions; real timing is unmeasured.
 
 The committed `sdkconfig.defaults` leaves `DP8382X_BOARD_READY` off. With the
-gate off, the UART console provides build and board identity, help and local
+gate off, the selected console provides build and board identity, help and local
 status. The application leaves the PHY GPIO, MAC, MDIO and network inactive.
 The gate is read through a `volatile` value,
 so the default image still links the complete MAC, PHY, glue and service path;
@@ -47,18 +47,23 @@ board owner may use `menuconfig` to enable the gate in a local ignored
 
 ## Build and gated physical use
 
-From the repository root on Windows:
+Keep default UART0 images off P4X even with the board gate closed.
+GPIO37 and GPIO38 carry I2C there. See [USB builds](../README.md#console-selection).
+Build the default image from the repository root on Windows.
 
 ```bat
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic set-target esp32p4 build
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig build
 ```
 
-Only after resolving the board gate and identifying an authorized fixture/port:
+For future physical use, keep the same build directory and `SDKCONFIG` for
+configuration, rebuild and deployment. Use the commands below only for an
+authorized UART0 fixture after resolving the board gate. P4X requires the
+separate USB build.
 
 ```bat
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic menuconfig
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic build
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -p <PORT> flash monitor
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig menuconfig
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig build
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig -p <PORT> flash monitor
 ```
 
 The final command is an instruction for a future qualified fixture, not a run
@@ -74,12 +79,10 @@ A valid 10/half link does not satisfy this application's 100/full policy.
 
 ## Shared CLI
 
-Open the board's UART0 serial bridge at 115200 baud, 8 data bits, no parity
-and one stop bit. The example selects ESP-IDF log V1 and disables the secondary
-USB console. If reusing a local `sdkconfig`, check these settings before building.
-Both native examples use the same `ConsoleSources.cmake` to compile
-`Dp8382xCli.cpp` and `Dp8382xUartConsole.cpp`. The host fixture compiles the
-shared processor with its own byte transport. [CLI guide](../../../docs/cli.md)
+Use the [console selection guide](../README.md#console-selection) for UART0
+or USB Serial/JTAG. Check the effective configuration and boot identity.
+A dedicated pump handles bytes and the ESP log V1 hook queues ordinary lines.
+The host fixture compiles the shared processor with its own byte transport. [CLI guide](../../../docs/cli.md)
 
 Use `session <nonce>` for firmware identity and synchronization, and
 `application status` for the cached network state. `application stop` stops and
@@ -112,13 +115,13 @@ before building. Actual task stack high-water marks need a running fixture.
 
 Callbacks only copy bounded link/IP facts or request shutdown. The owner task
 queues periodic cached management health, configuration trust, resolved link
-and IP lines. A separate UART task drains bounded output. A withheld or slow
+and IP lines. The console pump drains bounded output. A withheld or slow
 sink can drop ordinary status lines while the owner continues lifecycle service.
 `local console` reports the output queues, backpressure and drops. An unexpected
 STOP callback requests shutdown. The CLI runs on the same owner task and the
 framework timer remains the link poller. Start and stop requests require a
-live deadline before changing the application mode. The UART task also latches
-receive errors that the driver's event queue can drop.
+live deadline before changing the application mode. Both backends reject
+damaged input through a delimiter after a detected gap.
 
 Every 100 ms service step also copies the adapter's lifecycle journal (no PHY
 I/O) and acts on its obligations:

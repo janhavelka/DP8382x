@@ -43,8 +43,12 @@ verifies [the driver and adapter dependency manifest](sdk-files.json) at 100,
 [basic example manifest](example-sdk-files.json) covers the SDK headers selected
 by `host/example.cpp`, including system include paths. The `example_sdk_header_drift`
 case checks a clean SDK copy, an added undeclared dependency, and a modified
-`driver/gpio.h`. The separate owner CLI and UART translation units are exercised
-by their own executables.
+`driver/gpio.h`. The owner CLI and each console backend have separate executables.
+`ctest --test-dir build/pinned-idf -R "^native_(uart|usb)_" --output-on-failure --no-tests=error`
+runs the shared pump with simulated task, logging and driver calls. Both
+transports cover startup rollback, input loss, strict parsing, stalled TX,
+log drops and identity. USB also covers absent host frames and reconnection
+during a command. These tests use SDK headers and fake I/O.
 
 ## Evidence boundary
 

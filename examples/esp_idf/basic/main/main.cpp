@@ -696,19 +696,22 @@ static volatile bool boardGate =
     false;
 #endif
 
-/// @brief Start UART service, then run the explicitly authorized network demo.
+/// @brief Start console service, then run the explicitly authorized network demo.
 /// @note The application task services the shared CLI and the installed owner.
 extern "C" void app_main(void) {
   Identity identity{esp_random(), EXAMPLE_GIT_COMMIT, EXAMPLE_GIT_TREE, esp_get_idf_version(),
                     CONFIG_IDF_TARGET, "p4-netlist-basic", "rmii-ext-50MHz", Board::PHY_VARIANT,
-                    MacInterface::RMII, Board::PHY_ADDRESS, "uart0", CONFIG_ESP_CONSOLE_UART_BAUDRATE};
+                    MacInterface::RMII, Board::PHY_ADDRESS};
+  setConsoleIdentity(identity);
   if (identity.boot == 0) identity.boot = static_cast<uint32_t>(nowUs()) | 1U;
   if (!attachConsole(identity)) return;
-  const auto uart = startUartConsole(console.queues);
-  if (uart != ESP_OK) {
-    std::printf("UART0 console setup failed: %s (%ld)\n", esp_err_to_name(uart), static_cast<long>(uart));
+  const auto started = startConsole(console.queues);
+  if (started != ESP_OK) {
+    std::printf("%s console setup failed: %s (%ld)\n", identity.console, esp_err_to_name(started),
+                static_cast<long>(started));
     return;
   }
+  console.print("console=%s baud=%lu", identity.console, static_cast<unsigned long>(identity.baud));
   console.print("DP8382x %s source=%s tree=%s SDK=%s target=%s "
               "P4 RMII MDC=%d MDIO=%d REF_CLK=%d TX_EN=%d TXD0=%d TXD1=%d "
               "CRS_DV=%d RXD0=%d RXD1=%d reset=%d PHY-address=%lu "

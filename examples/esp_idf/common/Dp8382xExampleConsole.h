@@ -8,16 +8,16 @@
 
 namespace DP8382x::Cli {
 
-/// @brief One static UART console, processor and borrowed native route.
+/// @brief One static console, processor and borrowed native route.
 /// @note Bind, change the borrowed PHY and run service only on the application
-/// task. The UART task and SDK log hook use only the shared queues.
+/// task. The pump task and SDK log hook use only the shared queues.
 struct ExampleConsole {
   NativeConsole queues; ///< Bytes and ordinary lines shared across tasks.
   Processor processor; ///< The application task is its sole caller.
   NativeOwner native; ///< Borrowed route; becomes available after installation.
   bool attached{false}; ///< True after local CLI setup.
 
-  /// @brief Establish local identity and callbacks. Performs no PHY or UART I/O.
+  /// @brief Establish local identity and callbacks. Performs no PHY or console I/O.
   /// @param[in] identity Borrowed immutable firmware and board identification.
   /// @return True on first successful attachment.
   bool attach(const Identity& identity) {
@@ -80,9 +80,13 @@ inline Status applicationSdkStatus(esp_err_t error) {
   return Status::Error(Err::INVALID_CONFIG, "Application SDK call failed", error);
 }
 
-/// @brief Launch the single UART0 pump and install the bounded V1 SDK log hook.
+/// @brief Fill the selected primary console name and UART rate (zero for USB).
+/// @param[out] identity Only the console and baud fields change, before attachment.
+void setConsoleIdentity(Identity& identity);
+
+/// @brief Launch the single console pump and install the bounded V1 SDK log hook.
 /// @param[in,out] queues Static context, retained for the whole boot.
 /// @return ESP_OK when the task and hook own the console; otherwise the setup error.
-esp_err_t startUartConsole(NativeConsole& queues);
+esp_err_t startConsole(NativeConsole& queues);
 
 } // namespace DP8382x::Cli

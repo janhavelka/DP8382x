@@ -111,7 +111,7 @@ the pin changes.
 | `esp_event` | A post takes a short spinlock. Deleting a loop waits for posts in progress, and a post to a loop under deletion returns `ESP_ERR_INVALID_STATE`. When another task unregisters a handler, it now removes the handler directly after it gets the loop mutex. | Unregistering can still wait for the longest handler of the default loop. The basic example deletes its default loop only before installation, when the adapter posts no events. |
 | `esp_netif` | With IPv6 MLD, starting the netif adds a MAC filter for the all-nodes address `33:33:00:00:00:01`. Stopping the netif removes it. | Only the basic example uses a netif. The filter takes one of the eight P4 address filters and uses the MAC multi-register mutex. It causes no MDIO traffic. |
 | P4 clock tree, `esp_clk_tree.c` and `esp_clk_tree_common.c` | Reference counting of clock gates, and derived clocks now also acquire their parent PLL. The query that sets the MDC divider is the same. | None. Both examples and the link fixture take the 50 MHz reference clock from the PHY (`EMAC_CLK_EXT_IN`), so the EMAC driver acquires no PLL. Review this code before a board generates the reference clock on the P4. |
-| UART driver | The source clock handling was reworked. The console UART keeps its own path. | None. The examples use only the console UART0. The receive, transmit and error notification code is the same. |
+| UART driver | The source clock handling was reworked. The console UART keeps its own path. | None. The UART backend uses only console UART0. The receive, transmit and error notification code is the same. |
 | `esp_ringbuf` | Creation rejects a zero or too small size and an invalid type. | None. The UART driver creates a 1024-byte receive buffer. |
 | FreeRTOS P4 port | Another order of two steps at scheduler start, and a corrected revision check for a hardware loop workaround | None. The task, queue, semaphore and tick code is the same. |
 | `esp_attr.h`, `spi_common.h` and `esp_idf_version.h` | Another compiler check for `NONSTRING_ATTR`, a new SPI bus flag to invert data outputs, and patch number 1 | None. The adapter and the examples use none of them. |
@@ -187,7 +187,7 @@ stopped native owner and shares the core collector with framework polling.
 Watch copies cached link evidence. The application provides a release hook for
 CLI end and independent external disposition for abandon. The release hook owns
 SDK stop and fencing and preserves storage still reachable by callbacks. Both
-P4 examples run the processor on the application task. The UART0 pump and the
+P4 examples run the processor on the application task. The UART0 or USB Serial/JTAG pump and the
 ESP log V1 hook exchange bounded bytes or lines, independently of SDK and PHY
 gates. [Console service](cli.md#console-service)
 

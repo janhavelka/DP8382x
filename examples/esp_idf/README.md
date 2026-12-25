@@ -24,6 +24,39 @@ frequency, and application timing bounds for the actual assembly before board
 admission. These commands produce images without flashing. The saved first-board
 map and supply require the checks in the [board guide](basic/README.md#board-gate-and-wiring).
 
+## Console selection
+
+**Keep the default UART0 images off the current P4X board.** UART0 drives
+GPIO37 and GPIO38, which carry I2C on P4X. Closing the PHY gate leaves
+the console active. P4X uses USB Serial/JTAG on GPIO24 and GPIO25. The
+examples still carry an older Ethernet pin map. Keep both board gates closed.
+
+Both applications default to `CONFIG_ESP_CONSOLE_UART_DEFAULT=y` at 115200
+baud, 8N1. To build for USB Serial/JTAG from PowerShell, use a fresh output
+directory for each application and change just the console in its defaults.
+
+```powershell
+foreach ($app in 'basic','owner') {
+    $project = "examples/esp_idf/$app"
+    $out = "C:/esp/build/dp8382x-$app-usb"
+    Get-Content "$project/sdkconfig.defaults" |
+        ForEach-Object { $_ -replace 'CONFIG_ESP_CONSOLE_UART_DEFAULT=y','CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y' } |
+        Where-Object { $_ -notmatch 'UART_BAUDRATE' } |
+        Set-Content -Encoding ascii "$out.defaults"
+    .\scripts\idf.cmd -C $project -B $out -D IDF_TARGET=esp32p4 -D SDKCONFIG="$out/sdkconfig" -D SDKCONFIG_DEFAULTS="$out.defaults" build
+    if ($LASTEXITCODE) { throw "$app USB build failed" }
+}
+```
+
+Check the effective `sdkconfig` for exactly one of those primary options,
+`CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`, `CONFIG_LOG_VERSION_1=y` and a disabled
+`CONFIG_DP8382X_BOARD_READY`. Other console choices fail the build.
+`ConsoleSources.cmake` links the shared CLI and pump with either
+`Dp8382xUartConsole.cpp` or `Dp8382xUsbConsole.cpp`. Boot and session identity
+report `console=uart0` with the configured baud or `console=usb-serial-jtag baud=0`.
+See [console service](../../docs/cli.md#console-service) for loss counters,
+input recovery and the limits of USB connection detection.
+
 The examples share the same owner-routed [CLI](../../docs/cli.md). On a
 qualified already-running image, `session <nonce>` identifies the firmware and
 console. Cached queries issue no MDIO. Live operations and maintenance use

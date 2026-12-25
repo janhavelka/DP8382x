@@ -22,7 +22,9 @@ implemented procedures, executing tests, and their source or fixture gates.
 for P4 and S31 leave timing and levels, clock margin, sustained traffic and
 MAC behavior while PHY reset stops the 50 MHz reference unmeasured.
 Keep the hardware gates closed until wiring, mirror, straps, power, console
-and chip revision match the identified assembly.
+and chip revision match the identified assembly. For USB Serial/JTAG, verify
+reset-silent attachment, stalled output and input recovery across physical
+reconnection on the actual host and board. [Console limits](cli.md#console-service)
 
 The first identified fixture must match the as-built ESP32-P4 and
 DP83826IRHBR assembly to the intended

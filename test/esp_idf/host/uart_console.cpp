@@ -1,35 +1,21 @@
-#include "../../support/Check.h"
-#include "freertos/task.h"
+#include "ConsoleFixture.h"
+#include <deque>
 
 // The SDK UART API is unmodified. Only the task/queue boundary and UART
 // effects are simulated, with the pump translation unit compiled below.
 struct portMUX_TYPE {};
 void portENTER_CRITICAL(portMUX_TYPE* lock);
 void portEXIT_CRITICAL(portMUX_TYPE* lock);
-#define pdPASS pdTRUE
-BaseType_t xTaskCreate(TaskFunction_t task, const char*, uint32_t, void* context,
-                       UBaseType_t, TaskHandle_t*);
-
 #include "../../../examples/esp_idf/common/Dp8382xUartConsole.cpp"
 
-#include <algorithm>
-#include <cstring>
-#include <deque>
-#include <string>
-#include <utility>
-
 namespace {
-struct TurnComplete {};
 std::deque<uart_event_t> queue;
-std::string input;
 portMUX_TYPE selectLock;
 uart_select_notif_callback_t selectCallback{nullptr};
-TaskFunction_t pumpTask{nullptr};
-void* pumpContext{nullptr};
 uart_event_type_t eventToDrop{UART_EVENT_MAX};
 esp_err_t enableStatus{ESP_OK};
 bool selectLocked{false}, frameErrorEnabled{false}, reportDuringRead{false};
-unsigned enableCalls{0}, deleteCalls{0}, logInstalls{0};
+unsigned enableCalls{0};
 unsigned queueDepth{0}, rejectedEvents{0}, discarded{0}, reads{0};
 
 void appendEvent(uart_event_type_t type) {
@@ -47,65 +33,10 @@ void signalError() {
   portEXIT_CRITICAL(&selectLock);
 }
 
-void pumpTurn(std::string bytes) {
-  input = std::move(bytes);
-  CHECK(pumpTask != nullptr);
-  try {
-    pumpTask(pumpContext);
-  } catch (const TurnComplete&) {
-    return;
-  }
-  CHECK(false);
-}
-
-using namespace DP8382x;
-using namespace DP8382x::Cli;
-struct Fixture {
-  NativeConsole queues;
-  Processor cli;
-  unsigned writes{0};
-  uint32_t lastValue{0};
-
-  Fixture() {
-    Identity identity;
-    identity.boot = 47;
-    CHECK(cli.setup({this, write, cache, clock, execute}, identity));
-  }
-
-  static std::size_t write(void* context, const char* bytes, std::size_t size) {
-    return static_cast<Fixture*>(context)->queues.write(bytes, size);
-  }
-  static Status cache(void*, SnapshotKind, CachedSnapshot&) { return Status::Ok(); }
-  static uint64_t clock(void*) { return 1; }
-  static Status execute(void* context, const Request& request, Receipt&) {
-    auto& fixture = *static_cast<Fixture*>(context);
-    CHECK(request.action == Action::WRITE_C22 && request.address == 24);
-    ++fixture.writes;
-    fixture.lastValue = request.value;
-    return Status::Ok();
-  }
-
-  void turn(std::string bytes) {
-    pumpTurn(std::move(bytes));
-    queues.service(cli);
-  }
-};
 } // namespace
 
 void portENTER_CRITICAL(portMUX_TYPE* lock) { CHECK(lock == &selectLock && !selectLocked); selectLocked = true; }
 void portEXIT_CRITICAL(portMUX_TYPE* lock) { CHECK(lock == &selectLock && selectLocked); selectLocked = false; }
-
-BaseType_t xTaskCreate(TaskFunction_t task, const char*, uint32_t, void* context,
-                       UBaseType_t, TaskHandle_t*) {
-  pumpTask = task;
-  pumpContext = context;
-  return pdPASS;
-}
-
-extern "C" void vTaskDelay(TickType_t ticks) {
-  CHECK(ticks == 1);
-  throw TurnComplete{};
-}
 
 extern "C" BaseType_t xQueueReceive(QueueHandle_t handle, void* output, TickType_t wait) {
   CHECK(handle == &queue && wait == 0);
@@ -126,8 +57,9 @@ extern "C" BaseType_t xQueueReceive(QueueHandle_t handle, void* output, TickType
 
 extern "C" esp_err_t uart_driver_install(uart_port_t port, int, int, int count, QueueHandle_t* handle, int) {
   CHECK(port == UART_NUM_0 && count == 16 && queueDepth == 0);
-  queueDepth = static_cast<unsigned>(count);
   *handle = &queue;
+  if (failInstall) return ESP_FAIL;
+  queueDepth = static_cast<unsigned>(count);
   return ESP_OK;
 }
 
@@ -156,24 +88,20 @@ extern "C" void uart_set_select_notif_callback(uart_port_t port, uart_select_not
 }
 
 extern "C" portMUX_TYPE* uart_get_selectlock(void) { return &selectLock; }
-extern "C" vprintf_like_t esp_log_set_vprintf(vprintf_like_t callback) {
-  CHECK(callback);
-  ++logInstalls;
-  return nullptr;
-}
 
 extern "C" int uart_read_bytes(uart_port_t port, void* bytes, uint32_t size, TickType_t wait) {
   CHECK(port == UART_NUM_0 && wait == 0);
   ++reads;
   const auto count = std::min<std::size_t>(size, input.size());
   std::memcpy(bytes, input.data(), count);
+  input.erase(0, count);
   if (reportDuringRead) { reportDuringRead = false; signalError(); }
   return static_cast<int>(count);
 }
 
-extern "C" int uart_tx_chars(uart_port_t port, const char*, uint32_t size) {
+extern "C" int uart_tx_chars(uart_port_t port, const char* bytes, uint32_t size) {
   CHECK(port == UART_NUM_0 && size <= NativeConsole::DRAIN_BYTES);
-  return static_cast<int>(size);
+  return acceptWrite(bytes, size);
 }
 
 extern "C" esp_err_t uart_flush_input(uart_port_t port) {
@@ -186,11 +114,11 @@ extern "C" esp_err_t uart_flush_input(uart_port_t port) {
 static void errorLatch() {
   Fixture fixture;
   enableStatus = ESP_FAIL;
-  CHECK(startUartConsole(fixture.queues) == ESP_FAIL);
+  CHECK(startConsole(fixture.queues) == ESP_FAIL);
   CHECK(enableCalls == 1 && deleteCalls == 1 && logInstalls == 0);
   CHECK(pumpTask == nullptr && selectCallback == nullptr);
   enableStatus = ESP_OK;
-  CHECK(startUartConsole(fixture.queues) == ESP_OK);
+  CHECK(startConsole(fixture.queues) == ESP_OK);
   CHECK(enableCalls == 2 && deleteCalls == 1 && logInstalls == 1 && frameErrorEnabled);
 
   fixture.turn("registers write c22 24 0x");
@@ -229,6 +157,6 @@ static void errorLatch() {
 }
 
 int main(int argc, char** argv) {
-  const test::Suite suites[] = {{"error_latch", errorLatch}};
+  const test::Suite suites[] = {{"startup", startup}, {"traffic", traffic}, {"error_latch", errorLatch}};
   return test::runSuites(argc, argv, suites);
 }

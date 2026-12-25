@@ -98,19 +98,30 @@ foreach(suite IN ITEMS admission reconciliation discovery raw_access cross_entry
   set_tests_properties(native_cli_${suite} PROPERTIES TIMEOUT 30)
 endforeach()
 
-add_executable(dp8382x_uart_host_tests host/uart_console.cpp "${repo}/examples/common/Dp8382xCli.cpp")
-target_link_libraries(dp8382x_uart_host_tests PRIVATE DP8382x)
-target_include_directories(dp8382x_uart_host_tests PRIVATE "${host}/uart" ${sdk_includes}
+foreach(transport IN ITEMS uart usb)
+  set(target dp8382x_${transport}_host_tests)
+  add_executable(${target} host/${transport}_console.cpp "${repo}/examples/common/Dp8382xCli.cpp")
+  target_link_libraries(${target} PRIVATE DP8382x)
+  target_include_directories(${target} PRIVATE ${sdk_includes})
+  target_compile_definitions(${target} PRIVATE CONFIG_LOG_VERSION_1=1 CONFIG_ESP_CONSOLE_SECONDARY_NONE=1)
+  target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+  foreach(suite IN ITEMS startup traffic error_latch)
+    add_test(NAME native_${transport}_${suite} COMMAND ${target} ${suite})
+    set_tests_properties(native_${transport}_${suite} PROPERTIES TIMEOUT 15)
+  endforeach()
+  add_test(NAME native_${transport}_verdict COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../verify_check_exit.py" "$<TARGET_FILE:${target}>")
+  set_tests_properties(native_${transport}_verdict PROPERTIES TIMEOUT 75)
+endforeach()
+target_include_directories(dp8382x_uart_host_tests BEFORE PRIVATE "${host}/uart"
     "${sdk}/components/esp_driver_uart/include" "${sdk}/components/esp_hal_uart/include"
     "${sdk}/components/soc/esp32p4/register/hw_ver1")
 target_compile_definitions(dp8382x_uart_host_tests PRIVATE
-    CONFIG_LOG_VERSION_1=1 CONFIG_ESP_CONSOLE_UART_DEFAULT=1 CONFIG_ESP_CONSOLE_SECONDARY_NONE=1)
-target_compile_options(dp8382x_uart_host_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
-add_test(NAME native_uart_error_latch COMMAND dp8382x_uart_host_tests error_latch)
-add_test(NAME native_uart_verdict COMMAND "${Python3_EXECUTABLE}"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../verify_check_exit.py" "$<TARGET_FILE:dp8382x_uart_host_tests>")
-set_tests_properties(native_uart_error_latch PROPERTIES TIMEOUT 15)
-set_tests_properties(native_uart_verdict PROPERTIES TIMEOUT 75)
+    CONFIG_ESP_CONSOLE_UART_DEFAULT=1 CONFIG_ESP_CONSOLE_UART_BAUDRATE=57600)
+target_include_directories(dp8382x_usb_host_tests PRIVATE "${sdk}/components/esp_driver_usb_serial_jtag/include")
+target_compile_definitions(dp8382x_usb_host_tests PRIVATE CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=1)
+add_test(NAME native_usb_reconnect COMMAND dp8382x_usb_host_tests reconnect)
+set_tests_properties(native_usb_reconnect PROPERTIES TIMEOUT 15)
 
 # The application lifecycle tests include the actual P4 example translation
 # unit with SDK boundary calls injected by the host test. No duplicate owner.
