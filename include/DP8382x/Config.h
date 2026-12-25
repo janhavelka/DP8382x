@@ -53,6 +53,14 @@ enum class Dp83822BootMedium : uint8_t {
   FIBER     ///< Expect FX straps before applying the requested medium.
 };
 
+/// @brief How the two copper pairs of this board reach the connector.
+/// @note This is a layout fact, not an observation. A working link does not prove it.
+enum class PortMirror : uint8_t {
+  UNSPECIFIED, ///< No fact declared. The CR3 swap controls follow the link profile alone.
+  NORMAL,      ///< Pairs are not mirrored. A copper profile must leave both swap controls off.
+  MIRRORED     ///< Pairs are mirrored. A copper profile must turn both swap controls on.
+};
+
 /// @brief API technology bits, distinct from ANAR wire positions.
 constexpr uint8_t LINK_10_HALF = 0x01; ///< API bit for 10 Mbit/s half duplex.
 constexpr uint8_t LINK_10_FULL = 0x02; ///< API bit for 10 Mbit/s full duplex.
@@ -274,6 +282,16 @@ Status validateLinkSettings(Variant variant, const LinkSettings& settings) noexc
 /// @return OK for a legal combination, otherwise a local admission error.
 Status validateLinkSettings(Variant variant, Medium medium, const LinkSettings& settings) noexcept;
 
+/// @brief Validate all fields against the declared medium and port mirror without calling the transport.
+/// @param[in] variant Exact board-declared ordering part.
+/// @param[in] medium Intended physical medium.
+/// @param[in] portMirror Board declaration from Config::portMirror.
+/// @param[in] settings Complete link intent.
+/// @return The error of the overload without a declaration, then INVALID_CONFIG/ENUM_VALUE
+/// for an unknown declaration, or INVALID_CONFIG/PORT_MIRROR for a declaration on fiber
+/// or swap controls that contradict it.
+Status validateLinkSettings(Variant variant, Medium medium, PortMirror portMirror, const LinkSettings& settings) noexcept;
+
 /// @brief Look up the largest strap-selectable address without probing.
 /// @param[in] variant Application-declared ordering part.
 /// @param[out] maximum Updated on success only. Explicit Clause 22 addresses still span 0..31.
@@ -410,6 +428,9 @@ struct Config {
   uint16_t dp83822Ioctrl1OwnedValue{0}; ///< Required values under the owned mask.
   Dp83822BootMedium dp83822BootMedium{Dp83822BootMedium::AS_WIRED}; ///< Declare a different boot medium to permit the CR2 transition.
   bool dp83822SignalDetectWired{false}; ///< Board declares module SD wired to pin 24. Strap selection is observed independently.
+  /// @brief Copper pair routing of the board. UNSPECIFIED accepts every otherwise valid profile.
+  /// Any other value requires matching swap controls and copper as the operating medium.
+  PortMirror portMirror{PortMirror::UNSPECIFIED};
   /// @brief Get the minimum SMI silence after a pin-equivalent reset.
   /// @return Microseconds from observed release; includes a declared DP83825I or DP83822 MDC period.
   /// @note With an undeclared rate the board supplies the idle MDC cycle itself.

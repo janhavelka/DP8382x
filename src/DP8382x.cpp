@@ -560,6 +560,8 @@ Status DP8382x::bind(const Config& config) noexcept {
       return configError(ConfigDetail::SOURCE_GATE);
     }
   }
+  const auto mirror = detail::validatePortMirror(config.medium, config.portMirror);
+  if (!mirror.ok()) { return mirror; }
   if ((config.variant == Variant::DP83825I && config.mdcHz > 20000000U) ||
       (part->map == detail::RegisterMap::DP83822 && config.mdcHz > 25000000U)) {
     return configError(ConfigDetail::TRANSPORT);
@@ -636,12 +638,14 @@ Status DP8382x::bind(const Config& config) noexcept {
   _p22RestartUncertain = _p22RestartAccepted = _p22KeepSavedMux = false;
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
+  _mirrorProved = false;
   if (config.medium == Medium::FIBER) {
     _settings.desired = forcedFiberSettings(Duplex::FULL);
     _settings.desiredValid = true;
     _settings.trust = ConfigurationTrust::DIRTY;
   } else if (config.dp83822BootMedium == Dp83822BootMedium::FIBER) {
     _settings.desired.advertisement.technologyMask = LINK_TECHNOLOGY_MASK;
+    detail::applyPortMirror(_settings.desired, config.portMirror);
     _settings.desiredValid = true;
     _settings.trust = ConfigurationTrust::DIRTY;
   }
@@ -1118,6 +1122,7 @@ ConfigurationMismatch DP8382x::_clockRoleMismatch() const noexcept {
 }
 
 void DP8382x::_invalidateEvidence() noexcept {
+  _mirrorProved = false;
   if (_sfd.desiredValid) { _sfd.trust = ConfigurationTrust::DIRTY; }
   _sfdRestartVerified = false;
   _p22Cable.fresh=false;
@@ -1418,6 +1423,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
   bool prefix = true;
   bool resetObserved = false;
   const bool verifiedAtEntry = !_polling && _settings.trust == ConfigurationTrust::VERIFIED;
+  // A configuration must not repair a PHY that lost its registers. Other
+  // operations leave the comparison to the next observation.
+  const bool compareMirror = _mirrorProved &&
+      (!_polling || (_configuring && _operation.kind == OperationKind::CONFIGURE));
   // The second baseline BMSR opens the measurement interval. Independent
   // reads can consume its latch even before the next poll submits the command.
   const bool trackAlcdLink = _cableWorking && _operation.kind == OperationKind::CABLE_START &&
@@ -1521,6 +1530,11 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         resetObserved = true;
         if (isDp83822(_config.variant)) { _initialized = false; }
         _invalidateResetEvidence((receipt.value & 0x8000U) != 0U);
+      }
+      // Only power-up, RESET_N and a hard reset clear the swap bits. Other CR3 fields have other owners.
+      else if (address == cmd::REG_CR3 && compareMirror && ((receipt.value ^ _provedMirror) & 0x0060U) != 0U) {
+        resetObserved = true;
+        _invalidateResetEvidence(true);
       }
       // Independent reads can disprove a verified configuration, including a
       // delivered prefix followed by an error. Leave any retained operation
@@ -1760,7 +1774,11 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         (receipt.attempted || receipt.completed || receipt.valueValid || receipt.effectPossible ||
          _transport.violation != TransportViolation::NONE)) {
       _invalidateLink();
-      const bool initialized = _initialized;
+      const bool initialized = _initialized, mirrorProved = _mirrorProved;
+      if (address == cmd::REG_CR3 && (frame.readIndex == NO_READ_INDEX || (frame.preserveMask & 0x0060U) != 0x0060U) &&
+          (receipt.completed || receipt.valueValid || receipt.effectPossible || _transport.violation != TransportViolation::NONE)) {
+        _mirrorProved = false; // This write owns the swap bits. The next verification proves them again.
+      }
       if (address == 0x04A1U || address == 0x04A0U) {
         // A selector/WoL write may change attribution even if its receipt fails.
         _interrupts.selector = InterruptSharedSource::UNKNOWN;
@@ -1836,6 +1854,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       if (address != 0U && !receipt.completed && !receipt.valueValid && !receipt.effectPossible &&
           _transport.violation == TransportViolation::NONE) {
         _initialized = initialized;
+        _mirrorProved = mirrorProved; // Readiness without this proof would hide a later loss.
       }
     }
     if (!completed) { prefix = false; }

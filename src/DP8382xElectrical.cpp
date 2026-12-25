@@ -1,6 +1,7 @@
 /// @file DP8382xElectrical.cpp
 /// @brief Finite source-specific electrical stimuli and calibration contingency.
 #include <DP8382x/DP8382x.h>
+#include "PartTable.h"
 #include <DP8382x/CommandTable.h>
 
 namespace DP8382x {
@@ -94,6 +95,7 @@ Status DP8382x::startCompliance(const ComplianceOptions& options,const Operation
   _electricalProfile={}; _electricalProfile.mode=LinkMode::FORCED; _electricalProfile.advertisement.technologyMask=0;
   _electricalProfile.forced={test100?LinkSpeed::MBPS_100:LinkSpeed::MBPS_10,Duplex::FULL};
   _electricalProfile.crossover.pairSelection=options.pair; _electricalProfile.crossover.robust=true;
+  detail::applyPortMirror(_electricalProfile,_config.portMirror);
   _result.reset=ResetKind::HARD; _result.commandRequired=true;
   _setElectricalStep(ElectricalStep::PREFLIGHT); token=_operation.token; return _operation.status;
 }
@@ -177,9 +179,16 @@ MdioBatch DP8382x::_electricalBatch() const noexcept {
       batch.frameCount=1; batch.frames[0]={FrameKind::WRITE,static_cast<uint8_t>(word.address),word.value,0,NO_READ_INDEX};
       return batch;
     }
+    case ElectricalStep::P22_MIRROR:
+      batch=electricalRead(cmd::REG_CR3);
+      batch.frames[batch.frameCount++]={FrameKind::WRITE,cmd::REG_CR3,0x0060,0xFF9F,0};
+      return batch;
     case ElectricalStep::P22_VERIFY_PAIR:
       batch=electricalRead(0);
       batch.frames[batch.frameCount++]={FrameKind::READ,0x19,0,0,NO_READ_INDEX};
+      if (_config.portMirror==PortMirror::MIRRORED) {
+        batch.frames[batch.frameCount++]={FrameKind::READ,cmd::REG_CR3,0,0,NO_READ_INDEX};
+      }
       return batch;
     case ElectricalStep::PREFLIGHT:
       if (_operation.kind==OperationKind::COLLISION_START) {
@@ -362,7 +371,11 @@ Status DP8382x::_advanceElectrical(Status status,bool called,const MdioBatch& ba
       _setElectricalStep(ElectricalStep::P22_BREAK_WORD); break;
     }
     case ElectricalStep::P22_MODE: _setElectricalStep(ElectricalStep::P22_PAIR); break;
-    case ElectricalStep::P22_PAIR: _setElectricalStep(ElectricalStep::P22_VERIFY_PAIR); break;
+    case ElectricalStep::P22_PAIR:
+      // The HARD reset cleared both swap bits. Only a mirrored board needs a write.
+      _setElectricalStep(_config.portMirror==PortMirror::MIRRORED ? ElectricalStep::P22_MIRROR : ElectricalStep::P22_VERIFY_PAIR);
+      break;
+    case ElectricalStep::P22_MIRROR: _setElectricalStep(ElectricalStep::P22_VERIFY_PAIR); break;
     case ElectricalStep::P22_VERIFY_PAIR: {
       const auto mode=_electrical.compliance.mode;
       const uint16_t bmcr=mode==ComplianceMode::TX100 || mode==ComplianceMode::COUNT100 ? 0x2100 : 0x0100;
@@ -370,7 +383,8 @@ Status DP8382x::_advanceElectrical(Status status,bool called,const MdioBatch& ba
       // SNLS505H table 8-25: compare the writable pair and LED controls.
       // Live pause/link status and the strapped PHY address can differ.
       constexpr uint16_t writable = 0xC0A0;
-      if ((receipt.frames[0].value&0xFF80U)!=bmcr || (receipt.frames[1].value&writable)!=(phycr&writable)) {
+      const bool mirrorMissing=_config.portMirror==PortMirror::MIRRORED && (receipt.frames[2].value&0x0060U)!=0x0060U;
+      if ((receipt.frames[0].value&0xFF80U)!=bmcr || (receipt.frames[1].value&writable)!=(phycr&writable) || mirrorMissing) {
         return _finishOperation(Status::Error(Err::CONFIG_MISMATCH,"DP83822 compliance profile mismatch"));
       }
       _beginComplianceActivation(); break;

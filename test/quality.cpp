@@ -336,8 +336,9 @@ void p22Procedures() {
     CHECK(dp83822MacImpedanceCentiOhms(16)==0);
     tune(Dp83822TuningField::DRIVER_CLASS,1); CHECK(bus.ext[0x0404]==0x24);
     tune(Dp83822TuningField::DRIVER_CLASS,0); CHECK(bus.ext[0x0404]==0x20);
-    tune(Dp83822TuningField::EQUALIZER_ERROR_BYPASS,1); CHECK(bus.words[11]&0x1000);
-    tune(Dp83822TuningField::EQUALIZER_COEFF_BYPASS,1); CHECK(bus.words[11]&0x0200);
+    bus.words[11]|=0x0060; // The port mirror shares CR3 with both bypass controls.
+    tune(Dp83822TuningField::EQUALIZER_ERROR_BYPASS,1); CHECK((bus.words[11]&0x1060)==0x1060);
+    tune(Dp83822TuningField::EQUALIZER_COEFF_BYPASS,1); CHECK((bus.words[11]&0x0260)==0x0260);
     tune(Dp83822TuningField::SCRAMBLER_BYPASS,1); CHECK(bus.words[17]&0x0800);
     tune(Dp83822TuningField::AVDD_DETECT,1); CHECK(bus.ext[0x041F]==0x1000);
     tune(Dp83822TuningField::BAD_MSE,0x7fff); CHECK(bus.ext[0x0121]==0x7fff);
@@ -821,9 +822,9 @@ void raw() {
   zero.now=std::numeric_limits<uint64_t>::max();zeroSample.rawMse=0xCAFE;
   CHECK(!zeroPhy.readSignalQuality(zeroSample,{zero.now,4}).ok() && zeroSample.rawMse==0xCAFE);
   Controller changed;Driver changedPhy;ready(changedPhy,changed);LinkSnapshot link;
-  CHECK(changedPhy.readLinkStatus(link,{1000000,10}).ok());SignalQualitySnapshot sample;
+  CHECK(changedPhy.readLinkStatus(link,{1000000,11}).ok());SignalQualitySnapshot sample;
   CHECK(changedPhy.readSignalQuality(sample,{1000000,4}).ok());const auto stamp=sample.observedAtUs;
-  changed.words[1]=0;changed.words[16]=0;CHECK(changedPhy.readLinkStatus(link,{1000000,10}).ok());
+  changed.words[1]=0;changed.words[16]=0;CHECK(changedPhy.readLinkStatus(link,{1000000,11}).ok());
   CHECK(changedPhy.signalQualitySnapshot().stale && changedPhy.signalQualitySnapshot().observedAtUs==stamp);
   // One ordinary event acquisition can expose next-page/polarity/counter evidence;
   // the MSE reader never performs an extra destructive read to render it.

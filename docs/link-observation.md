@@ -16,7 +16,7 @@ the application's optional 100/full and maximum-age policy.
 
 ## Admission and acquisition
 
-Copper link acquisition rechecks the ten-frame, two-callback reserve at the
+Copper link acquisition rechecks the eleven-frame, two-callback reserve at the
 first submission. An observed
 BMCR reset stales the cached link and leaves the caller's output untouched
 while the collector retains completed reads. Reinitialize before acquiring
@@ -45,17 +45,17 @@ A link read can update per-source partial history and stale a previously complet
 counter aggregate; cached link/counter readers consume neither. Chip error counts
 remain separate from MDIO activity and [passive managed health](health.md).
 
-Each successful copper observation uses ten Clause 22 reads. Addresses are hexadecimal.
+Each successful copper observation uses eleven Clause 22 reads. Addresses are hexadecimal.
 
 | Declared PHY | First batch | Second batch |
 | --- | --- | --- |
-| DP83826I/E, DP83825I, DP83826AI/AE, DP83822I/H/IF/HF | `10 01 01 00 04 05 06 19` | `10 01` |
+| DP83826I/E, DP83825I, DP83826AI/AE, DP83822I/H/IF/HF | `10 01 01 00 04 05 06 19` | `0B 10 01` |
 
 Reading BMSR clears the remote fault in BMSR[4]
 and its PHYSTS[6] mirror. The collector retains fault bits from completed reads
 even if a later read or the controller release fails. [SNLS647I tables 8-20 and 8-34](reference/source/TI-DP83826I-E-SNLS647I.pdf), [SNLS638C tables 7-4 and 7-19](reference/source/TI-DP83825I-SNLS638C.pdf), [SNLS783A tables 8-21 and 8-35](reference/source/TI-DP83826AI-AE-SNLS783A.pdf), [SNLS505H table 8-16](reference/source/TI-DP83822-SNLS505H.pdf)
 
-Admission reserves ten frames and both callback bounds under one absolute
+Admission reserves eleven frames and both callback bounds under one absolute
 deadline. Each batch rechecks its remaining allowance. The lock is released
 when each callback returns; there is no wait, retry or resampling loop. All
 destructive receipts use the existing collector. A later failure cannot erase
@@ -70,6 +70,44 @@ leaves ordinary output unchanged and marks the previous aggregate stale.
 The independent [literal vectors](register-vectors.md#prompt-19-link-observation-vectors)
 give exact masks. This checks consistency, not simultaneous sampling: a change
 which returns to the same state between observations can remain unseen.
+
+### Lost port mirror
+
+CR3 opens the second batch so that the final PHYSTS and BMSR reads stay last.
+No register ledger lists a side effect of reading it. The collector compares
+bits 6:5 (mask `0x0060`) with the last copper profile that the driver verified.
+This applies to every `Config::portMirror` value, including `UNSPECIFIED`. Other
+CR3 bits do not count.
+
+The comparison continues when another changed register has already made the settings
+dirty. It ends when the driver writes the two bits itself, invalidates the device
+or binds again. The next verified profile starts it again. A maintenance write that
+provably had no effect does not end it.
+
+Power-up, RESET_N and a hard reset clear both bits. A difference therefore
+means that the PHY lost its register contents, including the 10BASE-Te setup
+that only initialization writes. The observation ends like an observed BMCR reset:
+
+- The call returns `INVALID_CONFIG/DEVICE_INVALIDATED`. An error of a later read,
+  the bus release or the deadline takes precedence. The invalidation stays.
+- The caller's snapshot does not change, and the cached link becomes stale.
+- The driver is no longer initialized. Only a completed `startInitialize`, which
+  replays the desired profile, restores it. A configuration, a verification or
+  SDK reconciliation alone does not.
+- A running operation ends with `INVALID_CONFIG/DEVICE_INVALIDATED`, even if the
+  observation returns the error of a later step.
+
+A successful raw CR3 read makes the same comparison and invalidates the device. The
+read itself still returns `OK` and the word. A configuration reads CR3 before its first
+write, so it also ends with `DEVICE_INVALIDATED` and writes nothing. A verification
+reports `CONFIG_MISMATCH`. The next observation or configuration then reports the loss.
+
+A failed CR3 read delivers no value and proves nothing. `LinkSnapshot::rawCr3` keeps
+the raw word. When neither swap is verified, both bits are clear before and
+after a reset, and this check cannot detect it.
+A working link does not prove the mirror. Auto-MDIX can correct swapped pairs, and
+100BASE-TX does not depend on polarity. The interaction of the mirror with Auto-MDIX
+is unmeasured. [Q11](hardware-validation.md#boot-link-and-recovery-case-inventory)
 
 On DP83822IF/HF in 100BASE-FX, ordinary observation uses a single four-read
 batch (`0A 00 10 01`). It returns raw indications with `changeTracked=false`.

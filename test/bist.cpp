@@ -32,10 +32,11 @@ struct Controller {
   bool locked{false}, holdRestart{false}, holdReset{false}, holdPhyrcr{false}, failAfterEffect{true};
   Driver* competitor{nullptr};
   unsigned exclusions{0};
+  PortMirror portMirror{PortMirror::UNSPECIFIED};
   Controller() { words[0] = 0x3100; words[4] = 0x01E1; words[25] = 0x8001; words[1] = 0x0024; words[16] = 0x0005; words[22] = 0x0100; }
   Config config(uint32_t phy = 1, MacInterface interface = MacInterface::RMII) noexcept {
     Config c; c.variant = test::declaredVariant; c.interface = interface;
-    c.phyAddress = phy; c.transport = {this, execute, clock, {8, 4, 1}}; return c;
+    c.phyAddress = phy; c.portMirror = portMirror; c.transport = {this, execute, clock, {8, 4, 1}}; return c;
   }
   static uint64_t clock(void* context) noexcept {
     auto& bus = *static_cast<Controller*>(context); ++bus.clocks; return bus.now;
@@ -820,10 +821,38 @@ void timingOwnership() {
   for(unsigned i=0;i<12 && d.operationSnapshot().state==OperationState::RUNNING;++i) d.pollOperation(t,0);
   CHECK(take(d,t).status.is(Err::OPERATION_TIMEOUT) && frozen.calls==count);
 }
+
+// SNLS647I table 8-30: CR3 [6:5]. A test path uses the board's swaps, and
+// stopping the session restores the saved profile.
+void mirror() {
+  struct Case { PortMirror declared; bool swapped; uint16_t active, restored; };
+  constexpr Case cases[]={{PortMirror::MIRRORED,true,0x0160,0x0160},{PortMirror::NORMAL,false,0x0100,0x0100},
+    {PortMirror::UNSPECIFIED,true,0x0100,0x0160},{PortMirror::UNSPECIFIED,false,0x0100,0x0100}};
+  for(const auto& test:cases) for(const bool near:{false,true}) {
+    Controller bus; Driver driver; bus.portMirror=test.declared;
+    CHECK(driver.bind(bus.config()).ok());
+    OperationToken token; CHECK(driver.startInitialize({ResetKind::NONE},allowance(),token).inProgress());
+    CHECK(drain(driver,bus,token).ok()); CHECK(take(driver,token).status.ok());
+    auto wanted=profile(); wanted.crossover.swapPair=wanted.crossover.swapPolarity=test.swapped;
+    configure(driver,bus,wanted); bus.words[11]|=0x0100;
+    const auto intent=driver.settingsSnapshot();
+    activate(driver,bus,near ? loopOptions(LoopbackMode::ANALOG) : options());
+    CHECK(bus.words[11]==(near ? test.active : test.restored));
+    token=acquire(driver,bus); CHECK(drain(driver,bus,token).ok()); CHECK(take(driver,token).status.ok());
+    uint16_t raw=0; CHECK(driver.readClause22(11,raw,{1000000,1}).ok() && raw==bus.words[11]);
+    CHECK(driver.bistSnapshot().active && driver.bistSnapshot().temporaryMayBeActive);
+    token=stop(driver,bus); CHECK(drain(driver,bus,token).ok()); CHECK(take(driver,token).persistentRestored);
+    CHECK(bus.words[11]==test.restored && driver.isInitialized());
+    CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::VERIFIED && driver.settingsSnapshot().rawCr3==test.restored);
+    unchangedIntent(intent,driver.settingsSnapshot());
+    bus.words[11]^=0x0060; // The restored profile is the new comparison value.
+    CHECK(driver.readClause22(11,raw,{1000000,1}).ok() && !driver.isInitialized());
+  }
+}
 } // namespace
 int main(int argc,char** argv) {
   const test::Suite suites[]={{"matrix",matrix},{"fields",fields},{"measurements",measurements},
     {"acquire_failures",acquireFailures},{"operation_failures",operationFailures},{"cancellation",cancellation},
-    {"lifecycle",lifecycle},{"timing_ownership",timingOwnership}};
+    {"lifecycle",lifecycle},{"timing_ownership",timingOwnership},{"mirror",mirror}};
   return test::runVariantSuites(argc,argv,suites);
 }

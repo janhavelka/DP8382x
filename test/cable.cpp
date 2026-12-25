@@ -368,7 +368,7 @@ void admission() {
   // retained identity/configuration. Valid read evidence survives a late/error exit.
   for(uint16_t command:{uint16_t{0x4000},uint16_t{0x8000}}) for(unsigned fault=0;fault<3;++fault) {
     Controller bus;Driver driver;ready(driver,bus);
-    LinkSnapshot link;CHECK(driver.readLinkStatus(link,{1000000,10}).ok());
+    LinkSnapshot link;CHECK(driver.readLinkStatus(link,{1000000,11}).ok());
     CHECK(link.valid && !link.stale);
     const auto before=driver.evidenceSnapshot();
     const auto bmsr=static_cast<unsigned>(EvidenceSource::BMSR);
@@ -662,7 +662,7 @@ void timing() {
   CHECK(cable.operationSnapshot().phase==OperationPhase::WAIT);
   uint16_t rawId=0;CHECK(cable.readClause22(2,rawId,{1000000,1}).ok() && rawId==0x2000);
   EvidenceSnapshot evidence;CHECK(cable.acquireEvidence(evidenceBit(EvidenceSource::MISR1),evidence,{1000000,1}).ok());
-  LinkSnapshot link;CHECK(cable.readLinkStatus(link,{1000000,10}).ok());
+  LinkSnapshot link;CHECK(cable.readLinkStatus(link,{1000000,11}).ok());
   CHECK(drain(cable,observing,running).ok());take(cable,running);
   const auto restoring=stop(cable,observing);while(observing.hardResets==0U)CHECK(pollOne(cable,observing,restoring).inProgress());
   const auto quietCalls=observing.calls;rawId=0xBEEF;

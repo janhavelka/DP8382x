@@ -54,7 +54,9 @@ not exclude RMII. There is no supported RGMII binding.
 | External | 10 or 100 | `externalFixture`; internal selectors clear; existing profile must allow the speed; AN need not be disabled | Ordinary stop and profile replay; owner removes fixture only after stopping traffic |
 
 Near-end paths use the same validated forced-profile procedure as normal
-configuration: full duplex, robust manual MDI, no mirror or duplex extension.
+configuration: full duplex, robust manual MDI and no duplex extension. The port
+mirror follows `Config::portMirror`: on for `MIRRORED`, off otherwise.
+[Port mirror declaration](forced-settings.md#port-mirror-declaration).
 The persistent desired profile is never overwritten. Reverse and external
 retain it. Start does not rewrite mandatory VOD; initialization already proved
 it. Every stop reuses initialization, so VOD is rewritten and verified there.

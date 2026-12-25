@@ -911,7 +911,7 @@ void sharedQuarantine() {
     assert(readPeerIdentity(running, output) == ESP_OK && output == 0x2000);
 }
 void callbackBounds() {
-    Host::reset(); Fixture f; f.config.notificationUs = 40000; f.config.callbackBudgetUs = 215000;
+    Host::reset(); Fixture f; f.config.notificationUs = 40000; f.config.callbackBudgetUs = 216000;
     f.install(); f.initialize(); const auto frames = f.mac.frames.size();
     assert(f.owner->start(Host::state().nowUs + 100000) == ESP_ERR_TIMEOUT);
     assert(f.mac.frames.size() == frames + 3); // Restart only; no link reads without full notification allowance.
@@ -1320,11 +1320,11 @@ void dependentCallbackBounds() {
     verifyInvalid(invalid);
     invalid = f.config; invalid.callbackBudgetUs = 50; // Exactly five notifications, no room for MDIO.
     verifyInvalid(invalid);
-    invalid.callbackBudgetUs = 14051; // 2*2000 + 10*1000 + 1 + 5*10.
+    invalid.callbackBudgetUs = 15051; // 2*2000 + 11*1000 + 1 + 5*10.
     verifyInvalid(invalid);
     invalid = f.config; invalid.cleanupBudgetUs = 0;
     verifyInvalid(invalid);
-    f.config.callbackBudgetUs = 14052; f.config.linkPollMs = 15;
+    f.config.callbackBudgetUs = 15052; f.config.linkPollMs = 16;
     f.create();
     assert(f.owner->destroy() == ESP_OK);
     f.config.callbackBudgetUs = 100000; f.config.linkPollMs = 100;
@@ -1389,7 +1389,7 @@ void discovery() {
 }
 void discoveryAdmission() {
     Host::reset(); Fixture f;
-    f.config.core.transport.bounds.frameUs = 400000000;
+    f.config.core.transport.bounds.frameUs = 370000000; // Eleven frames must fit the 32-bit callback budget.
     f.config.callbackBudgetUs = 4100000000U;
     f.config.linkPollMs = 4294967;
     f.install();
@@ -2581,7 +2581,7 @@ void timerPublicationDuringStop() {
             if (stopped || semaphore == f.bus.mutex) return;
             stopped = true;
             assert(!Host::semaphoreHeld(f.bus.mutex));
-            assert(f.mac.frames.size() == frames + (publisherAdmitted ? 10U : 0U));
+            assert(f.mac.frames.size() == frames + (publisherAdmitted ? 11U : 0U));
             Host::state().currentTask = 2;
             const auto before = Host::state().nowUs;
             assert(f.owner->stop(before + 20000) == ESP_ERR_TIMEOUT);
@@ -2597,7 +2597,7 @@ void timerPublicationDuringStop() {
         Host::tickTimers();
         Host::state().beforeSemaphoreTake = nullptr;
         Host::state().afterSemaphoreGive = nullptr;
-        assert(stopped && f.mac.frames.size() == frames + (publisherAdmitted ? 10U : 0U));
+        assert(stopped && f.mac.frames.size() == frames + (publisherAdmitted ? 11U : 0U));
         if (publisherAdmitted)
             assert((noticesSince(offset) == std::vector<std::string>{"mac.down", "mac.speed", "mac.duplex", "mac.pause", "mac.up"}));
         else
@@ -2703,7 +2703,7 @@ void observationBusContention() {
         assert(f.mac.frames.size() == frames + prefix && countCall("mac.down") == 1);
         TransportSnapshot transport;
         assert(f.owner->transportSnapshot(transport).ok());
-        const auto& rejected = transport.lastBatch.frames[prefix == 8 ? 0 : prefix]; // The final two reads are one more batch.
+        const auto& rejected = transport.lastBatch.frames[prefix == 8 ? 0 : prefix]; // The final three reads are one more batch.
         assert(!rejected.attempted && !rejected.effectPossible && !transport.lastBatch.controllerReusable);
         Host::tickTimers();
         assert(f.mac.frames.size() == frames + prefix && f.journal().stopRequired && countCall("mac.down") == 1);
@@ -2752,6 +2752,210 @@ void observationMissBound() {
     const auto recovered = f.journal();
     assert(recovered.consecutiveObservationMisses == 0 && recovered.lastObservationStatus.ok() && !recovered.observationDownOwed);
     assert(recovered.phase == Phase::RUNNING && recovered.publishedTuple.up && !recovered.stopRequired && countCall("mac.up") == 2);
+}
+
+// CR3[6:5], SNLS647I table 8-30. A PHY reset outside the driver clears them.
+LinkSettings mirroredSettings() {
+    LinkSettings settings;
+    settings.advertisement.technologyMask = LINK_100_FULL;
+    settings.crossover.swapPair = settings.crossover.swapPolarity = true;
+    return settings;
+}
+void initializeMirrored(Fixture& f) {
+    OperationToken token;
+    assert(f.owner->startInitialize({ResetKind::NONE}, {{Host::state().nowUs + 1000000, 512}, 10, 16}, token).inProgress());
+    f.finish(token);
+    f.configure(mirroredSettings());
+    assert(f.mac.registers[11] == 0x0060);
+}
+void portMirrorRefusal() {
+    Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED;
+    f.install(); initializeMirrored(f);
+    const auto frames = f.mac.frames.size();
+    const auto clock = Host::state().nowUs;
+    LinkSettings plain;
+    plain.advertisement.technologyMask = LINK_100_FULL;
+    OperationToken token{77};
+    const auto refused = f.owner->startConfigure(plain, ConfigureOptions{}, {{clock + 1000000, 512}, 10, 16}, token);
+    assert(refused.is(Err::INVALID_CONFIG) && refused.detail == static_cast<int32_t>(ConfigDetail::PORT_MIRROR));
+    // The native restriction of extended forced half duplex keeps its own detail.
+    for (const bool swapped : {false, true}) {
+        LinkSettings half; half.mode = LinkMode::FORCED; half.forced = {LinkSpeed::MBPS_100, Duplex::HALF};
+        half.extendedFullDuplex = true;
+        half.crossover.swapPair = half.crossover.swapPolarity = swapped;
+        const auto native = f.owner->startConfigure(half, ConfigureOptions{}, {{clock + 1000000, 512}, 10, 16}, token);
+        assert(native.is(Err::INVALID_CONFIG) && native.detail == static_cast<int32_t>(ConfigDetail::LINK_COMBINATION));
+    }
+    assert(token.value == 77 && f.mac.frames.size() == frames && Host::state().nowUs == clock);
+    SettingsSnapshot settings; SdkStateSnapshot sdk;
+    assert(f.owner->settingsSnapshot(settings).ok() && settings.trust == ConfigurationTrust::VERIFIED);
+    assert(settings.desired.crossover.swapPair && settings.desired.crossover.swapPolarity);
+    assert(f.owner->sdkStateSnapshot(sdk).ok() && sdk.reconciled);
+    assert(f.start() == ESP_OK && f.journal().publishedTuple.up);
+    LinkSnapshot link;
+    assert(f.owner->linkSnapshot(link).ok() && link.rawCr3 == 0x0060);
+    assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
+
+    Host::reset(); Fixture g; g.config.core.portMirror = static_cast<PortMirror>(3);
+    auto* output = reinterpret_cast<Native*>(0x1234);
+    assert(Native::create(g.config, output) != ESP_OK && output == reinterpret_cast<Native*>(0x1234));
+}
+// Only stop, initialization, configuration and reconciliation in this order bring UP back.
+void restoreMirror(Fixture& f) {
+    const auto refusedStart = [&] {
+        const auto frames = f.mac.frames.size();
+        assert(f.owner->start(Host::state().nowUs + 100000) == ESP_ERR_INVALID_STATE);
+        assert(f.mac.frames.size() == frames && f.mac.link == ETH_LINK_DOWN && !f.journal().publishedTuple.up);
+    };
+    const auto refusedWithoutInitialization = [&] {
+        const auto frames = f.mac.frames.size();
+        const auto budget = OperationBudget{{Host::state().nowUs + 1000000, 512}, 10, 16};
+        OperationToken token{77};
+        assert(!f.owner->startConfigure(mirroredSettings(), ConfigureOptions{}, budget, token).inProgress());
+        assert(!f.owner->startVerify(budget, token).inProgress());
+        assert(!f.owner->reconcileSdkState(Host::state().nowUs + 100000).ok());
+        assert(token.value == 77 && f.mac.frames.size() == frames);
+        refusedStart();
+    };
+    assert(f.journal().phase == Phase::STOPPED);
+    refusedWithoutInitialization();
+    f.mac.registers[11] = 0x0060; // Correct bits alone prove nothing about the other lost registers.
+    refusedWithoutInitialization();
+    f.mac.registers[11] = 0;
+    OperationToken token;
+    assert(f.owner->startInitialize({ResetKind::HARD}, {{Host::state().nowUs + 1000000, 512}, 10, 16}, token).inProgress());
+    assert(f.owner->cancel(token).ok());
+    OperationResult cancelled; assert(f.owner->takeResult(token, cancelled).ok() && cancelled.status.is(Err::CANCELLED));
+    refusedWithoutInitialization();
+    f.mac.errors["mac.read"] = ESP_ERR_NOT_FOUND; // A failed initialization is no recovery either.
+    assert(f.owner->startInitialize({ResetKind::HARD}, {{Host::state().nowUs + 1000000, 512}, 10, 16}, token).inProgress());
+    assert(!f.pollToResult(token).ok() && f.owner->takeResult(token, cancelled).ok() && !cancelled.persistentRestored);
+    f.mac.errors.erase("mac.read");
+    if (f.bus.quarantined) f.bus.quarantined = false; // Application repair of the shared bus.
+    refusedStart();
+    assert(f.owner->startInitialize({ResetKind::HARD}, {{Host::state().nowUs + 1000000, 512}, 10, 16}, token).inProgress());
+    f.finish(token);
+    refusedStart();
+    assert(f.owner->startConfigure(mirroredSettings(), ConfigureOptions{}, {{Host::state().nowUs + 1000000, 512}, 10, 16}, token).inProgress());
+    f.finish(token);
+    refusedStart();
+    assert(f.owner->reconcileSdkState(Host::state().nowUs + 100000).ok());
+    assert(f.mac.registers[11] == 0x0060);
+    assert(f.start() == ESP_OK && f.journal().publishedTuple.up && f.mac.link == ETH_LINK_UP);
+}
+void portMirrorLoss() {
+    // The first poll runs inside start. No UP was published, so there is no DOWN either.
+    for (const uint16_t lost : {uint16_t{0x0000}, uint16_t{0x0020}, uint16_t{0x0040}}) {
+        Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED;
+        f.install(); initializeMirrored(f);
+        f.mac.registers[11] = lost;
+        assert(f.owner->start(Host::state().nowUs + 100000) != ESP_OK);
+        const auto failed = f.journal();
+        assert(!failed.publishedTuple.up && !failed.firstError.ok() && failed.phase == Phase::STOPPED);
+        assert(countCall("mac.up") == 0 && countCall("mac.down") == 0 && f.mac.link == ETH_LINK_DOWN);
+        assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_STOP}));
+        restoreMirror(f);
+    }
+    // After UP exactly one DOWN follows. The other observed registers do not change.
+    for (const uint16_t lost : {uint16_t{0x0000}, uint16_t{0x0020}, uint16_t{0x0040}}) {
+        Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED;
+        f.install(); initializeMirrored(f);
+        assert(f.start() == ESP_OK && f.journal().publishedTuple.up);
+        const auto frames = f.mac.frames.size();
+        f.mac.registers[11] = lost;
+        for (unsigned tick = 0; tick < 3; ++tick) {
+            Host::tickTimers();
+            const auto record = f.journal();
+            assert(record.stopRequired && !record.publishedTuple.up);
+            // Both original grades report every observed reset as agreement loss.
+            const bool original = f.config.core.variant == Variant::DP83826I || f.config.core.variant == Variant::DP83826E;
+            assert(record.lastObservationStatus.is(original ? Err::NOT_INITIALIZED : Err::INVALID_CONFIG));
+            assert(record.lastObservationStatus.detail == (original ? static_cast<int32_t>(ObservationDetail::AGREEMENT_LOST) :
+                                                                      static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED)));
+            assert(f.mac.frames.size() == frames + 11 && f.mac.link == ETH_LINK_DOWN);
+            assert(countCall("mac.up") == 1 && countCall("mac.down") == 1);
+        }
+        assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_CONNECTED, ETHERNET_EVENT_DISCONNECTED}));
+        SdkStateSnapshot sdk; LinkSnapshot link; SettingsSnapshot settings;
+        assert(f.owner->sdkStateSnapshot(sdk).ok() && !sdk.reconciled);
+        assert(f.owner->linkSnapshot(link).ok() && link.stale && link.rawCr3 == 0x0060);
+        assert(link.lastRefreshStatus.is(Err::INVALID_CONFIG) &&
+               link.lastRefreshStatus.detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED));
+        assert(f.owner->settingsSnapshot(settings).ok() && settings.trust == ConfigurationTrust::DIRTY);
+        assert(settings.desired.crossover.swapPair && settings.desired.crossover.swapPolarity);
+        assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
+        assert(countCall("mac.down") == 1);
+        restoreMirror(f);
+    }
+    // A raw read sees the reset first while the owner is stopped. The settings are
+    // then dirty, but a configuration alone must not hide the lost registers.
+    {
+        Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED;
+        f.install(); initializeMirrored(f);
+        assert(f.mac.registers[4] == 0x0101);
+        f.mac.registers[4] = 0x01E1; f.mac.registers[11] = 0; // Reset values.
+        uint16_t word = 0;
+        assert(f.owner->readClause22(4, word, {Host::state().nowUs + 100000, 1}).ok() && word == 0x01E1);
+        SettingsSnapshot before;
+        assert(f.owner->settingsSnapshot(before).ok() && before.trust == ConfigurationTrust::DIRTY);
+        OperationToken token;
+        assert(f.owner->startConfigure(mirroredSettings(), ConfigureOptions{},
+                                       {{Host::state().nowUs + 1000000, 512}, 10, 16}, token).inProgress());
+        Status status{Err::IN_PROGRESS, 0, "Pending"};
+        for (unsigned i = 0; i < 16 && status.inProgress(); ++i) { status = f.owner->pollOperation(token); }
+        assert(status.is(Err::INVALID_CONFIG) && status.detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED));
+        OperationResult result; assert(f.owner->takeResult(token, result).ok());
+        assert(!result.mutationAttempted && !result.persistentRestored && f.mac.registers[11] == 0);
+        restoreMirror(f);
+    }
+    // The CONNECTED event was lost. After the loss it must not be posted late, not
+    // even by an owner that takes the gate as soon as the poll releases it.
+    {
+        Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED; f.config.pinnedP4Mac = true;
+        f.install(); initializeMirrored(f);
+        f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
+        assert(f.start() == ESP_OK && !f.journal().publishedTuple.up);
+        f.mac.registers[1] = 0x786D; f.mac.registers[0x10] = 0x0015;
+        Host::state().eventErrorId = ETHERNET_EVENT_CONNECTED; Host::state().nextEventError = ESP_FAIL;
+        Host::tickTimers();
+        assert(f.journal().publishedTuple.up && f.journal().eventLost);
+        SemaphoreHandle_t gate = nullptr;
+        Host::state().beforeSemaphoreTake = [&](SemaphoreHandle_t taken) { if (!gate) gate = taken; };
+        (void)f.journal();
+        Host::state().beforeSemaphoreTake = nullptr;
+        assert(gate);
+        unsigned refused = 0; bool inside = false;
+        f.mac.registers[11] = 0;
+        Host::state().afterSemaphoreGive = [&](SemaphoreHandle_t given) {
+            if (given != gate || inside) return;
+            inside = true;
+            assert(f.owner->retryLinkEvent(Host::state().nowUs + 100) == ESP_ERR_INVALID_STATE);
+            ++refused; inside = false;
+        };
+        Host::tickTimers();
+        Host::state().afterSemaphoreGive = nullptr;
+        assert(refused != 0 && f.journal().stopRequired && !f.journal().publishedTuple.up && countCall("mac.down") == 1);
+        assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_DISCONNECTED}));
+        assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
+        restoreMirror(f);
+    }
+    // A DOWN whose event is lost keeps the repair that stop already owes.
+    Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED;
+    f.config.pinnedP4Mac = true;
+    f.install(); initializeMirrored(f);
+    assert(f.start() == ESP_OK && f.journal().publishedTuple.up);
+    Host::state().eventErrorId = ETHERNET_EVENT_DISCONNECTED;
+    Host::state().nextEventError = ESP_FAIL;
+    f.mac.registers[11] = 0;
+    Host::tickTimers();
+    auto pending = f.journal();
+    assert(pending.stopRequired && pending.eventLost && !pending.publishedTuple.up && countCall("mac.down") == 1);
+    assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_CONNECTED}));
+    assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
+    assert(!f.journal().eventLost && f.journal().phase == Phase::STOPPED);
+    assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_CONNECTED,
+                                                ETHERNET_EVENT_DISCONNECTED, ETHERNET_EVENT_STOP}));
+    restoreMirror(f);
 }
 
 void observationResetTrust() {
@@ -2866,8 +3070,8 @@ void p25AdvertisementObservation(bool forced, uint16_t changedBits, bool partial
     assert(f.owner->settingsSnapshot(settings).ok() && f.owner->sdkStateSnapshot(sdk).ok());
     assert(f.owner->linkSnapshot(link).ok() && link.valid && link.linkUp);
     assert(settings.desired.mode == before.desired.mode && !settings.desired.advertisement.symmetricPause);
-    assert(countCall("mac.read") == reads + (partial ? 6U : 10U));
-    assert(f.mac.frames.size() == start + (partial ? 5U : 10U));
+    assert(countCall("mac.read") == reads + (partial ? 6U : 11U));
+    assert(f.mac.frames.size() == start + (partial ? 5U : 11U));
     if (forced || changedBits == 0x4000) {
         // SNLS638C table 7-7 reserves ANAR[14]. Forced mode owns no advertisement.
         assert(journal.lastObservationStatus.ok() && sdk.reconciled && journal.publishedTuple.up);
@@ -2941,7 +3145,7 @@ void observationPublicationAdmission() {
     f.mac.registers[1] = 0x786D; f.mac.registers[0x10] = 0x0015;
     bool raced = false;
     Host::state().afterSemaphoreGive = [&](SemaphoreHandle_t semaphore) {
-        if (raced || semaphore == f.bus.mutex || f.mac.frames.size() != frames + 10) return;
+        if (raced || semaphore == f.bus.mutex || f.mac.frames.size() != frames + 11) return;
         raced = true; // First instance unlock after the complete rising-link observation.
         assert(f.owner->invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).is(Err::BUSY));
     };
@@ -2954,7 +3158,7 @@ void observationPublicationAdmission() {
     assert(lost.stopRequired && !lost.publishedTuple.up && lost.lastObservationStatus.is(Err::NOT_INITIALIZED));
     assert(lost.lastObservationStatus.detail == 4 && lost.firstError.is(Err::NOT_INITIALIZED));
     assert(std::string(lost.lastObservationStatus.msg) == "Owner stop required after running proof was lost");
-    assert(f.mac.frames.size() == frames + 10 && f.mac.link == ETH_LINK_DOWN);
+    assert(f.mac.frames.size() == frames + 11 && f.mac.link == ETH_LINK_DOWN);
     assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_CONNECTED, ETHERNET_EVENT_DISCONNECTED}));
 }
 
@@ -2991,7 +3195,7 @@ void observationGateDenial() {
     Host::tickTimers();
     const auto admitted = f.journal();
     assert(admitted.lastObservationStatus.ok() && admitted.consecutiveObservationMisses == 0 && !admitted.stopRequired);
-    assert(f.mac.frames.size() == frames + 10 && !admitted.publishedTuple.up && f.mac.link == ETH_LINK_DOWN);
+    assert(f.mac.frames.size() == frames + 11 && !admitted.publishedTuple.up && f.mac.link == ETH_LINK_DOWN);
 }
 
 void peerBoardObservation() {
@@ -3007,7 +3211,7 @@ void peerBoardObservation() {
     assert(duringBoard.publishedTuple.up && !duringBoard.stopRequired && f.mac.frames.size() == frames);
     Host::tickTimers();
     assert(f.journal().lastObservationStatus.ok() && f.journal().consecutiveObservationMisses == 0);
-    assert(f.mac.frames.size() == frames + 10 && countCall("mac.up") == 1 && countCall("mac.down") == 0);
+    assert(f.mac.frames.size() == frames + 11 && countCall("mac.up") == 1 && countCall("mac.down") == 0);
     assert(peer.owner->destroy() == ESP_OK);
 }
 
@@ -3053,9 +3257,21 @@ void eventRetryObservation() {
             assert(concurrent.consecutiveObservationMisses == misses && concurrent.observationDownOwed == (misses == 3));
             assert(concurrent.publishedTuple.up && !concurrent.stopRequired && f.mac.frames.size() == frames);
         };
-        assert(f.owner->retryLinkEvent(Host::state().nowUs + 100000) == ESP_OK);
-        Host::state().onEventAttempt = nullptr;
-        assert(!f.journal().eventLost && countCall("mac.up") == 1);
+        if (misses == 3) {
+            // This retry fails as well. DOWN is owed by now, so a further one is refused.
+            Host::state().eventErrorId = ETHERNET_EVENT_CONNECTED; Host::state().nextEventError = ESP_ERR_TIMEOUT;
+            assert(f.owner->retryLinkEvent(Host::state().nowUs + 100000) == ESP_ERR_TIMEOUT);
+            Host::state().onEventAttempt = nullptr;
+            assert(f.journal().eventLost && f.journal().observationDownOwed && f.journal().publishedTuple.up);
+            const auto posted = Host::state().events.size();
+            assert(f.owner->retryLinkEvent(Host::state().nowUs + 100000) == ESP_ERR_INVALID_STATE);
+            assert(Host::state().events.size() == posted);
+        } else {
+            assert(f.owner->retryLinkEvent(Host::state().nowUs + 100000) == ESP_OK);
+            Host::state().onEventAttempt = nullptr;
+            assert(!f.journal().eventLost);
+        }
+        assert(countCall("mac.up") == 1);
         if (misses == 3) {
             Host::tickTimers(); // Withdraw the retained overdue UP first, without rereading hardware.
             assert(!f.journal().publishedTuple.up && !f.journal().stopRequired && f.mac.frames.size() == frames);
@@ -4192,6 +4408,8 @@ int main(int argc, char** argv) {
     else if (suite == "observation_cable_flap") observationCableFlap();
     else if (suite == "observation_bus_contention") observationBusContention();
     else if (suite == "observation_miss_bound") observationMissBound();
+    else if (suite == "port_mirror_refusal") portMirrorRefusal();
+    else if (suite == "port_mirror_loss") portMirrorLoss();
     else if (suite == "observation_reset_trust") observationResetTrust();
     else if (suite == "p25_observation_mode_drift") {
         for (bool isolated : {false, true}) {

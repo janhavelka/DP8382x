@@ -356,21 +356,21 @@ static bool configurationExamples() noexcept {
   }
   DP8382x::LinkSnapshot link;
   const auto framesBefore = controller.frames;
-  if (!sampleLink(phy, {100000, 10}, link).ok() ||
+  if (!sampleLink(phy, {100000, 11}, link).ok() ||
       !link.valid || link.stale || link.linkUp || link.resolvedModeValid ||
-      controller.frames != framesBefore + 10) return false;
+      controller.frames != framesBefore + 11) return false;
   const auto cached = phy.linkSnapshot();
   if (cached100FullUsable(cached, controller.timeUs + 1, 1000) ||
-      controller.frames != framesBefore + 10) return false;
+      controller.frames != framesBefore + 11) return false;
   const auto health = copyHealth(phy);
   if (health.state != DP8382x::DriverState::READY || !health.initialized ||
       health.totalSuccess == 0 || health.totalFailures != 0 ||
       std::strcmp(DP8382x::driverStateName(health.state), "READY") != 0 ||
       std::strcmp(cachedHealthAdvice(health), "Check link and application policy separately") != 0 ||
-      controller.frames != framesBefore + 10) return false;
+      controller.frames != framesBefore + 11) return false;
   phy.resetStatistics();
   if (phy.healthSnapshot().totalSuccess != 0 || phy.driverState() != DP8382x::DriverState::READY ||
-      controller.frames != framesBefore + 10) return false;
+      controller.frames != framesBefore + 11) return false;
   // Simulated unannounced drift. Verification observes it without repairing it.
   controller.cr1 ^= 0x0020;
   VerificationAttempt verification;

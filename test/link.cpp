@@ -14,13 +14,15 @@ using Driver = ::DP8382x::DP8382x;
 // SNLS505H table 8-16 put fault evidence in PHYSTS before BMSR clears it.
 MacInterface p22Interface = MacInterface::MII;
 bool p22() { return isDp83822(test::declaredVariant); }
-constexpr uint8_t faultMirrorTrace[] = {16, 1, 1, 0, 4, 5, 6, 25, 16, 1};
+constexpr uint8_t faultMirrorTrace[] = {16, 1, 1, 0, 4, 5, 6, 25, 11, 16, 1};
 
 // Script positions are physical reads, including destructive reads. No device
 // masks or implementation decode helpers are used to construct expected values.
 struct Controller {
   std::array<uint16_t, 32> words{};
   std::array<uint8_t, 2048> trace{};
+  std::array<uint16_t, 2048> written{}; // Wire value of each write, read words stay zero.
+  std::array<bool, 2048> writing{};
   std::array<uint8_t, 512> sizes{};
   uint16_t selector{0}, address{0}, vod{0x8400};
   uint16_t finalStatusXor{0}, finalBasicXor{0};
@@ -29,7 +31,12 @@ struct Controller {
   unsigned delayedClock{0};
   int failFrame{-1}, lateCall{-1}, regressCall{-1}, releaseFailCall{-1}, malformedCall{-1};
   int changeAt{-1};
+  bool effectFree{false}; // The failing frame never reaches the wire.
   bool sampling{false}, firstLow{false}, down{false}, locked{false}, stamps{false};
+  PortMirror portMirror{PortMirror::UNSPECIFIED};
+  bool clockLossApproved{false};
+  uint16_t cr3ReadXor{0}; // Readback fault that starts with the first CR3 write.
+  bool cr3Written{false};
   Driver* competitor{nullptr};
   Controller() { words[0] = 0x3100; words[4] = 0x0101; words[5] = 0x0101; words[6] = 1; }
   Config config(uint32_t phy = 1) noexcept {
@@ -39,6 +46,8 @@ struct Controller {
     if (p22()) result.dp83822Led1Mode = 1;
     if (test::p25()) result.rmiiClock = RmiiClock::LEADER_25MHZ;
     result.phyAddress = phy;
+    result.portMirror = portMirror;
+    result.clockLossApproved = clockLossApproved;
     result.transport = {this, execute, clock, {8, 4, 1}};
     return result;
   }
@@ -53,6 +62,7 @@ struct Controller {
     if (reg == 3) return p22() ? 0xA240 : test::p25() ? 0xA140 : test::enhancedId2();
     if (reg == 0 && !sampling) words[0] = static_cast<uint16_t>(words[0] & 0x7DFFU);
     if (reg == 31) words[31] = 0;
+    if (reg == 14 && selector == 0x4003) return 0; // MMD3 control after its reset completed.
     if (reg == 23 && test::p25()) return 0x0061; // RMII leader, no pending FIFO events.
     if (reg == 14 && selector == 0x401F) {
       if (p22() && address == 0x0467) {
@@ -72,11 +82,12 @@ struct Controller {
         words[16] &= 0xFFBFU;
         const bool latchedLow = firstLow && position == 1U;
         return static_cast<uint16_t>((word & ((down || latchedLow) ? 0xFFFBU : 0xFFFFU)) ^
-            (position == 9U ? finalBasicXor : 0));
+            (position == 10U ? finalBasicXor : 0));
       }
       if (reg == 16) return static_cast<uint16_t>((words[16] & (down ? 0xFFFEU : 0xFFFFU)) ^
-          (position == 8U ? finalStatusXor : 0));
+          (position == 9U ? finalStatusXor : 0));
     }
+    if (reg == 11 && cr3Written) return static_cast<uint16_t>(words[11] ^ cr3ReadXor);
     const auto value = words[reg];
     if (reg == 6) words[6] = static_cast<uint16_t>(value & 0xFFFDU);
     return value;
@@ -86,7 +97,15 @@ struct Controller {
     if (reg == 13) selector = value;
     else if (reg == 14 && selector == 0x001F) address = value;
     else if (reg == 14 && selector == 0x401F && address == 0x030E) vod = value;
-    else words[reg] = value;
+    else {
+      words[reg] = value;
+      if (reg == 11) cr3Written = true;
+      if (reg == 31 && (value & 0x8000U) != 0) {
+        // Only this reset reloads CR3. The PCS reset and the restart keep it.
+        words[0] = 0x3100; words[4] = 0x01E1; words[9] = words[10] = words[11] = 0; words[25] = 0x8001;
+        vod = 0x8400;
+      }
+    }
   }
   static BatchResult execute(void* context, const MdioBatch& batch, const IoBudget& budget) noexcept {
     auto& bus = *static_cast<Controller*>(context);
@@ -116,9 +135,15 @@ struct Controller {
       }
       CHECK(bus.frames < bus.trace.size());
       bus.trace[bus.frames] = frame.registerAddress;
+      bus.writing[bus.frames] = frame.kind == FrameKind::WRITE;
+      bus.written[bus.frames] = frame.kind == FrameKind::WRITE ? value : uint16_t{0};
       const bool fail = static_cast<int>(bus.frames++) == bus.failFrame;
       auto& receipt = result.frames[i];
       receipt.attempted = true;
+      if (fail && bus.effectFree) {
+        result.status = {Err::MDIO_TIMEOUT, -19019, "Injected link timeout"};
+        break;
+      }
       if (frame.kind == FrameKind::WRITE) bus.write(frame.registerAddress, value);
       else receipt.value = bus.read(frame.registerAddress);
       bus.now += bus.frameTime;
@@ -189,7 +214,7 @@ void up(Controller& bus, uint16_t physts = 0x0015) {
   bus.down = false;
 }
 Status refresh(Driver& driver, Controller& bus, LinkSnapshot& output,
-               IoBudget budget = {1000000, 10}) {
+               IoBudget budget = {1000000, 11}) {
   bus.sample();
   return driver.readLinkStatus(output, budget);
 }
@@ -210,9 +235,9 @@ void readPlan() {
   const auto before = driver.evidenceSnapshot();
   LinkSnapshot result;
   CHECK(refresh(driver, bus, result).ok());
-  CHECK(bus.frames == first + 10 && bus.calls == call + 2);
-  CHECK(bus.sizes[call] == 8 && bus.sizes[call + 1] == 2);
-  for (unsigned i = 0; i < 10; ++i) CHECK(bus.trace[first + i] == faultMirrorTrace[i]);
+  CHECK(bus.frames == first + 11 && bus.calls == call + 2);
+  CHECK(bus.sizes[call] == 8 && bus.sizes[call + 1] == 3);
+  for (unsigned i = 0; i < 11; ++i) CHECK(bus.trace[first + i] == faultMirrorTrace[i]);
   CHECK(result.valid && !result.stale && result.linkUp);
   CHECK(result.rawBmsrFirst == 0x0030 && result.rawBmsrCurrent == 0x0024);
   CHECK(result.rawPhystsFirst == 0x0055 && result.rawPhystsFinal == 0x0015);
@@ -277,14 +302,14 @@ void transitions() {
   driver.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET);
   CHECK(bus.frames == frames && bus.clocks == clocks);
   CHECK(driver.linkSnapshot().stale && driver.linkSnapshot().observedAtUs == result.observedAtUs);
-  CHECK(driver.readLinkStatus(result, {1000000, 10}).is(Err::NOT_INITIALIZED));
+  CHECK(driver.readLinkStatus(result, {1000000, 11}).is(Err::NOT_INITIALIZED));
   CHECK(bus.frames == frames);
 }
 
 void coherence() {
   // A permanent transition before either initial current sample is a valid new
   // observation. Every later detectable transition rejects without retry.
-  for (bool initialDown : {false, true}) for (int position = 0; position < 10; ++position) {
+  for (bool initialDown : {false, true}) for (int position = 0; position < 11; ++position) {
     Controller bus; Driver driver; initialize(driver, bus); up(bus);
     bus.down = initialDown;
     LinkSnapshot result;
@@ -302,7 +327,7 @@ void coherence() {
       CHECK(result.observedAtUs == old.observedAtUs && result.observations == old.observations);
       CHECK(driver.linkSnapshot().stale);
     }
-    CHECK(bus.frames == frames + 10); // Fixed observation, no retry-until-stable.
+    CHECK(bus.frames == frames + 11); // Fixed observation, no retry-until-stable.
   }
   for (uint16_t physts : {uint16_t{0x0011}, uint16_t{0x0015}, uint16_t{0x0013}, uint16_t{0x0017}}) {
     Controller bus; Driver driver; initialize(driver, bus); up(bus, physts);
@@ -320,7 +345,7 @@ void coherence() {
     Controller changed; Driver unstable; initialize(unstable, changed); up(changed);
     changed.finalStatusXor = modeChange;
     CHECK(refresh(unstable, changed, result).is(Err::BUSY));
-    CHECK(!unstable.linkSnapshot().valid && changed.sampleIndex == 10);
+    CHECK(!unstable.linkSnapshot().valid && changed.sampleIndex == 11);
   }
   Controller changed; Driver unstable; initialize(unstable, changed); up(changed);
   changed.finalStatusXor = 16; changed.finalBasicXor = 32;
@@ -446,7 +471,7 @@ void failures() {
     const auto health=driver.healthSnapshot();
     for (unsigned attempt=0;attempt<2;++attempt) {
       output.rawBmcr=0xCAFE;
-      const auto status=driver.readLinkStatus(output,{1000000,10});
+      const auto status=driver.readLinkStatus(output,{1000000,11});
       CHECK(status.is(Err::BUSY) && status.detail==static_cast<int32_t>(BusyDetail::CONTROLLER_QUARANTINED));
       const auto cached=driver.linkSnapshot();
       CHECK(output.rawBmcr==0xCAFE && cached.valid && cached.stale && cached.change==LinkChange::STALE);
@@ -457,7 +482,7 @@ void failures() {
       CHECK(driver.healthSnapshot().totalFailures==health.totalFailures && driver.healthSnapshot().totalSuccess==health.totalSuccess);
     }
   }
-  for (unsigned failure = 0; failure < 10; ++failure) {
+  for (unsigned failure = 0; failure < 11; ++failure) {
     Controller bus; Driver driver; initialize(driver, bus); up(bus);
     LinkSnapshot result;
     CHECK(refresh(driver, bus, result).ok());
@@ -511,7 +536,7 @@ void failures() {
 }
 
 void budgets() {
-  for (uint32_t allowance = 0; allowance < 10; ++allowance) {
+  for (uint32_t allowance = 0; allowance < 11; ++allowance) {
     Controller bus; Driver driver; initialize(driver, bus); up(bus);
     const auto calls = bus.calls;
     LinkSnapshot result; result.rawBmcr = 0xBEEF;
@@ -521,23 +546,23 @@ void budgets() {
   Controller bus; Driver driver; initialize(driver, bus); up(bus);
   const auto calls = bus.calls;
   LinkSnapshot result;
-  // Bounds: two callbacks each acquire/release=8, ten frames=4, clock lag=1.
-  CHECK(!refresh(driver, bus, result, {bus.now + 50, 10}).ok());
-  CHECK(bus.calls == calls); // Entire ten-read plan is reserved before any I/O.
+  // Bounds: two callbacks each acquire/release=8, eleven frames=4, clock lag=1.
+  CHECK(!refresh(driver, bus, result, {bus.now + 58, 11}).ok());
+  CHECK(bus.calls == calls); // Entire eleven-read plan is reserved before any I/O.
   bus.delayedClock = bus.clocks + 2;
-  CHECK(refresh(driver, bus, result, {bus.now + 58, 10}).is(Err::OPERATION_TIMEOUT));
+  CHECK(refresh(driver, bus, result, {bus.now + 62, 11}).is(Err::OPERATION_TIMEOUT));
   CHECK(bus.calls == calls && !driver.linkSnapshot().valid);
-  CHECK(refresh(driver, bus, result, {bus.now + 58, 10}).ok()); // Strict bound+lag+1 admission.
-  CHECK(refresh(driver, bus, result, {1000000, 10}).ok());
+  CHECK(refresh(driver, bus, result, {bus.now + 62, 11}).ok()); // Strict bound+lag+1 admission.
+  CHECK(refresh(driver, bus, result, {1000000, 11}).ok());
   // Every failed admitted refresh withdraws freshness, even when its entire
   // reservation is denied before the first destructive read.
   for (unsigned denial = 0; denial < 3; ++denial) {
     CHECK(refresh(driver, bus, result).ok());
     const auto previous = result;
     const auto before = bus.calls;
-    IoBudget insufficient{1000000, 9};
-    if (denial == 1) insufficient = {bus.now, 10};
-    if (denial == 2) insufficient = {bus.now + 57, 10};
+    IoBudget insufficient{1000000, 10};
+    if (denial == 1) insufficient = {bus.now, 11};
+    if (denial == 2) insufficient = {bus.now + 61, 11};
     CHECK(refresh(driver, bus, result, insufficient).is(Err::OPERATION_TIMEOUT));
     const auto cached = driver.linkSnapshot();
     CHECK(bus.calls == before && !result.stale && result.observedAtUs == previous.observedAtUs);
@@ -550,7 +575,7 @@ void budgets() {
     late.lateCall = static_cast<int>(late.calls + phase);
     CHECK(refresh(timed, late, result).is(Err::OPERATION_TIMEOUT));
     CHECK(!timed.linkSnapshot().valid);
-    CHECK(late.sampleIndex == (phase == 0 ? 8U : 10U));
+    CHECK(late.sampleIndex == (phase == 0 ? 8U : 11U));
   }
 }
 
@@ -597,7 +622,7 @@ void clocks() {
   bus.now = std::numeric_limits<uint64_t>::max();
   const auto calls = bus.calls;
   LinkSnapshot result;
-  CHECK(!refresh(driver, bus, result, {std::numeric_limits<uint64_t>::max(), 10}).ok());
+  CHECK(!refresh(driver, bus, result, {std::numeric_limits<uint64_t>::max(), 11}).ok());
   CHECK(bus.calls == calls && driver.transportSnapshot().clockInvalid);
   // A clock fault discovered by another timed API invalidates the cached link
   // immediately, without requiring the owner to attempt a new link refresh.
@@ -619,13 +644,13 @@ void clocks() {
 void ownership() {
   Controller bus; Driver driver;
   LinkSnapshot result; result.rawBmcr = 0xBEEF;
-  CHECK(driver.readLinkStatus(result, {1000000, 10}).is(Err::NOT_BOUND));
+  CHECK(driver.readLinkStatus(result, {1000000, 11}).is(Err::NOT_BOUND));
   CHECK(driver.bind(bus.config()).ok());
-  CHECK(driver.readLinkStatus(result, {1000000, 10}).is(Err::NOT_INITIALIZED));
+  CHECK(driver.readLinkStatus(result, {1000000, 11}).is(Err::NOT_INITIALIZED));
   CHECK(bus.calls == 0 && result.rawBmcr == 0xBEEF);
   CHECK(driver.end().ok()); initialize(driver, bus); up(bus);
   Driver other; CHECK(other.bind(bus.config(2)).ok()); bus.competitor = &other;
-  CHECK(refresh(driver, bus, result).ok() && bus.exclusions == 10);
+  CHECK(refresh(driver, bus, result).ok() && bus.exclusions == 11);
   bus.competitor = nullptr;
   OperationToken token;
   LinkSettings profile;
@@ -731,13 +756,468 @@ void p22Link() {
     }
   }
 }
+
+// Port mirror. CR3[6:5] are the polarity and pair swap, SNLS647I table 8-30,
+// SNLS783A table 8-31, SNLS638C table 7-14 and SNLS505H table 8-12. Expected words are literal.
+constexpr Variant EVERY_PART[] = {Variant::DP83826I, Variant::DP83826E, Variant::DP83826AI, Variant::DP83826AE,
+    Variant::DP83825I, Variant::DP83822I, Variant::DP83822H, Variant::DP83822IF, Variant::DP83822HF};
+constexpr uint16_t CR3_OTHER_BITS = 0xC59F;
+
+LinkSettings mirrorProfile(bool forcedMode, bool pair, bool polarity) {
+  LinkSettings result;
+  if (forcedMode) { result.mode = LinkMode::FORCED; result.forced = {LinkSpeed::MBPS_100, Duplex::FULL}; }
+  else result.advertisement.technologyMask = 0x0F;
+  result.crossover.swapPair = pair;
+  result.crossover.swapPolarity = polarity;
+  return result;
+}
+bool invalidated(Status status) {
+  return status.is(Err::INVALID_CONFIG) && status.detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED);
+}
+void verifiedMirror(Driver& driver, Controller& bus, PortMirror declared, const LinkSettings& settings) {
+  bus.portMirror = declared;
+  bus.words[11] = CR3_OTHER_BITS;
+  initialize(driver, bus);
+  configure(driver, bus, settings);
+  up(bus);
+}
+void refusedUntilInitialized(Driver& driver, Controller& bus, const LinkSettings& settings) {
+  const auto calls = bus.calls, clocks = bus.clocks;
+  OperationToken token{0xBAD};
+  CHECK(!driver.isInitialized());
+  CHECK(!driver.startConfigure(settings, operationBudget(), token).inProgress());
+  CHECK(!driver.startVerify(operationBudget(), token).inProgress());
+  LinkSnapshot output; output.rawBmcr = 0xBEEF;
+  CHECK(!refresh(driver, bus, output).ok() && output.rawBmcr == 0xBEEF);
+  CHECK(token.value == 0xBAD && bus.calls == calls && bus.clocks == clocks);
+}
+void reinitialize(Driver& driver, Controller& bus) {
+  bus.sampling = false;
+  OperationToken token;
+  CHECK(driver.startInitialize({ResetKind::NONE}, operationBudget(), token).inProgress());
+  CHECK(drain(driver, bus, token).ok());
+  OperationResult result; CHECK(driver.takeResult(token, result).ok());
+  CHECK(result.persistentRestored && driver.isInitialized());
+  CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+  up(bus);
+}
+
+void mirrorAdmission() {
+  enum : uint8_t { ACCEPTED, COMBINATION, MIRROR };
+  // Columns: no swap, pair only, polarity only, both. DP83822 alone has independent swaps.
+  constexpr uint8_t coupled[3][4] = {{ACCEPTED, COMBINATION, COMBINATION, ACCEPTED},
+      {ACCEPTED, COMBINATION, COMBINATION, MIRROR}, {MIRROR, COMBINATION, COMBINATION, ACCEPTED}};
+  constexpr uint8_t independent[3][4] = {{ACCEPTED, ACCEPTED, ACCEPTED, ACCEPTED},
+      {ACCEPTED, MIRROR, MIRROR, MIRROR}, {MIRROR, MIRROR, MIRROR, ACCEPTED}};
+  constexpr PortMirror declarations[] = {PortMirror::UNSPECIFIED, PortMirror::NORMAL, PortMirror::MIRRORED};
+  for (const auto variant : EVERY_PART) for (unsigned row = 0; row < 3; ++row) for (const bool forcedMode : {false, true}) {
+    test::declaredVariant = variant;
+    const auto declared = declarations[row];
+    const bool mirrored = declared == PortMirror::MIRRORED;
+    Controller bus; Driver driver;
+    const auto active = mirrorProfile(!forcedMode, mirrored, mirrored);
+    verifiedMirror(driver, bus, declared, active);
+    for (unsigned column = 0; column < 4; ++column) {
+      const auto settings = mirrorProfile(forcedMode, (column & 1U) != 0, (column & 2U) != 0);
+      const auto expected = p22() ? independent[row][column] : coupled[row][column];
+      const auto detail = static_cast<int32_t>(expected == MIRROR ? ConfigDetail::PORT_MIRROR : ConfigDetail::LINK_COMBINATION);
+      const auto agrees = [&](Status status) {
+        return expected == ACCEPTED ? status.ok() : status.is(Err::INVALID_CONFIG) && status.detail == detail;
+      };
+      CHECK(agrees(validateLinkSettings(variant, Medium::COPPER, declared, settings)));
+      CHECK(agrees(validateConfiguration(variant, Medium::COPPER, declared, settings, {})));
+      // The overloads without a declaration keep their previous answer.
+      CHECK(validateLinkSettings(variant, Medium::COPPER, settings).ok() == (p22() || column == 0 || column == 3));
+      const auto calls = bus.calls, clocks = bus.clocks;
+      OperationToken token{0xBAD};
+      if (expected != ACCEPTED) {
+        CHECK(agrees(driver.startConfigure(settings, operationBudget(), token)));
+        CHECK(token.value == 0xBAD && bus.calls == calls && bus.clocks == clocks);
+        const auto kept = driver.settingsSnapshot();
+        CHECK(kept.trust == ConfigurationTrust::VERIFIED && kept.desired.mode == active.mode);
+        CHECK(kept.desired.crossover.swapPair == mirrored && kept.desired.crossover.swapPolarity == mirrored);
+        CHECK(driver.operationSnapshot().state == OperationState::IDLE);
+      }
+      // An older rule wins when the same profile also contradicts the declaration.
+      auto broken = settings;
+      if (forcedMode) broken.advertisement.technologyMask = LINK_100_FULL; else broken.advertisement.technologyMask = 0;
+      auto refused = driver.startConfigure(broken, operationBudget(), token);
+      CHECK(refused.is(Err::INVALID_CONFIG) && refused.detail == static_cast<int32_t>(ConfigDetail::LINK_COMBINATION));
+      ConfigureOptions options;
+      options.nextPages.maxPartnerPages = 0;
+      refused = driver.startConfigure(settings, options, operationBudget(), token);
+      CHECK(refused.is(expected == COMBINATION ? Err::INVALID_CONFIG : Err::INVALID_PARAM));
+      CHECK(token.value == 0xBAD && bus.calls == calls && bus.clocks == clocks);
+    }
+  }
+  // Pure validation of the declaration itself.
+  const auto plain = mirrorProfile(false, false, false);
+  const auto unknown = validateLinkSettings(Variant::DP83826I, Medium::COPPER, static_cast<PortMirror>(3), plain);
+  CHECK(unknown.is(Err::INVALID_CONFIG) && unknown.detail == static_cast<int32_t>(ConfigDetail::ENUM_VALUE));
+  const auto optical = forcedFiberSettings(Duplex::FULL);
+  CHECK(validateLinkSettings(Variant::DP83822IF, Medium::FIBER, PortMirror::UNSPECIFIED, optical).ok());
+  for (const auto declared : {PortMirror::NORMAL, PortMirror::MIRRORED}) {
+    const auto fiber = validateLinkSettings(Variant::DP83822IF, Medium::FIBER, declared, optical);
+    CHECK(fiber.is(Err::INVALID_CONFIG) && fiber.detail == static_cast<int32_t>(ConfigDetail::PORT_MIRROR));
+  }
+}
+
+void mirrorOrder() {
+  for (const auto variant : EVERY_PART) for (const bool forcedMode : {false, true})
+  for (const auto kind : {ResetKind::NONE, ResetKind::PCS, ResetKind::HARD, ResetKind::RESTART, ResetKind::EEE_PCS}) {
+    test::declaredVariant = variant;
+    if (kind == ResetKind::EEE_PCS && !p22() && !test::p25()) continue;
+    // Pass 0 succeeds. Later passes return a CR3 word with one or both swaps missing.
+    for (const uint16_t fault : {uint16_t{0}, uint16_t{0x0060}, uint16_t{0x0040}, uint16_t{0x0020}}) {
+      Controller bus; Driver driver;
+      bus.clockLossApproved = kind == ResetKind::EEE_PCS && test::p25(); // The leader clock stops during this reset.
+      verifiedMirror(driver, bus, PortMirror::MIRRORED, mirrorProfile(forcedMode, true, true));
+      CHECK(bus.words[11] == 0xC5FF);
+      bus.cr3Written = false; bus.cr3ReadXor = fault;
+      const auto first = bus.frames;
+      OperationToken token;
+      CHECK(driver.startInitialize({kind}, operationBudget(), token).inProgress());
+      const auto status = drain(driver, bus, token);
+      OperationResult result; CHECK(driver.takeResult(token, result).ok());
+      // PCS reset: BMCR 8000. Hard reset and restart: PHYRCR 8000 and 4000.
+      // The EEE reset is MMD3 register 0, bit 15, through registers 13 and 14.
+      unsigned commands[5]{}, command = 0, swap = 0, mode = 0, readback = 0;
+      uint16_t selected = 0, indirect = 0xFFFF;
+      for (unsigned i = first; i < bus.frames; ++i) {
+        if (bus.writing[i]) {
+          const auto word = bus.written[i];
+          if (bus.trace[i] == 13) selected = word;
+          if (bus.trace[i] == 14 && selected == 0x0003) indirect = word;
+          const bool requested = kind == ResetKind::PCS ? bus.trace[i] == 0 && (word & 0x8000U) != 0 :
+              kind == ResetKind::HARD ? bus.trace[i] == 31 && word == 0x8000 :
+              kind == ResetKind::RESTART ? bus.trace[i] == 31 && word == 0x4000 :
+              bus.trace[i] == 14 && selected == 0x4003 && indirect == 0 && (word & 0x8000U) != 0;
+          if (kind != ResetKind::NONE && requested) { command = i; ++commands[static_cast<unsigned>(kind)]; }
+          if (kind == ResetKind::NONE) {
+            CHECK(bus.trace[i] != 31 && !(bus.trace[i] == 0 && (word & 0x8000U)) && !(bus.trace[i] == 14 && selected == 0x4003));
+          }
+        }
+        if (bus.writing[i] && bus.trace[i] == 11) {
+          CHECK(swap == 0 && bus.written[i] == (kind == ResetKind::HARD ? 0x0060 : 0xC5FF));
+          swap = i;
+        }
+        // Negotiation restarts with 1200. Forced mode starts with the 2100 mode bits.
+        if (bus.writing[i] && bus.trace[i] == 0 && (bus.written[i] & 0x8000U) == 0 &&
+            (bus.written[i] & 0x3300U) == (forcedMode ? 0x2100U : 0x1200U)) mode = i;
+        if (!bus.writing[i] && bus.trace[i] == 11) readback = i;
+      }
+      CHECK(kind == ResetKind::NONE ? command == 0 : command >= first && commands[static_cast<unsigned>(kind)] == 1);
+      CHECK(command < swap && first < swap && swap < mode && mode < readback);
+      CHECK(driver.settingsSnapshot().rawCr3 == static_cast<uint16_t>((kind == ResetKind::HARD ? 0x0060 : 0xC5FF) ^ fault));
+      if (fault == 0) {
+        CHECK(status.ok() && driver.isInitialized() && result.persistentRestored);
+        continue;
+      }
+      CHECK(status.is(Err::CONFIG_MISMATCH) && !result.persistentRestored);
+      CHECK(result.mismatch.valid && result.mismatch.registerAddress == 11 && result.mismatch.mask == 0x0060);
+      CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+    }
+  }
+}
+
+void mirrorLoss() {
+  struct Case { PortMirror declared; bool pair, polarity; uint16_t verified; uint16_t lost[3]; bool independent; };
+  constexpr Case cases[] = {
+    {PortMirror::MIRRORED, true, true, 0xC5FF, {0xC59F, 0xC5BF, 0xC5DF}, false},
+    {PortMirror::UNSPECIFIED, true, true, 0xC5FF, {0xC59F, 0xC5BF, 0xC5DF}, false},
+    {PortMirror::NORMAL, false, false, 0xC59F, {0xC5FF, 0xC5BF, 0xC5DF}, false},
+    {PortMirror::UNSPECIFIED, false, false, 0xC59F, {0xC5FF, 0xC5BF, 0xC5DF}, false},
+    {PortMirror::UNSPECIFIED, true, false, 0xC5BF, {0xC59F, 0xC5DF, 0xC5FF}, true},
+    {PortMirror::UNSPECIFIED, false, true, 0xC5DF, {0xC59F, 0xC5BF, 0xC5FF}, true},
+  };
+  for (const auto variant : EVERY_PART) for (const auto& test : cases) for (const bool forcedMode : {false, true}) {
+    test::declaredVariant = variant;
+    if (test.independent && !p22()) continue;
+    for (const auto lost : test.lost) {
+      Controller bus; Driver driver;
+      const auto settings = mirrorProfile(forcedMode, test.pair, test.polarity);
+      verifiedMirror(driver, bus, test.declared, settings);
+      LinkSnapshot output;
+      CHECK(refresh(driver, bus, output).ok() && output.linkUp);
+      CHECK(bus.words[11] == test.verified && output.rawCr3 == test.verified);
+      const auto before = output;
+      bus.words[11] = lost; // Every other observed register keeps its value.
+      const auto first = bus.frames;
+      CHECK(invalidated(refresh(driver, bus, output)));
+      CHECK(bus.frames == first + 11);
+      CHECK(output.rawCr3 == before.rawCr3 && output.observations == before.observations && !output.stale);
+      const auto cached = driver.linkSnapshot();
+      CHECK(cached.valid && cached.stale && cached.observedAtUs == before.observedAtUs && invalidated(cached.lastRefreshStatus));
+      const auto kept = driver.settingsSnapshot();
+      CHECK(kept.trust == ConfigurationTrust::DIRTY && kept.observedStale && kept.rawCr3 == test.verified);
+      CHECK(kept.desiredValid && kept.desired.crossover.swapPair == test.pair && kept.desired.crossover.swapPolarity == test.polarity);
+      CHECK(!driver.operationSnapshot().cleanupOwed);
+      refusedUntilInitialized(driver, bus, settings);
+      reinitialize(driver, bus);
+      CHECK(bus.words[11] == test.verified);
+      CHECK(refresh(driver, bus, output).ok() && output.linkUp && output.rawCr3 == test.verified);
+    }
+    // Other CR3 fields have their own owners and prove no reset.
+    Controller bus; Driver driver;
+    verifiedMirror(driver, bus, test.declared, mirrorProfile(forcedMode, test.pair, test.polarity));
+    bus.words[11] = static_cast<uint16_t>(test.verified ^ 0xFF9F);
+    LinkSnapshot output;
+    CHECK(refresh(driver, bus, output).ok() && output.rawCr3 == static_cast<uint16_t>(test.verified ^ 0xFF9F));
+    CHECK(driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+  }
+}
+
+void mirrorBatches() {
+  for (const auto variant : EVERY_PART) {
+    test::declaredVariant = variant;
+    const auto settings = mirrorProfile(false, true, true);
+    LinkSnapshot output;
+    {
+      // The reset changed ANAR as well. The first batch must not hide the CR3 loss.
+      Controller bus; Driver driver;
+      verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+      bus.words[4] = 0x0101; bus.words[11] = 0x0000;
+      CHECK(invalidated(refresh(driver, bus, output)));
+      refusedUntilInitialized(driver, bus, settings);
+      reinitialize(driver, bus);
+      CHECK(bus.words[4] == 0x01E1 && bus.words[11] == 0x0060);
+    }
+    {
+      // ANAR alone only withdraws trust, and a new configuration recovers.
+      Controller bus; Driver driver;
+      verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+      bus.words[4] = 0x0101;
+      CHECK(refresh(driver, bus, output).ok() && driver.isInitialized());
+      CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+      configure(driver, bus, settings);
+      up(bus);
+      CHECK(refresh(driver, bus, output).ok() && output.rawCr3 == 0xC5FF);
+    }
+    // Something else sees the reset first and makes the settings dirty: 0 a failed
+    // first batch, 1 a raw ANAR read, 2 a verification. The loss must still be found.
+    for (unsigned finder = 0; finder < 3; ++finder) for (const bool configureNext : {false, true}) {
+      Controller bus; Driver driver;
+      verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+      bus.words[4] = 0x0101; bus.words[11] = 0x0000;
+      if (finder == 0) {
+        bus.failFrame = static_cast<int>(bus.frames + 6U);
+        CHECK(refresh(driver, bus, output).is(Err::MDIO_TIMEOUT));
+        bus.failFrame = -1;
+      } else if (finder == 1) {
+        uint16_t word = 0;
+        CHECK(driver.readClause22(4, word, {1000000, 1}).ok() && word == 0x0101);
+      } else {
+        bus.sampling = false;
+        OperationToken token;
+        CHECK(driver.startVerify(operationBudget(), token).inProgress());
+        CHECK(drain(driver, bus, token).is(Err::CONFIG_MISMATCH));
+        OperationResult result; CHECK(driver.takeResult(token, result).ok() && result.mismatch.valid);
+        bus.sampling = true;
+      }
+      CHECK(driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+      if (configureNext) {
+        // Configuration reads CR3 before its first write, so it repairs nothing.
+        bus.sampling = false;
+        const auto first = bus.frames;
+        OperationToken token;
+        CHECK(driver.startConfigure(settings, operationBudget(), token).inProgress());
+        CHECK(invalidated(drain(driver, bus, token)));
+        OperationResult result; CHECK(driver.takeResult(token, result).ok());
+        CHECK(!result.persistentRestored && !result.mutationAttempted && !driver.operationSnapshot().cleanupOwed);
+        for (unsigned i = first; i < bus.frames; ++i) CHECK(!bus.writing[i]);
+        CHECK(bus.words[11] == 0x0000);
+      } else {
+        CHECK(invalidated(refresh(driver, bus, output)));
+      }
+      refusedUntilInitialized(driver, bus, settings);
+      reinitialize(driver, bus);
+      CHECK(bus.words[4] == 0x01E1 && bus.words[11] == 0x0060);
+      CHECK(refresh(driver, bus, output).ok() && output.rawCr3 == 0x0060);
+    }
+    {
+      // An unspecified board may change the swaps. The proof moves with the write.
+      Controller bus; Driver driver;
+      verifiedMirror(driver, bus, PortMirror::UNSPECIFIED, settings);
+      configure(driver, bus, mirrorProfile(false, false, false));
+      up(bus);
+      CHECK(refresh(driver, bus, output).ok() && output.rawCr3 == CR3_OTHER_BITS);
+      configure(driver, bus, settings);
+      up(bus);
+      CHECK(refresh(driver, bus, output).ok() && output.rawCr3 == 0xC5FF);
+      // A configuration that stops between the CR3 write and its verification owns
+      // the bits, so an observation of the old word proves nothing.
+      bus.sampling = false;
+      OperationToken token;
+      CHECK(driver.startConfigure(mirrorProfile(false, false, false), operationBudget(), token).inProgress());
+      for (unsigned i = 0; i < 100 && bus.words[11] != CR3_OTHER_BITS; ++i) CHECK(driver.pollOperation(token).inProgress());
+      CHECK(bus.words[11] == CR3_OTHER_BITS && driver.cancel(token).ok());
+      OperationResult result; CHECK(driver.takeResult(token, result).ok());
+      bus.words[11] = 0xC5FF;
+      bus.sampling = true;
+      CHECK(refresh(driver, bus, output).ok() && driver.isInitialized() && driver.operationSnapshot().cleanupOwed);
+    }
+    // Fault 0 loses the CR3 read itself. Faults 1 and 2 fail the two later reads,
+    // fault 3 the release and fault 4 returns exactly at the deadline.
+    for (unsigned fault = 0; fault < 5; ++fault) {
+      Controller bus; Driver driver;
+      verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+      bus.words[11] = 0x0000;
+      if (fault < 3) bus.failFrame = static_cast<int>(bus.frames + 8U + fault);
+      if (fault == 3) bus.releaseFailCall = static_cast<int>(bus.calls + 1U);
+      if (fault == 4) bus.lateCall = static_cast<int>(bus.calls + 1U);
+      output = {}; output.rawBmcr = 0xBEEF;
+      const auto status = refresh(driver, bus, output);
+      CHECK(status.is(fault < 3 ? Err::MDIO_TIMEOUT : fault == 3 ? Err::MDIO_ERROR : Err::OPERATION_TIMEOUT));
+      CHECK(output.rawBmcr == 0xBEEF && driver.linkSnapshot().stale && driver.linkSnapshot().lastRefreshStatus.code == status.code);
+      const bool proved = fault != 0;
+      CHECK(driver.isInitialized() != proved);
+      CHECK(driver.settingsSnapshot().trust == (proved ? ConfigurationTrust::DIRTY : ConfigurationTrust::VERIFIED));
+      bus.failFrame = -1;
+      if (!proved) CHECK(invalidated(refresh(driver, bus, output)));
+      if (fault < 3) refusedUntilInitialized(driver, bus, settings);
+    }
+    {
+      // A maintenance write that never reached the PHY keeps the driver initialized.
+      // The proof stays as well, so a reset after it is still found.
+      Controller bus; Driver driver;
+      verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+      bus.failFrame = static_cast<int>(bus.frames); bus.effectFree = true;
+      const auto status = driver.writeClause22(0x18, 0x0692, {1000000, 1});
+      const bool admitted = status.is(Err::MDIO_TIMEOUT);
+      CHECK(admitted || !status.ok());
+      CHECK(admitted || variant != Variant::DP83826I);
+      if (admitted) {
+        bus.failFrame = -1; bus.effectFree = false;
+        CHECK(driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+        DeviceIdentity identity; CHECK(driver.readIdentity(identity, {1000000, 16}).ok());
+        CHECK(refresh(driver, bus, output).ok() && output.rawCr3 == 0xC5FF);
+        bus.words[11] = CR3_OTHER_BITS;
+        CHECK(invalidated(refresh(driver, bus, output)));
+        refusedUntilInitialized(driver, bus, settings);
+      }
+    }
+    // An independent raw read is the same evidence. It still returns its word.
+    Controller bus; Driver driver;
+    verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+    uint16_t word = 0xBEEF;
+    CHECK(driver.readClause22(11, word, {1000000, 1}).ok() && word == 0x0060 + CR3_OTHER_BITS && driver.isInitialized());
+    bus.words[11] = CR3_OTHER_BITS;
+    CHECK(driver.readClause22(11, word, {1000000, 1}).ok() && word == CR3_OTHER_BITS);
+    refusedUntilInitialized(driver, bus, settings);
+  }
+}
+
+// Another operation keeps the link profile verified while it runs. A loss that
+// an observation finds in between must end it, not let it report success.
+void mirrorDuringOperation() {
+  for (const auto variant : EVERY_PART) for (const bool quality : {false, true}) for (unsigned polls = 0; polls < 3; ++polls) {
+    test::declaredVariant = variant;
+    const auto settings = mirrorProfile(false, true, true);
+    Controller bus; Driver driver;
+    verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+    OperationToken token;
+    QualitySettings signal; signal.tx100.owned = signal.maintenanceAdmitted = signal.macStopped = true;
+    PowerSettings power; power.maintenanceAdmitted = power.managementClockAvailable = true;
+    CHECK((quality ? driver.startConfigureQuality(signal, operationBudget(), token) :
+                     driver.startConfigurePower(power, operationBudget(), token)).inProgress());
+    bus.sampling = false;
+    for (unsigned i = 0; i < polls; ++i) CHECK(driver.pollOperation(token).inProgress());
+    CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+    bus.sampling = true;
+    bus.words[11] = CR3_OTHER_BITS;
+    LinkSnapshot output; output.rawBmcr = 0xBEEF;
+    CHECK(invalidated(refresh(driver, bus, output)) && output.rawBmcr == 0xBEEF);
+    const auto calls = bus.calls;
+    CHECK(driver.operationSnapshot().state == OperationState::RESULT_PENDING);
+    CHECK(invalidated(driver.pollOperation(token)) && bus.calls == calls);
+    OperationResult result; CHECK(driver.takeResult(token, result).ok());
+    CHECK(invalidated(result.status) && !result.persistentRestored && result.identity.stale);
+    CHECK(!driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+    bus.sampling = false;
+    reinitialize(driver, bus);
+    CHECK((bus.words[11] & 0x0060) == 0x0060);
+  }
+  // Link operations withdraw the profile when they start. The proof remains until
+  // they write CR3, and a completed result stays as it was reported.
+  enum : unsigned { CONFIGURE, VERIFY, INITIALIZE, PENDING, KINDS };
+  for (const auto variant : EVERY_PART) for (unsigned kind = 0; kind < KINDS; ++kind) for (const bool laterFailure : {false, true}) {
+    test::declaredVariant = variant;
+    const auto settings = mirrorProfile(false, true, true);
+    Controller bus; Driver driver;
+    verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+    OperationToken token;
+    CHECK((kind == CONFIGURE ? driver.startConfigure(settings, operationBudget(), token) :
+           kind == INITIALIZE ? driver.startInitialize({ResetKind::NONE}, operationBudget(), token) :
+                                driver.startVerify(operationBudget(), token)).inProgress());
+    if (kind == PENDING) { bus.sampling = false; CHECK(drain(driver, bus, token).ok()); bus.sampling = true; }
+    bus.words[11] = CR3_OTHER_BITS;
+    // The read after CR3 may fail. The observation then returns that error, while
+    // the operation still ends because of the loss.
+    if (laterFailure) bus.failFrame = static_cast<int>(bus.frames + 9U);
+    LinkSnapshot output; output.rawBmcr = 0xBEEF;
+    const auto observed = refresh(driver, bus, output);
+    bus.failFrame = -1;
+    CHECK(laterFailure ? observed.is(Err::MDIO_TIMEOUT) : invalidated(observed));
+    CHECK(output.rawBmcr == 0xBEEF && driver.linkSnapshot().lastRefreshStatus.code == observed.code);
+    CHECK(driver.operationSnapshot().state == OperationState::RESULT_PENDING);
+    OperationResult result; CHECK(driver.takeResult(token, result).ok());
+    CHECK(kind == PENDING ? result.status.ok() : invalidated(result.status) && !result.persistentRestored);
+    CHECK(!driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+    refusedUntilInitialized(driver, bus, settings);
+    reinitialize(driver, bus);
+    CHECK((bus.words[11] & 0x0060) == 0x0060);
+  }
+}
+
+void mirrorRecovery() {
+  for (const auto variant : EVERY_PART) {
+    test::declaredVariant = variant;
+    const auto settings = mirrorProfile(false, true, true);
+    LinkSnapshot output;
+    // Only a completed initialization restores the device. Stop it at every
+    // frame, then at every poll boundary.
+    for (const bool cancelled : {false, true}) for (unsigned position = 0;; ++position) {
+      Controller bus; Driver driver;
+      verifiedMirror(driver, bus, PortMirror::MIRRORED, settings);
+      bus.words[11] = 0x0000;
+      CHECK(invalidated(refresh(driver, bus, output)));
+      bus.sampling = false;
+      OperationToken token;
+      CHECK(driver.startInitialize({ResetKind::HARD}, operationBudget(), token).inProgress());
+      Status status{Err::IN_PROGRESS, 0, "Pending"};
+      if (cancelled) {
+        for (unsigned i = 0; i < position && status.inProgress(); ++i) {
+          const auto snapshot = driver.operationSnapshot();
+          if (snapshot.nextPollValid && bus.now < snapshot.nextPollAtUs) bus.now = snapshot.nextPollAtUs;
+          status = driver.pollOperation(token);
+        }
+        if (status.inProgress()) CHECK(driver.cancel(token).ok());
+      } else {
+        bus.failFrame = static_cast<int>(bus.frames + position);
+        status = drain(driver, bus, token);
+      }
+      OperationResult result; CHECK(driver.takeResult(token, result).ok());
+      if (result.status.ok()) {
+        CHECK(position > 20 && driver.isInitialized() && bus.words[11] == 0x0060);
+        break;
+      }
+      CHECK(position < 100 && !driver.isInitialized());
+      OperationToken refused{0xBAD};
+      CHECK(!driver.startConfigure(settings, operationBudget(), refused).inProgress());
+      CHECK(!driver.startVerify(operationBudget(), refused).inProgress() && refused.value == 0xBAD);
+    }
+  }
+}
 } // namespace
 
 int main(int argc, char** argv) {
   const test::Suite suites[] = {
     {"read_plan", readPlan}, {"transitions", transitions}, {"coherence", coherence},
     {"pause", pause}, {"forced", forced}, {"failures", failures},
-    {"budgets", budgets}, {"clocks", clocks}, {"ownership", ownership}, {"p22_link", p22Link}
+    {"budgets", budgets}, {"clocks", clocks}, {"ownership", ownership}, {"p22_link", p22Link},
+    {"mirror_admission", mirrorAdmission}, {"mirror_order", mirrorOrder}, {"mirror_loss", mirrorLoss},
+    {"mirror_batches", mirrorBatches}, {"mirror_recovery", mirrorRecovery},
+    {"mirror_operation", mirrorDuringOperation}
   };
   return test::runVariantSuites(argc, argv, suites);
 }

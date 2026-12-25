@@ -135,7 +135,8 @@ the ordinary IEEE result with a forced 100M partner.
 Forced 10/100 half/full configuration uses BMCR with AN disabled. CR1 requires
 robust crossover for every forced route. PHYCR chooses automatic versus manual
 pair selection; CR3 port mirror is the coupled pair/polarity setting, with both
-bits selected together. Apply the complete coupled settings under operation admission,
+bits selected together. `Config::portMirror` declares the board's routing and
+rejects a profile that contradicts it. Apply the complete coupled settings under operation admission,
 verify stable masks and retain partial effects if any write fails.
 
 Coherent AN-disabled BMCR and current link-up establish the configured line mode

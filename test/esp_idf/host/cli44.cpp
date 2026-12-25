@@ -711,13 +711,13 @@ void linkEvents() {
     if (!frame.write && frame.reg == 1) endpoint.mac.registers[1] = 0x786D;
   };
   CHECK(command(cli, "link read\n"));
-  CHECK(endpoint.mac.frames.size() == beforeLink + 10);
+  CHECK(endpoint.mac.frames.size() == beforeLink + 11);
   CHECK(endpoint.transcript.find("cmd=link.read op=0 state=terminal primary=OK") != std::string::npos);
   CHECK(endpoint.transcript.find("observation=up valid=1 stale=0 up=1 resolved=1 speed_mbps=100 duplex=full") !=
         std::string::npos);
   CHECK(endpoint.transcript.find("bmsr_first=30825 bmsr_current=30829") != std::string::npos);
   CHECK(command(cli, "link cached\n"));
-  CHECK(endpoint.mac.frames.size() == beforeLink + 10);
+  CHECK(endpoint.mac.frames.size() == beforeLink + 11);
   endpoint.mac.onFrame = nullptr;
 
   if (!command(cli, "configuration apply an 8 none auto 1\n") || endpoint.phy->start(now() + 100000) != ESP_OK) {

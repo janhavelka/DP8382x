@@ -308,6 +308,26 @@ class RunnerTests(unittest.TestCase):
             with self.assertRaises(runner.ProtocolError):
                 runner.validate_expected_identity(expected)
 
+    def test_port_mirror_expectation_binds_the_recorded_declaration(self):
+        if FIXTURE is None:
+            self.skipTest("compiled fixture supplied by cli_hil_runner CTest")
+        common = [*EXPECTED, "--suite", "passive", "--nonce", NONCE, "--out-dir", self.path]
+        status, _, error = invoke("run-fixture", FIXTURE, *common, "--port-mirror", "unspecified", "--run", "declared")
+        self.assertEqual(status, 0, error)
+        raw = (self.path / "declared.txt").read_bytes()
+        self.assertEqual(raw.count(b" port_mirror=unspecified"), 1)
+        mirrored = raw.replace(b"port_mirror=unspecified", b"port_mirror=mirrored")
+        before = raw.replace(b" port_mirror=unspecified", b"").replace(b" observed_pair_swap=0 observed_polarity_swap=0", b"")
+        for name, data, expected, result in (("same", mirrored, ("--port-mirror", "mirrored"), 0),
+                                             ("other", mirrored, ("--port-mirror", "normal"), 2),
+                                             ("open", mirrored, (), 0), ("old", before, (), 0),
+                                             ("absent", before, ("--port-mirror", "mirrored"), 2)):
+            source = self.path / f"{name}.input"
+            source.write_bytes(data)
+            with self.subTest(name=name):
+                status, _, error = invoke("verify-transcript", source, *common, *expected, "--run", name)
+                self.assertEqual(status, result, error)
+
     def test_dp83825_restoration_requires_the_declared_clock_role(self):
         if FIXTURE is None:
             self.skipTest("compiled fixture supplied by cli_hil_runner CTest")

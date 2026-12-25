@@ -253,6 +253,7 @@ set(native_suites factory board_install_failures raw_routing master_mode_ioctls 
     mdio_elapsed_deadlines cancelled_reset_board_floor
     late_stop_gate raw_uninstall_already_down failed_start_cleanup_admission minimal_cleanup_allowance
     observation_reset_trust peer_board_failure_observation observation_gate_denial
+    port_mirror_refusal port_mirror_loss
     quarantine_after_batch_unlock board_deadline_before_drain
     observation_publication_admission start_observation_reserve application_recovery application_frames)
 foreach(suite IN ITEMS factory configuration_admission forced_lifecycle initialize_failures configuration_failures)
@@ -312,4 +313,8 @@ foreach(grade IN ITEMS ai ae)
   endforeach()
   add_test(NAME ${grade}_native_lifecycle COMMAND dp8382x_native_host_tests a_lifecycle --dp83826${grade})
   set_tests_properties(${grade}_native_lifecycle PROPERTIES TIMEOUT 30)
+  foreach(suite IN ITEMS port_mirror_refusal port_mirror_loss)
+    add_test(NAME ${grade}_native_${suite} COMMAND dp8382x_native_host_tests ${suite} --dp83826${grade})
+    set_tests_properties(${grade}_native_${suite} PROPERTIES TIMEOUT 30)
+  endforeach()
 endforeach()

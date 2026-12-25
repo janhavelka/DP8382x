@@ -973,10 +973,10 @@ void p25Core() {
     LinkSnapshot link{};
     b.words[16]|=0x0040;
     const auto before=b.frames;
-    CHECK(d.readLinkStatus(link,{1000000,10}).ok());
-    constexpr uint16_t order[]={16,1,1,0,4,5,6,25,16,1};
-    CHECK(b.frames-before==10);
-    for (unsigned i=0;i<10;++i) CHECK(b.trace[before+i].target==order[i]);
+    CHECK(d.readLinkStatus(link,{1000000,11}).ok());
+    constexpr uint16_t order[]={16,1,1,0,4,5,6,25,11,16,1};
+    CHECK(b.frames-before==11);
+    for (unsigned i=0;i<11;++i) CHECK(b.trace[before+i].target==order[i]);
     CHECK((link.rawPhystsFirst&0x40U)!=0 && (link.rawPhystsFinal&0x40U)==0);
     const auto calls=b.calls,clocks=b.clocks;
     uint16_t untouched=0xBEEF;

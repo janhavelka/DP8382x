@@ -25,7 +25,7 @@ acquisition are managed.
 Each invoked batch callback contributes at most one health outcome. The first
 three successful selector/address frames of an MMD batch cannot turn a failed
 fourth target frame into a success. A complete link pass has two managed
-transactions (eight and two reads), not ten health successes or one public-call
+transactions (eight and three reads), not eleven health successes or one public-call
 success. A failure of its second batch retains the first batch's success and
 counts one failure; its aggregate output remains unpublished.
 

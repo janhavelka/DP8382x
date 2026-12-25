@@ -73,8 +73,9 @@ do not by themselves establish public orderable-part coverage. See the
 
 ## Espressif integration
 
-Baseline: **ESP-IDF v6.1**, tag commit
+Reviewed baseline: **ESP-IDF v6.1**, tag commit
 `fff9895c82d744c7237be8847347bdd1b07c6643`. Inspected files declare Apache-2.0.
+The library now pins v6.1.1. [Differences](../esp-idf.md#changes-from-esp-idf-v61-to-v611)
 
 | Reference | Use |
 | --- | --- |

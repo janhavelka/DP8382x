@@ -248,7 +248,7 @@ esp_err_t Phy::create(const PhyConfig& config, Phy*& output) noexcept {
       config.core.transport.bounds.fixedUs < config.lockWaitUs ||
       !config.maxFencePolls || !config.maxStopAttempts || !config.maxObservationMisses) return ESP_ERR_INVALID_ARG;
   const auto& bounds = config.core.transport.bounds;
-  const uint64_t linkBound = uint64_t{2} * bounds.fixedUs + uint64_t{10} * bounds.frameUs +
+  const uint64_t linkBound = uint64_t{2} * bounds.fixedUs + uint64_t{11} * bounds.frameUs +
       bounds.clockLagUs + uint64_t{5} * config.notificationUs;
   if (config.callbackBudgetUs <= linkBound || uint64_t{config.linkPollMs} * 1000U < config.callbackBudgetUs)
     return ESP_ERR_INVALID_ARG;
@@ -771,10 +771,11 @@ esp_err_t Phy::getLink(esp_eth_phy_t* phy) noexcept {
     if (trustLost || self._phase == Phase::STARTING) self._record.stopRequired = true;
     const bool withdraw = self._record.publishedTuple.up && !self._notifying &&
         (self._record.stopRequired || self._record.observationDownOwed);
-    self.leave();
     // Administrative DOWN does not rewrite retained physical link evidence.
     // If publication is itself uncertain, the journal requires application stop.
-    if (withdraw) (void)self.publish({}, budget.deadlineUs);
+    // Keep the gate until DOWN is staged, so that no other task acts on the old UP.
+    if (withdraw) (void)self.publishAdmitted({}, budget.deadlineUs);
+    else self.leave();
     return nativeError(failure);
   };
   self.refreshAgreement();
@@ -794,9 +795,7 @@ esp_err_t Phy::getLink(esp_eth_phy_t* phy) noexcept {
   if (self._notifying) return fail(busy());
   if (self._record.publicationUncertain) return fail(busy(), true);
   if (self._record.observationDownOwed) {
-    if (self._record.publishedTuple.up) {
-      self.leave(); return self.publish({}, budget.deadlineUs);
-    }
+    if (self._record.publishedTuple.up) return self.publishAdmitted({}, budget.deadlineUs);
     self._record.observationDownOwed = false;
   }
   const uint64_t reserve = uint64_t{self._config.notificationUs} * 5U;
@@ -1177,10 +1176,13 @@ Status Phy::startConfigure(const LinkSettings& settings, const OperationBudget& 
 }
 Status Phy::startConfigure(const LinkSettings& settings, const ConfigureOptions& options,
                            const OperationBudget& budget, OperationToken& token) noexcept {
-  const auto valid = validateConfiguration(_config.core.variant, _config.core.medium, settings, options);
+  // The port mirror comes last, so that every other rejection keeps its detail.
+  auto valid = validateConfiguration(_config.core.variant, _config.core.medium, settings, options);
   if (!valid.ok()) return valid;
   if (settings.mode == LinkMode::FORCED && settings.extendedFullDuplex && settings.forced.duplex == Duplex::HALF)
     return Status::Error(Err::INVALID_CONFIG, "Extended forced half duplex cannot produce qualified native UP", static_cast<int32_t>(ConfigDetail::LINK_COMBINATION));
+  valid = validateConfiguration(_config.core.variant, _config.core.medium, _config.core.portMirror, settings, options);
+  if (!valid.ok()) return valid;
   if (!enter()) return busy();
   if (!stoppedAdmission()) { leave(); return busy(); }
   const auto status = _core.startConfigure(settings, options, budget, token);
@@ -1408,6 +1410,10 @@ esp_err_t Phy::retryLinkEvent(uint64_t deadlineUs) noexcept {
   }
   if (!_installed || !_record.eventLost || _record.publicationUncertain || _notifying) { leave(); return ESP_ERR_INVALID_STATE; }
   if (_phase != Phase::RUNNING && !((_phase == Phase::STOPPED || _phase == Phase::STOPPING) && !_record.publishedTuple.up)) {
+    leave(); return ESP_ERR_INVALID_STATE;
+  }
+  // An UP that is owed a DOWN must not be announced late.
+  if (_record.publishedTuple.up && (_record.stopRequired || _record.observationDownOwed)) {
     leave(); return ESP_ERR_INVALID_STATE;
   }
   PublicationResult receipt{};

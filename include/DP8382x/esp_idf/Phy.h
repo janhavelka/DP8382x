@@ -172,7 +172,7 @@ struct PhyConfig {
   esp_eth_mac_t* mac{nullptr}; ///< Borrowed actual MAC, never the mediator route.
   SharedBus* bus{nullptr}; ///< Borrowed bus shared by all participants.
   uint32_t linkPollMs{2000}; ///< 1..4294967 ms, at least callbackBudgetUs rounded up to ms; not a response-time guarantee.
-  uint32_t callbackBudgetUs{100000}; ///< Must exceed B(8)+B(2)+clockLagUs+5*notificationUs; includes local/gate/clock overhead.
+  uint32_t callbackBudgetUs{100000}; ///< Must exceed B(8)+B(3)+clockLagUs+5*notificationUs; includes local/gate/clock overhead.
   /// Positive failed-start attempt allowance, us from observed completion, not guaranteed cleanup.
   /// An owed DOWN needs remaining allowance > notificationUs even to admit that call;
   /// smaller values retain the obligation for explicit stop with its own deadline.
@@ -293,7 +293,7 @@ public:
   Status linkSnapshot(LinkSnapshot& output) noexcept;
   /// @brief Acquire one coherent core link observation while the SDK owner is stopped.
   /// @param[out] output Assigned on complete success; cached history remains separate.
-  /// @param[in] budget Absolute deadline and frame allowance. Copper uses two batches of eight and two frames. FX uses one four-frame batch.
+  /// @param[in] budget Absolute deadline and frame allowance. Copper uses two batches of eight and three frames. FX uses one four-frame batch.
   /// @return Terminal core outcome or BUSY if stopped-owner admission is unavailable.
   /// @note Uses the core collector without link notifications or SDK control changes.
   Status readLinkStatus(LinkSnapshot& output, const IoBudget& budget) noexcept;
@@ -590,7 +590,8 @@ public:
   Status discoverySnapshot(DiscoverySnapshot& output) noexcept;
   /// @brief Retry only a lost link event, never replay MAC LINK UP; finite event wait.
   /// @param[in] deadlineUs Exclusive absolute esp_timer allowance in microseconds.
-  /// @return SDK post error, TIMEOUT, or INVALID_STATE when no current event is pending.
+  /// @return SDK post error, TIMEOUT, or INVALID_STATE when no current event is pending
+  /// or an UP whose event was lost already has to be withdrawn.
   /// @note Accepted late delivery clears eventLost but returns TIMEOUT; it must not
   /// be replayed. The receipt survives concurrent snapshot gate contention.
   esp_err_t retryLinkEvent(uint64_t deadlineUs) noexcept;

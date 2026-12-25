@@ -522,6 +522,84 @@ void runEdges() {
 }
 } // namespace
 
+void portMirror() {
+  Stream stream;
+  const Platform platform{&stream, Stream::write, Stream::read, Stream::liveClock, Stream::live};
+  // The declaration is about copper pairs, as in Config.
+  for (const auto declared : {PortMirror::UNSPECIFIED, PortMirror::NORMAL, PortMirror::MIRRORED, static_cast<PortMirror>(3)}) {
+    Identity copper;
+    copper.variant = Variant::DP83822IF;
+    copper.portMirror = declared;
+    Processor accepted;
+    assert(accepted.setup(platform, copper) == (declared <= PortMirror::MIRRORED));
+    copper.medium = Medium::FIBER;
+    Processor fiber;
+    assert(fiber.setup(platform, copper) == (declared == PortMirror::UNSPECIFIED));
+  }
+  // Profile flags: 0 none, 2 both swaps, 8 pair only, 16 polarity only.
+  struct Row { Variant variant; PortMirror declared; const char* flags; int detail; };
+  constexpr int portMirror = static_cast<int>(ConfigDetail::PORT_MIRROR);
+  const Row rows[] = {
+    {Variant::DP83826I, PortMirror::UNSPECIFIED, "0", 0}, {Variant::DP83826I, PortMirror::UNSPECIFIED, "2", 0},
+    {Variant::DP83826I, PortMirror::NORMAL, "0", 0}, {Variant::DP83826I, PortMirror::NORMAL, "2", portMirror},
+    {Variant::DP83826I, PortMirror::MIRRORED, "0", portMirror}, {Variant::DP83826I, PortMirror::MIRRORED, "2", 0},
+    {Variant::DP83822H, PortMirror::UNSPECIFIED, "8", 0}, {Variant::DP83822H, PortMirror::NORMAL, "16", portMirror},
+    {Variant::DP83822H, PortMirror::MIRRORED, "8", portMirror}, {Variant::DP83822H, PortMirror::MIRRORED, "2", 0},
+  };
+  for (const auto& row : rows) for (const char* verb : {"validate", "apply"}) {
+    Stream s;
+    Identity identity;
+    identity.variant = row.variant;
+    identity.portMirror = row.declared;
+    assert(s.cli.setup({&s, Stream::write, Stream::read, Stream::liveClock, Stream::live}, identity));
+    s.send(std::string("configuration ") + verb + " an 15 none auto " + row.flags + "\n");
+    const auto first = s.records().front();
+    const bool apply = std::string_view(verb) == "apply";
+    if (row.detail != 0) {
+      has(first, "state=terminal primary=INVALID_CONFIG detail=" + std::to_string(row.detail) + " ");
+      assert(s.requests.empty()); // The board contradiction never reaches the owner.
+    } else if (apply) {
+      has(first, "state=admitted primary=IN_PROGRESS");
+      assert(s.requests.front().action == Action::START_CONFIGURE);
+    } else {
+      has(first, "state=terminal primary=OK");
+      assert(s.requests.empty());
+    }
+  }
+  // Every session, version and board record names the declaration, copper only.
+  const std::string revision(64, 'f'), nonce(64, 'n'), backend(32, 'b');
+  for (const auto declared : {PortMirror::UNSPECIFIED, PortMirror::NORMAL, PortMirror::MIRRORED}) {
+    Stream s;
+    Identity identity;
+    identity.boot = 4294967295U;
+    identity.variant = Variant::DP83822HF;
+    identity.interface = MacInterface::RMII;
+    identity.rmiiClock = RmiiClock::FOLLOWER_50MHZ;
+    identity.bootMedium = Dp83822BootMedium::FIBER;
+    identity.signalDetectWired = true;
+    identity.firmware = revision.c_str();
+    identity.target = identity.backend = identity.clock = backend.c_str();
+    identity.baud = 4294967295U;
+    identity.portMirror = declared;
+    assert(s.cli.setup({&s, Stream::write, Stream::read, nullptr}, identity));
+    s.send("session " + nonce + "\nversion\nlocal board\n");
+    const auto found = s.records();
+    assert(found.size() == 3);
+    for (const auto record : found) {
+      has(record, "primary=OK");
+      has(record, declared == PortMirror::MIRRORED ? " port_mirror=mirrored" :
+          declared == PortMirror::NORMAL ? " port_mirror=normal" : " port_mirror=unspecified");
+    }
+  }
+  Stream optical;
+  Identity identity;
+  identity.variant = Variant::DP83822IF;
+  identity.medium = Medium::FIBER;
+  assert(optical.cli.setup({&optical, Stream::write, Stream::read, nullptr}, identity));
+  optical.send("session fx\ncached settings\n");
+  assert(optical.bytes.find("port_mirror") == std::string::npos && optical.bytes.find("observed_pair_swap") == std::string::npos);
+}
+
 int main(int argc, char** argv) {
   if (argc != 2) return 2;
   const std::string_view suite(argv[1]);
@@ -532,5 +610,6 @@ int main(int argc, char** argv) {
   else if (suite == "routes") routes();
   else if (suite == "operation_edges") operationEdges();
   else if (suite == "run_edges") runEdges();
+  else if (suite == "port_mirror") portMirror();
   else return 2;
 }

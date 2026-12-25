@@ -20,6 +20,8 @@ struct Controller {
   std::array<Wire,8192> trace{};
   uint16_t selector{0},address{0},id2{test::enhancedId2()};
   MacInterface boardInterface{MacInterface::MII};
+  PortMirror portMirror{PortMirror::UNSPECIFIED};
+  uint16_t cr3Other{0}; // Unowned CR3 bits that a reset leaves set.
   uint64_t now{100};
   unsigned jumpClockCall{0};
   uint64_t jumpClockTo{0};
@@ -35,6 +37,7 @@ struct Controller {
   void defaults() {
     words.fill(0);ext.fill(0);words[0]=0x3100;words[4]=0x01E1;
     words[1]=0x0024;words[5]=0x0101;words[6]=1;words[16]=0x15;
+    words[11]=cr3Other;
     words[25]=0x8001;words[22]=0x0100;words[30]=0x0102;words[23]=boardInterface==MacInterface::MII?0x0041:0x0061;
     ext[0x0303]=ext[0x0304]=ext[0x0306]=8;ext[0x0305]=0x000B;
     if (isDp83822(test::declaredVariant)) {
@@ -46,6 +49,7 @@ struct Controller {
   Config config(uint32_t phy=1) {
     Config c;c.variant=test::declaredVariant;c.interface=boardInterface;c.phyAddress=isDp83822(c.variant) ? p22Address : phy;
     if (isDp83822(c.variant)) { c.dp83822Led1Mode=1; }
+    c.portMirror=portMirror;
     c.transport={this,execute,clock,{8,4,1}};return c;
   }
   static uint64_t clock(void* context) noexcept {
@@ -679,9 +683,81 @@ void p22CableBreakFailures() {
     }
   }
 }
+
+// CR3 [6:5] are the polarity and pair swap (SNLS647I table 8-30, SNLS505H table 8-12).
+// The compliance profile follows the board. The published cable-break words do not.
+void mirroredReady(Driver& d,Controller& b,PortMirror declared,bool swapped) {
+  b.portMirror=declared; b.cr3Other=0x0100; b.defaults(); initialized(d,b);
+  LinkSettings profile; profile.advertisement.technologyMask=8;
+  profile.crossover.swapPair=profile.crossover.swapPolarity=swapped;
+  OperationToken t;CHECK(d.startConfigure(profile,{},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
+  CHECK(b.words[11]==(swapped?0x0160:0x0100));
+}
+void complianceMirror() {
+  struct Case { PortMirror declared; bool swapped; uint16_t active; };
+  constexpr Case cases[]={{PortMirror::MIRRORED,true,0x0160},{PortMirror::NORMAL,false,0x0100},
+    {PortMirror::UNSPECIFIED,true,0x0100},{PortMirror::UNSPECIFIED,false,0x0100}};
+  const auto original=test::declaredVariant;
+  for(const auto variant:{original,Variant::DP83822I,Variant::DP83822H,Variant::DP83822IF,Variant::DP83822HF}) {
+    test::declaredVariant=variant;const bool family=isDp83822(variant);
+    for(const auto& test:cases)for(const auto mode:{ComplianceMode::TX100,ComplianceMode::NLP10,ComplianceMode::PRBS10,ComplianceMode::PATTERN10}) {
+      Controller b;Driver d;mirroredReady(d,b,test.declared,test.swapped);
+      const bool mirrored=test.declared==PortMirror::MIRRORED;
+      const auto first=b.frames;const auto t=start(d,b,options(mode));const auto result=complete(d,b,t);
+      CHECK(result.electrical.controlsVerified && b.words[11]==test.active);
+      // DP83822 has no profile replay here. It writes CR3 only when the board needs it.
+      unsigned written=0,command=0,mirror=0,pair=0;
+      for(unsigned i=first;i<b.frames;++i) {
+        const auto& w=b.trace[i];
+        if(semantic(w) && w.target==0x1F && w.value==0x8000)command=i;
+        if(semantic(w) && w.target==0x19)pair=i;
+        if(w.target==11 && w.kind==FrameKind::WRITE) { ++written;mirror=i;CHECK(w.reg==11 && w.value==test.active); }
+      }
+      CHECK(written==(family && !mirrored?0U:1U));
+      if(written!=0U)CHECK(command<mirror);
+      if(family && mirrored) {
+        CHECK(pair+2U==mirror);
+        CHECK(b.trace[mirror-1U].kind==FrameKind::READ && b.trace[mirror-1U].reg==11);
+        constexpr uint8_t readback[]={0,25,11};
+        for(unsigned i=0;i<3U;++i)CHECK(b.trace[mirror+1U+i].kind==FrameKind::READ && b.trace[mirror+1U+i].reg==readback[i]);
+      }
+      OperationToken stop;CHECK(stopElectricalFixture(d,budget(),stop).inProgress());complete(d,b,stop);
+      CHECK(d.startInitialize({ResetKind::NONE},budget(),stop).inProgress());complete(d,b,stop);
+      CHECK(b.words[11]==(test.swapped?0x0160:0x0100) && d.isInitialized());
+    }
+    // A failed readback of either swap never reports verified controls.
+    for(const uint16_t missing:{uint16_t{0x0020},uint16_t{0x0040},uint16_t{0x0060}}) {
+      Controller sample;Driver reference;mirroredReady(reference,sample,PortMirror::MIRRORED,true);
+      const auto base=sample.frames;complete(reference,sample,start(reference,sample,options()));
+      unsigned last=0;for(unsigned i=base;i<sample.frames;++i)if(sample.trace[i].kind==FrameKind::READ && sample.trace[i].reg==11)last=i;
+      CHECK(last!=0U);
+      Controller b;Driver d;mirroredReady(d,b,PortMirror::MIRRORED,true);
+      b.corruptFrame=static_cast<int>(last);b.corruptMask=missing;
+      const auto t=start(d,b,options());CHECK(drain(d,b,t).is(Err::CONFIG_MISMATCH));
+      const auto failed=take(d,t);CHECK(!failed.electrical.controlsVerified && failed.cleanupOwed && !failed.persistentRestored);
+    }
+    if(!family)continue;
+    // Cable break writes the complete published CR3 word, so the declaration changes nothing.
+    Controller plain;Driver unspecified;mirroredReady(unspecified,plain,PortMirror::UNSPECIFIED,true);
+    Controller board;Driver declared;mirroredReady(declared,board,PortMirror::MIRRORED,true);
+    const auto a=plain.frames,z=board.frames;
+    complete(unspecified,plain,start(unspecified,plain,options(ComplianceMode::CABLE_BREAK_EEE_OFF)));
+    complete(declared,board,start(declared,board,options(ComplianceMode::CABLE_BREAK_EEE_OFF)));
+    CHECK(plain.frames-a==board.frames-z);
+    for(unsigned i=0;i<plain.frames-a;++i) {
+      const auto& x=plain.trace[a+i];const auto& y=board.trace[z+i];
+      CHECK(x.kind==y.kind && x.reg==y.reg && x.value==y.value && x.target==y.target);
+    }
+    OperationToken stop;CHECK(stopElectricalFixture(declared,budget(),stop).inProgress());complete(declared,board,stop);
+    // The initialization replays the profile with the mirror, but the opaque words still owe external restoration.
+    CHECK(declared.startInitialize({ResetKind::HARD},budget(),stop).inProgress());CHECK(!drain(declared,board,stop).ok());
+    CHECK(take(declared,stop).cleanupOwed && !declared.isInitialized() && board.words[11]==0x0160);
+  }
+  test::declaredVariant=original;
+}
 } // namespace
 int main(int argc,char** argv) {
   const test::Suite suites[]={ {"p22_break",p22CableBreakFailures},{"traces",vectors},{"admission",invalid},{"failures",failures},{"lifecycle",cancellation},
-    {"collision",collision},{"calibration",calibration},{"timing",bounds} };
+    {"collision",collision},{"calibration",calibration},{"timing",bounds},{"mirror",complianceMirror} };
   return test::runVariantSuites(argc,argv,suites);
 }

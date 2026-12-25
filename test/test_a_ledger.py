@@ -232,7 +232,8 @@ class AGenerationLedgerTests(unittest.TestCase):
         first, last = [[int(word, 16) for word in batch] for batch in proc["readBatches"]]
         # Table 8-35: BMSR clears PHYSTS[6]; ANER clears PHYSTS[8].
         self.assertEqual(first, [0x10, 1, 1, 0, 4, 5, 6, 0x19])
-        self.assertEqual(last, [0x10, 1])
+        # CR3 opens the second batch. The final PHYSTS and BMSR stay last.
+        self.assertEqual(last, [0x0B, 0x10, 1])
 
     def test_source_implied_and_blocked_addresses_keep_their_routes(self):
         for group, name, key, value in (

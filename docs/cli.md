@@ -142,12 +142,13 @@ configuration apply an <modes> <pause> <pair> <flags> <partner-limit> <packed-pa
 configuration apply forced <10|100> <half|full> <pair> <flags>
 ```
 
-`configuration validate` checks the profile against the board's declared part without calling the owner. AN modes are a nonzero
+`configuration validate` checks the profile against the board's declared part, medium and port mirror without calling the owner. `configuration apply` runs the same check first. AN modes are a nonzero
 mask with bits 1 = 10/half, 2 = 10/full, 4 = 100/half and 8 = 100/full. Pause
 is `none`, `symmetric`, `asymmetric` or `both`. Pair selection is `auto`,
 `mdi` or `mdix`. Flags are a 0–7 mask. Bit 1 enables robust routing, bit 2
 enables coupled pair/polarity mirroring and bit 4 requests extended full
-duplex. Both DP83826I and DP83826E require robust routing for forced profiles. Forced 10 cannot enable
+duplex. A board that declares `port_mirror=mirrored` requires bit 2 and one that
+declares `normal` rejects it, both with [`PORT_MIRROR`](forced-settings.md#port-mirror-declaration). Both DP83826I and DP83826E require robust routing for forced profiles. Forced 10 cannot enable
 extended duplex. The native stopped route also rejects extended forced
 half duplex because it cannot publish a qualified SDK link mode.
 
@@ -506,7 +507,7 @@ write/operation receipt. They never invent successful ordinary read output.
 | Command | Additional fields in a successful record |
 | --- | --- |
 | `help` | None. The human help remains optional output. |
-| `session`, `version`, `local board` | `nonce library firmware tree sdk target backend clock variant interface address console baud`. Non-session commands use `nonce=none`. The address is 0–31, and the interface is MII or RMII. `baud` is the UART rate where applicable. Zero denotes an unavailable or inapplicable rate. |
+| `session`, `version`, `local board` | `nonce library firmware tree sdk target backend clock variant interface address console baud`. Non-session commands use `nonce=none`. The address is 0–31, and the interface is MII or RMII. `baud` is the UART rate where applicable. Zero denotes an unavailable or inapplicable rate. Copper sessions add `port_mirror`, the board declaration `unspecified`, `normal` or `mirrored`. |
 | `local color`, `local quiet` | The setting's name with value 0 or 1. |
 | `local console` | `queued dropped_human stalled_writes`. The first is processor queue bytes, the other two are saturating uint32 counts. The P4 builds add `input_queued output_queued lines_queued input_dropped input_gaps lines_dropped lines_truncated uart_stalls output_backpressure`. The first three are queue depths in bytes, bytes and lines. The other values are uint32 totals modulo 2³². `input_dropped` is a lower bound when the driver reports possible loss. `output_backpressure` counts short or refused writes from processor to pump. |
 | `application status` | The P4 network view uses `installed traffic maintenance retired shutdown carrier ip events`. The raw owner view reports its phase, generation, readiness, restart and maintenance state, frame accounting and retained SDK errors. |
@@ -514,7 +515,7 @@ write/operation receipt. They never invent successful ordinary read output.
 | `capabilities` | `valid modes interfaces copper fiber gigabit`. Masks are the portable `LINK_*` and `INTERFACE_*` values and zero if invalid. |
 | `cached health` | `health initialized successes failures consecutive last_error last_detail last_ok_valid last_ok_us last_error_valid last_error_us`. Health names are UNINIT, READY, DEGRADED and OFFLINE. Counts are uint32. |
 | `cached link` | `valid stale up resolved speed_mbps duplex negotiation pause_valid pause_rx pause_tx observed_valid observed_us`. A current result requires valid=1 and stale=0. Unresolved fields use 0 or `unknown`; duplex is `half` or `full` when resolved. Negotiation is `disabled`, `in_progress`, `complete` or `unknown`. Observed time may be historical. |
-| `cached settings` | `trust desired_valid desired_mode desired_modes desired_speed_mbps desired_duplex observed_valid observed_stale observed_mode observed_modes observed_speed_mbps observed_duplex`. Mode is `an`, `forced` or `unknown`. Only the active mode's corresponding data applies. Observed staleness is independent of desired intent. |
+| `cached settings` | `trust desired_valid desired_mode desired_modes desired_speed_mbps desired_duplex observed_valid observed_stale observed_mode observed_modes observed_speed_mbps observed_duplex`. Mode is `an`, `forced` or `unknown`. Only the active mode's corresponding data applies. Observed staleness is independent of desired intent. Copper sessions add `observed_pair_swap observed_polarity_swap`, CR3 bits 5 and 6 of the last configuration readback, or 0 while `observed_valid=0`. |
 | `cached operation` | `slot token slot_status slot_detail cleanup_owed temporary slot_deadline_us`. Slot is `idle`, `running` or `result_pending`. An occupied slot carries its own token and deadline. The query's terminal outcome does not advance that slot. |
 | `cached transport` | `batches attempted completed stopped clock_invalid controller_reusable`. Counts are uint32 and can include application startup or other owner traffic. |
 | `owner status` | The same payload as `cached operation`. |

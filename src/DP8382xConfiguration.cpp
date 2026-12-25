@@ -61,6 +61,18 @@ uint16_t swapWord(const CrossoverSettings& crossover) noexcept {
       (crossover.swapPolarity ? cmd::MASK_CR3_POLARITY_SWAP : 0U));
 }
 
+// The swap controls follow the profile. A declaration only accepts or refuses them.
+Status validatePortMirror(Medium medium, PortMirror portMirror, const LinkSettings& settings) noexcept {
+  const auto declared = detail::validatePortMirror(medium, portMirror);
+  if (!declared.ok() || portMirror == PortMirror::UNSPECIFIED) { return declared; }
+  const bool mirrored = portMirror == PortMirror::MIRRORED;
+  if (settings.crossover.swapPair != mirrored || settings.crossover.swapPolarity != mirrored) {
+    return Status::Error(Err::INVALID_CONFIG, "Pair and polarity swap contradict the declared port mirror",
+                         static_cast<int32_t>(ConfigDetail::PORT_MIRROR));
+  }
+  return Status::Ok();
+}
+
 uint16_t cr2Mask(Variant variant) noexcept {
   return isDp83822(variant) ? uint16_t{0x0060} : cmd::MASK_CR2_EXTENDED_DUPLEX;
 }
@@ -323,6 +335,11 @@ Status validateLinkSettings(Variant variant, Medium medium, const LinkSettings& 
   return Status::Ok();
 }
 
+Status validateLinkSettings(Variant variant, Medium medium, PortMirror portMirror, const LinkSettings& settings) noexcept {
+  const auto status = validateLinkSettings(variant, medium, settings);
+  return status.ok() ? validatePortMirror(medium, portMirror, settings) : status;
+}
+
 Status validateConfiguration(const LinkSettings& settings, const ConfigureOptions& options) noexcept {
   const auto status = validateLinkSettings(settings);
   return status.ok() ? validateOptions(settings, options) : status;
@@ -337,9 +354,15 @@ Status validateConfiguration(Variant variant, Medium medium, const LinkSettings&
   return status.ok() ? validateOptions(settings, options) : status;
 }
 
+Status validateConfiguration(Variant variant, Medium medium, PortMirror portMirror, const LinkSettings& settings,
+                             const ConfigureOptions& options) noexcept {
+  const auto status = validateConfiguration(variant, medium, settings, options);
+  return status.ok() ? validatePortMirror(medium, portMirror, settings) : status;
+}
+
 Status DP8382x::startConfigure(const LinkSettings& settings, const ConfigureOptions& options,
                               const OperationBudget& budget, OperationToken& token) noexcept {
-  const auto status = _bound ? validateConfiguration(_config.variant, _config.medium, settings, options) :
+  const auto status = _bound ? validateConfiguration(_config.variant, _config.medium, _config.portMirror, settings, options) :
                                validateConfiguration(settings, options);
   if (!status.ok()) return status;
   if (_eee.desiredValid && _eee.desired.enabled && isDp83822(_config.variant) &&
@@ -415,7 +438,7 @@ Status DP8382x::startVerify(const OperationBudget& budget, OperationToken& token
     if (!ready.ok()) { return ready; }
   }
   if (_settings.desiredValid) {
-    const auto valid = validateLinkSettings(_config.variant, _config.medium, _settings.desired);
+    const auto valid = validateLinkSettings(_config.variant, _config.medium, _config.portMirror, _settings.desired);
     if (!valid.ok()) { return valid; }
   }
   if (budget.io.maxFrames == 0U) { return configTimeout(TimeoutDetail::FRAME_BUDGET); }
@@ -758,6 +781,11 @@ Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatc
   // Shared retention already invalidated identity/configuration. Stop before
   // advancing or re-establishing trust, including a reset consumed by the RMW
   // read whose following write may already have taken effect in this batch.
+  if (readValid && batch.frames[0].registerAddress == cmd::REG_CR3 &&
+      _operation.kind == OperationKind::CONFIGURE && _identity.stale) {
+    return _finishOperation(Status::Error(Err::INVALID_CONFIG, "Port mirror lost, the PHY needs a new initialization",
+                                          static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED)));
+  }
   if (readValid && batch.frames[0].registerAddress == cmd::REG_BMCR &&
       (value & cmd::MASK_BMCR_RESET) != 0U) {
     return _finishOperation(_operation.kind == OperationKind::VERIFY ?
@@ -902,6 +930,8 @@ Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatc
     return _operation.status;
   }
   _settings.trust = ConfigurationTrust::VERIFIED;
+  _mirrorProved = _config.medium == Medium::COPPER;
+  _provedMirror = swapWord(_settings.desired.crossover);
   _settings.lastVerificationStatus = Status::Ok();
   _result.persistentRestored = true;
   if (_operation.kind != OperationKind::VERIFY) { _initialized = true; }

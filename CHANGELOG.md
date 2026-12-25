@@ -33,6 +33,12 @@ published.
   forced link settings, interrupt and counter collection, and typed diagnostics
   and controls. Available loopback, BIST, TDR, EEE, wake, pin, clock, and power
   operations vary by device and interface. [Feature coverage](docs/feature-coverage.md)
+- Port mirror declaration in `Config::portMirror`. A copper profile that contradicts
+  the declared routing is refused before any access. Every copper link observation
+  reads CR3 as well, now 11 frames, and requires initialization after the mirror was
+  lost. Raise `IoBudget::maxFrames` to 11 and check that `callbackBudgetUs` exceeds
+  `B(8)+B(3)+clockLagUs+5*notificationUs`.
+  [Port mirror declaration](docs/forced-settings.md#port-mirror-declaration)
 - Native ESP-IDF 6.1.1 adapter for the ESP32-P4 Ethernet MAC on supported MII and
   RMII profiles. Includes basic Ethernet/DHCP and raw frame ownership examples
   with a shared maintenance console. [ESP-IDF examples](examples/esp_idf/README.md)

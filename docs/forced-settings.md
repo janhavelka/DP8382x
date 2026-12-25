@@ -20,8 +20,11 @@ Independent literals belong in [register vectors](register-vectors.md).
 
 The matrix applies to both original ordering grades. The one-argument
 `validateLinkSettings` checks the field combinations. The overload taking
-the declared variant also enforces robust crossover for forced mode, as do
-core and native configuration admission.
+the declared variant also enforces robust crossover for forced mode. The overload
+taking the port mirror declaration adds the check described
+[below](#port-mirror-declaration). Core and native configuration use it and
+also check their own [options](api-contracts.md). The native adapter rejects
+extended forced half duplex as well.
 
 ## Legal profile matrix
 
@@ -37,6 +40,30 @@ The source supports the coupled mirror control, not two independently justified
 corrections. Automatic PHYCR selection preserves its dormant manual-select bit;
 manual selection writes the complete MDI/MDIX selector. Robust remains enabled
 for every forced profile, including manual routing.
+
+### Port mirror declaration
+
+`Config::portMirror` records how the board routes the two copper pairs to the
+connector. Take the value from the schematic and layout.
+
+| Declaration | Accepted copper profiles |
+| --- | --- |
+| `UNSPECIFIED` (default) | Every profile that is otherwise legal |
+| `NORMAL` | `swapPair` and `swapPolarity` both false |
+| `MIRRORED` | `swapPair` and `swapPolarity` both true |
+
+A contradicting profile returns `INVALID_CONFIG/PORT_MIRROR` before any callback,
+clock read or change of the desired settings. The driver does not correct it.
+The rules above run first, so a single flag on DP83826 or DP83825I still returns
+`LINK_COMBINATION`. DP83822 accepts a single flag only with `UNSPECIFIED`.
+Binding rejects an unknown value, and `NORMAL` or `MIRRORED` with a fiber medium.
+
+The driver takes both flags from the declaration for the profiles that it
+creates itself: the copper profile after a DP83822 fiber boot, near-end
+[loopback](loopback.md), [BIST](bist.md) and [compliance](electrical.md) stimuli.
+Every copper [link observation](link-observation.md#lost-port-mirror) compares the
+bits with the last verified profile and detects their loss. The observation takes
+11 reads in batches of 8 and 3, within the bound `B(8)+B(3)`.
 
 Extended full duplex is an application opt-in. It changes the IEEE result
 against a forced-100 partner by permitting the extended full-duplex behavior;

@@ -174,6 +174,7 @@ struct Identity {
   Medium medium{Medium::COPPER}; ///< Declared PHY medium reported in DP83822 session identity.
   Dp83822BootMedium bootMedium{Dp83822BootMedium::AS_WIRED}; ///< Board-declared power-on medium for software selection.
   bool signalDetectWired{false}; ///< Module SD output is physically wired to the PHY, per application.
+  PortMirror portMirror{PortMirror::UNSPECIFIED}; ///< Same copper wiring declaration as Config::portMirror.
 };
 
 /// @brief One fixed-memory CLI per application stream.

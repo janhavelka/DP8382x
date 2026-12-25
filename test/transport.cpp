@@ -83,7 +83,7 @@ void testBinding() {
   CHECK(driver.readClause22(2, value, BUDGET).ok());
   const auto saved = driver.transportSnapshot();
   const unsigned clocks = bus.clocks;
-  for (unsigned fault = 0; fault < 12U; ++fault) {
+  for (unsigned fault = 0; fault < 13U; ++fault) {
     Config invalid = bus.config();
     ConfigDetail detail = ConfigDetail::ENUM_VALUE;
     switch (fault) {
@@ -98,6 +98,7 @@ void testBinding() {
       case 8: invalid.transport.bounds.frameUs = 0; detail = ConfigDetail::TRANSPORT; break;
       case 9: invalid.transport.bounds.fixedUs = 0; detail = ConfigDetail::TRANSPORT; break;
       case 10: invalid.transport.bounds.clockLagUs = 0; detail = ConfigDetail::TRANSPORT; break;
+      case 11: invalid.portMirror = static_cast<PortMirror>(3); break;
       default: invalid.offlineThreshold = 0; detail = ConfigDetail::HEALTH_THRESHOLD; break;
     }
     const Status result = driver.bind(invalid);
@@ -111,6 +112,21 @@ void testBinding() {
   for (uint32_t address : {32U, 255U, 0x8000U, 0xFFFFFFFFU}) {
     CHECK(driver.bind(bus.config(address)).is(Err::INVALID_CONFIG));
     CHECK(bus.clocks == clocks && bus.callbacks == 1U);
+  }
+  // The declaration describes copper pairs. A part without fiber still reports that first.
+  for (const auto variant : {Variant::DP83822IF, Variant::DP83822HF, Variant::DP83822I, Variant::DP83826I}) {
+    for (const auto declared : {PortMirror::UNSPECIFIED, PortMirror::NORMAL, PortMirror::MIRRORED}) {
+      const bool optical = variant == Variant::DP83822IF || variant == Variant::DP83822HF;
+      Config fiber = bus.config();
+      fiber.variant = variant; fiber.medium = Medium::FIBER; fiber.portMirror = declared;
+      if (isDp83822(variant)) fiber.dp83822Led1Mode = 1;
+      if (optical && declared == PortMirror::UNSPECIFIED) continue; // Legal, see the fiber suites.
+      const Status result = driver.bind(fiber);
+      CHECK(optical ? result.is(Err::INVALID_CONFIG) && result.detail == static_cast<int32_t>(ConfigDetail::PORT_MIRROR)
+                    : result.is(Err::UNSUPPORTED));
+      CHECK(driver.isBound() && driver.transportSnapshot().totalBatches == saved.totalBatches);
+      CHECK(bus.clocks == clocks && bus.callbacks == 1U);
+    }
   }
   Config rgmii = bus.config(); rgmii.interface = MacInterface::RGMII;
   CHECK(driver.bind(rgmii).is(Err::UNSUPPORTED));

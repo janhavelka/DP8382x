@@ -77,6 +77,14 @@ void mediumTransitions() {
         }
         CHECK(transitions == 1);
       }
+      // CR3 swap bits describe copper pairs. On fiber they prove no register loss.
+      if (c.medium == Medium::FIBER) {
+        uint16_t swaps = 0;
+        b.c22[11] ^= 0x0060;
+        CHECK(d.readClause22(11, swaps, {b.now + 1000, 1}).ok() && swaps == b.c22[11]);
+        CHECK(d.isInitialized());
+        b.c22[11] ^= 0x0060;
+      }
       for (unsigned cut = 0; cut < 5; ++cut) {
         Bus failed; Driver phy;
         auto trial = failed.board(grade, 0);
@@ -106,6 +114,24 @@ void mediumTransitions() {
         if (cut == 1 || cut == 2) { CHECK(retained.valid && retained.stale && retained.medium() != c.medium); }
         if (cut == 3) { CHECK(retained.valid && retained.stale && retained.medium() == c.medium); }
         if (cut == 4) { CHECK(stopped.mismatch.valid && stopped.mismatch.registerAddress == 10); }
+      }
+      if (bootFiber) for (const auto declared : {PortMirror::UNSPECIFIED, PortMirror::NORMAL, PortMirror::MIRRORED}) {
+        // The driver makes the first copper profile itself. It must follow the board.
+        Bus board; Driver phy;
+        auto trial = board.board(grade, 0);
+        trial.medium = Medium::COPPER;
+        trial.dp83822BootMedium = Dp83822BootMedium::FIBER;
+        trial.portMirror = declared;
+        board.bootFiber = true;
+        board.sor1 = 0x0BC3;
+        board.reset();
+        const bool mirrored = declared == PortMirror::MIRRORED;
+        CHECK(phy.bind(trial).ok());
+        const auto made = phy.settingsSnapshot();
+        CHECK(made.desiredValid && made.desired.crossover.swapPair == mirrored && made.desired.crossover.swapPolarity == mirrored);
+        CHECK(initialize(phy, board, ResetKind::HARD));
+        CHECK((board.c22[11] & 0x0060) == (mirrored ? 0x0060 : 0x0000));
+        CHECK(phy.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
       }
       const auto calls = b.calls, clocks = b.clocks;
       const auto caps = d.capabilities();

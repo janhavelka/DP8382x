@@ -227,9 +227,9 @@ void accounting() {
     CHECK(driver.transportSnapshot().completedFrames == 2U + static_cast<unsigned>(phase));
     CHECK(take(driver, token).status.detail == -2147483647);
   }
-  // Both link callbacks count independently; all ten failure positions retain
+  // Both link callbacks count independently; all eleven failure positions retain
   // exactly the successful earlier callback, never its successful frame prefix.
-  for (int phase = 0; phase < 10; ++phase) {
+  for (int phase = 0; phase < 11; ++phase) {
     Controller bus; Driver driver; initialize(driver, bus); driver.resetStatistics();
     bus.faultCall = static_cast<int>(bus.calls) + (phase >= 8 ? 1 : 0);
     bus.failPhase = phase >= 8 ? phase - 8 : phase;
@@ -305,7 +305,7 @@ void rawAndLocal() {
   const auto calls = bus.calls;
   CHECK(driver.readClause22(0x8000, word, io()).is(Err::INVALID_PARAM));
   LinkSnapshot sentinel;
-  CHECK(driver.readLinkStatus(sentinel, {bus.now, 10}).is(Err::OPERATION_TIMEOUT));
+  CHECK(driver.readLinkStatus(sentinel, {bus.now, 11}).is(Err::OPERATION_TIMEOUT));
   CHECK(driver.readLinkStatus(sentinel, {1000000, 0}).is(Err::OPERATION_TIMEOUT));
   CHECK(driver.pollOperation({0}).is(Err::TOKEN_MISMATCH));
   CHECK(bus.calls == calls); sameHealth(driver.healthSnapshot(), health);

@@ -70,12 +70,12 @@ be correct before the link is used, whichever reset happened.
    the text in [loopback](../loopback.md).
 5. **Detection.** Read CR3 in every copper observation, with `0B 10 01` as the
    second batch, so that the final PHYSTS and BMSR reads stay last. Compare the two
-   bits with the desired profile that was verified **when the whole observation
-   started**, whatever the declaration is. `_retainEvidence` checks for a verified
-   profile again at each batch. A reset usually changes ANAR as well, so the first
-   batch would make the settings dirty and hide the mirror loss from the second.
-   Without a verified profile at the start there is no mismatch. Other CR3 bits do
-   not count.
+   bits with the last copper profile that the driver verified, whatever the
+   declaration is. A reset usually changes ANAR as well. The first batch, a raw read
+   or a verification then makes the settings dirty first. That must not hide the
+   mirror loss from this or a later observation, or let a configuration alone
+   repair it. The comparison ends when the driver writes the two bits,
+   invalidates the device or binds again. Other CR3 bits do not count.
 6. **Result of a mismatch.** Use the path of an observed register reset:
    - `readLinkStatus` returns `INVALID_CONFIG` with `DEVICE_INVALIDATED` and leaves
      the caller's output unchanged. The cached link becomes stale. If a later frame,

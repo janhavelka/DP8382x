@@ -31,10 +31,11 @@ struct Controller {
   bool locked{false}, holdRestart{false}, holdReset{false}, holdPhyrcr{false}, failAfterEffect{true};
   Driver* competitor{nullptr};
   unsigned exclusions{0};
+  PortMirror portMirror{PortMirror::UNSPECIFIED};
   Controller() { words[0] = 0x3100; words[4] = 0x01E1; words[25] = 0x8001; words[1] = 0x0024; words[16] = 0x0005; words[22] = 0x0100; }
   Config config(uint32_t phy = 1, MacInterface interface = MacInterface::RMII) noexcept {
     Config c; c.variant = test::declaredVariant; c.interface = interface;
-    c.phyAddress = phy; c.transport = {this, execute, clock, {8, 4, 1}}; return c;
+    c.phyAddress = phy; c.portMirror = portMirror; c.transport = {this, execute, clock, {8, 4, 1}}; return c;
   }
   static uint64_t clock(void* context) noexcept {
     auto& bus = *static_cast<Controller*>(context);
@@ -774,9 +775,64 @@ void ownership() {
   CHECK(second.healthSnapshot().totalSuccess==0 && second.healthSnapshot().totalFailures==0);
   CHECK(second.isBound() && !second.isInitialized());
 }
+
+// SNLS647I table 8-30: CR3 [6:5] are the polarity and pair swap. The diagnostic
+// profile follows the board declaration, and stopping brings back the saved profile.
+void mirror() {
+  struct Case { PortMirror declared; bool swapped; uint16_t active, restored; };
+  constexpr Case cases[] = {
+    {PortMirror::MIRRORED, true, 0x0160, 0x0160},
+    {PortMirror::NORMAL, false, 0x0100, 0x0100},
+    {PortMirror::UNSPECIFIED, true, 0x0100, 0x0160},
+    {PortMirror::UNSPECIFIED, false, 0x0100, 0x0100},
+  };
+  for (const auto& test : cases) for (const auto mode : TEST_MODES) {
+    Controller bus; Driver driver;
+    bus.portMirror = test.declared;
+    CHECK(driver.bind(bus.config()).ok());
+    OperationToken token; CHECK(driver.startInitialize({ResetKind::NONE}, allowance(), token).inProgress());
+    CHECK(drain(driver, bus, token).ok()); CHECK(take(driver, token).status.ok());
+    auto wanted = profile();
+    wanted.crossover.swapPair = wanted.crossover.swapPolarity = test.swapped;
+    configure(driver, bus, wanted);
+    bus.words[11] |= 0x0100;
+    const auto intent = driver.settingsSnapshot();
+    const auto first = bus.semanticWrites;
+    activate(driver, bus, mode);
+    const bool internal = mode != LoopbackMode::REVERSE && mode != LoopbackMode::EXTERNAL;
+    unsigned swapWrites = 0;
+    for (unsigned i = first; i < bus.semanticWrites; ++i) {
+      if (bus.writes[i].address != 11) continue;
+      ++swapWrites; CHECK(bus.writes[i].value == test.active);
+    }
+    CHECK(swapWrites == (internal ? 1U : 0U));
+    CHECK(bus.words[11] == (internal ? test.active : test.restored));
+    unchangedIntent(intent, driver.settingsSnapshot());
+    // The session owns these registers. Observing it proves no reset.
+    const auto trust = driver.settingsSnapshot().trust;
+    const bool initialized = driver.isInitialized();
+    uint16_t raw = 0; CHECK(driver.readClause22(11, raw, io()).ok() && raw == bus.words[11]);
+    bus.words[16] = 0x0015; // Agrees with BMSR 0024: link up and negotiation complete.
+    LinkSnapshot link; CHECK(driver.readLinkStatus(link, io()).ok() == initialized);
+    CHECK(driver.isInitialized() == initialized && driver.settingsSnapshot().trust == trust);
+    CHECK(driver.loopbackSnapshot().temporaryMayBeActive);
+    CHECK(driver.stopLoopback(allowance(), token).inProgress());
+    CHECK(drain(driver, bus, token).ok()); CHECK(take(driver, token).persistentRestored);
+    // The digital recipe ends with a hard reset, which also clears the unowned bit.
+    const auto expected = static_cast<uint16_t>(mode == LoopbackMode::DIGITAL ? test.restored & 0x0060U : test.restored);
+    CHECK(bus.words[11] == expected && driver.isInitialized());
+    CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED && driver.settingsSnapshot().rawCr3 == expected);
+    bus.words[16] = 0x0015;
+    CHECK(driver.readLinkStatus(link, io()).ok() && link.rawCr3 == expected);
+    bus.words[11] ^= 0x0040; // The restored profile is the new comparison value.
+    const auto lost = driver.readLinkStatus(link, io());
+    CHECK(lost.is(Err::INVALID_CONFIG) && lost.detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED));
+    CHECK(!driver.isInitialized());
+  }
+}
 } // namespace
 int main(int argc,char** argv) {
   const test::Suite suites[]={{"matrix",matrix},{"admission",admission},{"start_failures",startFailures},
-    {"stop_failures",stopFailures},{"cancellation",cancellation},{"barriers",barriers},{"timing",timing},{"ownership",ownership}};
+    {"stop_failures",stopFailures},{"cancellation",cancellation},{"barriers",barriers},{"timing",timing},{"ownership",ownership},{"mirror",mirror}};
   return test::runVariantSuites(argc,argv,suites);
 }

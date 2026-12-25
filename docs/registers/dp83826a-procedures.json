@@ -124,11 +124,11 @@
     },
     {
       "id": "observe_link",
-      "readBatches": [["10", "01", "01", "00", "04", "05", "06", "19"], ["10", "01"]],
+      "readBatches": [["10", "01", "01", "00", "04", "05", "06", "19"], ["0B", "10", "01"]],
       "feature": "link",
       "owner": 58,
       "source": "SNLS783A 8.3.1 and tables 8-20/21/24/25/26/30/35/44; IEEE 802.3 table 28B-3",
-      "disposition": "Read PHYSTS before dependent clearers. A PHYSTS[14] is RH and [6] RCH. Use BMSR link-latch history and a current re-read; keep partner remote fault, local health and pause validity independent. For the A two-batch link snapshot use readBatches (hex C22 addresses). This orders both PHYSTS samples ahead of BMSR, which clears the remote-fault mirror, and the first ahead of ANER, which clears page received. Keep the ten-frame, two-callback budget and coherent bookends.",
+      "disposition": "Read PHYSTS before dependent clearers. A PHYSTS[14] is RH and [6] RCH. Use BMSR link-latch history and a current re-read; keep partner remote fault, local health and pause validity independent. For the A two-batch link snapshot use readBatches (hex C22 addresses). This orders both PHYSTS samples ahead of BMSR, which clears the remote-fault mirror, and the first ahead of ANER, which clears page received. CR3 has no read side effect and opens the second batch. Its bits 6:5 must equal the last verified copper profile. Keep the eleven-frame, two-callback budget and coherent bookends.",
       "test": "Same all 16 local/partner pause inputs. Pending, half and forced mode yield no negotiated pause. Observe remote fault with local ANAR bit 13 clear; fail the second BMSR read and retain the first sample. Seed PHYSTS[6] and BMSR[4]. Retain both independently on the first pass and retain PHYSTS even if the first BMSR read fails."
     },
     {

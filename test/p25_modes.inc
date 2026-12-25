@@ -273,7 +273,7 @@ void p25Modes() {
     LinkSnapshot link;
     PowerSnapshot power;
     EeeSnapshot eee;
-    CHECK(phy.readLinkStatus(link,{1000000,10}).ok() && link.linkUp);
+    CHECK(phy.readLinkStatus(link,{1000000,11}).ok() && link.linkUp);
     CHECK(phy.readPowerStatus(power,{1000000,7}).ok() && power.state==PowerState::NORMAL_INDICATED);
     CHECK(phy.readEeeStatus(eee,{1000000,31}).ok() && eee.negotiatedValid && eee.negotiated==(force==0));
     LpiResult lpi;

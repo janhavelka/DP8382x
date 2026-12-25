@@ -15,6 +15,7 @@ struct Bus {
   std::vector<Frame> trace;
   uint16_t sor{}, rcsr{}, selector{}, address{}, errors{}, captured{}, indication{};
   bool fiber{}, link{true};
+  PortMirror portMirror{PortMirror::UNSPECIFIED};
   int fail{-1}, failRelease{-1};
   bool uncertain{};
   unsigned clocks{}, calls{}, pulses{};
@@ -38,6 +39,7 @@ struct Bus {
     c.interface = role == 0 ? MacInterface::MII : role == 3 ? MacInterface::RGMII : MacInterface::RMII;
     if (role == 1 || role == 2) c.rmiiClock = role == 1 ? RmiiClock::LEADER_25MHZ : RmiiClock::FOLLOWER_50MHZ;
     c.dp83822Led1Mode = 1; c.dp83822SignalDetectWired = optical;
+    c.portMirror = portMirror;
     c.transport = {this,execute,clock,{8,4,1}}; return c;
   }
   static uint64_t clock(void* ctx) noexcept { auto& b = *static_cast<Bus*>(ctx); ++b.clocks; return b.now; }
@@ -281,6 +283,38 @@ void bist() {
     CHECK(r.bist.outcome == (link ? BistOutcome::ERRORS_OBSERVED : BistOutcome::INCONCLUSIVE));
   }
 }
+// SNLS505H table 8-12: CR3 [6:5]. The two swaps are independent on this family.
+void mirror() {
+  struct Case { PortMirror declared; bool pair, polarity; uint16_t active, restored; };
+  constexpr Case cases[]{{PortMirror::MIRRORED,true,true,0x0060,0x0060},{PortMirror::NORMAL,false,false,0,0},
+    {PortMirror::UNSPECIFIED,true,true,0,0x0060},{PortMirror::UNSPECIFIED,true,false,0,0x0020},
+    {PortMirror::UNSPECIFIED,false,true,0,0x0040}};
+  for (const auto grade : grades) for (const auto& test : cases) for (unsigned mode = 0; mode < 7; ++mode) {
+    Bus b; Driver d; b.portMirror = test.declared;
+    CHECK(d.bind(b.board(grade,0,false)).ok());
+    OperationToken t; CHECK(d.startInitialize({},budget(),t).inProgress()); CHECK(finish(d,b,t).status.ok());
+    LinkSettings p; p.advertisement.technologyMask = 15; p.crossover.swapPair = test.pair; p.crossover.swapPolarity = test.polarity;
+    CHECK(d.startConfigure(p,budget(),t).inProgress()); CHECK(finish(d,b,t).status.ok());
+    CHECK(b.words[11] == test.restored);
+    LoopbackOptions o; o.mode = static_cast<LoopbackMode>(mode);
+    o.maintenanceAdmitted = o.partnerReady = o.externalFixture = o.termination100Ohm = true;
+    CHECK(d.startLoopback(o,budget(),t).inProgress()); CHECK(finish(d,b,t).loopback.controlsVerified);
+    CHECK(b.words[11] == (mode < 5 ? test.active : test.restored));
+    // The session owns the swaps. A complete observation returns them and proves no loss.
+    const auto basic = b.words[1]; b.words[1] = 0x0004; // Agrees with PHYSTS 0005: link up.
+    const auto first = b.trace.size();
+    LinkSnapshot link; CHECK(d.isInitialized() && d.readLinkStatus(link,{8000000,16}).ok());
+    CHECK(b.trace.size() == first + 11U && link.rawCr3 == (mode < 5 ? test.active : test.restored));
+    CHECK(d.isInitialized() && d.loopbackSnapshot().temporaryMayBeActive);
+    b.words[1] = basic;
+    CHECK(d.stopLoopback(budget(),t).inProgress()); CHECK(finish(d,b,t).persistentRestored);
+    CHECK(b.words[11] == test.restored && d.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+    // The restored profile is the new comparison value.
+    b.words[11] ^= 0x0020; b.words[1] = 0x0004;
+    CHECK(d.readLinkStatus(link,{8000000,16}).detail == static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED));
+    CHECK(!d.isInitialized());
+  }
+}
 void failures() {
   {
     Bus bus; Driver phy; ready(phy,bus,Variant::DP83822I);
@@ -451,6 +485,6 @@ void boundaries() {
 #include "p22_optional.inc"
 }
 int main(int argc,char** argv) {
-  const test::Suite suites[]{{"optional",optional},{"loopback",loopback},{"bist",bist},{"failures",[] { failures(); boundaries(); }}};
+  const test::Suite suites[]{{"optional",optional},{"loopback",loopback},{"bist",bist},{"mirror",mirror},{"failures",[] { failures(); boundaries(); }}};
   return test::runSuites(argc,argv,suites);
 }

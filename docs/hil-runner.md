@@ -82,6 +82,12 @@ specify the [RMII clock role](#dp83825i-feature-campaigns). For DP83822I,
 H, IF and HF specify the [copper medium](#dp83822-simulated-copper) or, on
 IF/HF with MII or RMII, the [fiber medium](#dp83822if-and-dp83822hf-simulated-optical-refresh).
 
+Use `--port-mirror unspecified|normal|mirrored` to bind the copper routing that the
+firmware declares. A mismatch fails the session. Transcripts recorded before firmware
+reported `port_mirror` stay valid without the option and fail with it. The campaign
+target profiles still clear both mirror bits, so firmware that declares a mirrored
+board refuses them.
+
 The compiled A fixture holds Strap7 and Strap11 low. Its HARD reset reloads
 the simulated interface and FLD controls before the driver replays owned
 settings. The control cases check full register words, including the PHYSCR

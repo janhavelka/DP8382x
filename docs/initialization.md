@@ -223,6 +223,9 @@ Stage 18 expands that replay to all owned robust/routing/mirror/extension fields
 and forced mode. Forced desired intent never accesses ANAR; it preserves any
 inactive advertisement and neutralizes AN commands in BMCR. Every reset kind
 restores the complete admitted profile after mandatory VOD, with fresh readback.
+This includes the [port mirror](forced-settings.md#port-mirror-declaration), which
+power-up, RESET_N and HARD clear. A link observation or a configuration that finds
+it lost requires this initialization.
 No forced profile is invented when the caller has never admitted one.
 
 [Loopback sessions](loopback.md) now retain a temporary barrier across result

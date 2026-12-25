@@ -9823,9 +9823,9 @@
         }
       ],
       "ownedMasks": [],
-      "prerequisites": "Initialized accepted exact identity; application serializes all instance calls and every bus participant. OP14 reset WAIT and hard-reset floor prohibit access. Active typed next-page exchange owns ANER and rejects this acquisition. Reserve ten frames and both callback bounds under one aggregate deadline.",
+      "prerequisites": "Initialized accepted exact identity; application serializes all instance calls and every bus participant. OP14 reset WAIT and hard-reset floor prohibit access. Active typed next-page exchange owns ANER and rejects this acquisition. Reserve eleven frames and both callback bounds under one aggregate deadline.",
       "steps": [
-        "First terminal batch reads PHYSTS(first), BMSR(first), BMSR(current), BMCR, ANAR, ALNPAR, ANER, PHYCR. An active BMCR reset aborts publication. An independently returned BMCR mode that contradicts verified configuration withdraws profile trust. Second batch reads PHYSTS(final), BMSR(final). Both batches capture the remote-fault mirror before clearing it. Every validated destructive prefix is retained immediately through the existing collector, including on later failure.",
+        "First terminal batch reads PHYSTS(first), BMSR(first), BMSR(current), BMCR, ANAR, ALNPAR, ANER, PHYCR. An active BMCR reset aborts publication. An independently returned BMCR mode that contradicts verified configuration withdraws profile trust. Second batch reads CR3, PHYSTS(final), BMSR(final). CR3 bits 6:5 that differ from the last verified copper profile prove a register loss, abort publication and require initialization. Both batches capture the remote-fault mirror before clearing it. Every validated destructive prefix is retained immediately through the existing collector, including on later failure.",
         "First BMSR retains latch-low history; current/final BMSR and first/final PHYSTS agree on link and AN completion, with cross-register agreement at both bookends. Compare PHYSTS mode only when used for qualified AN resolution. Detected change returns BUSY/OBSERVATION_CHANGED without aggregate publication or retry; no simultaneous hardware sample is claimed.",
         "D4: coherent AN-disabled BMCR plus current linkUP establishes speed from bit13 and duplex from bit8; PHYSTS2:1 remain raw only. Forced100half with CR2[5] not known0 (whole-profile trust not VERIFIED or extension desired) yields speed100, duplexUNKNOWN, mode invalid. Pause is never valid in forced mode.",
         "Completed AN uses coherent PHYSTS unless ANER reports parallel-detection fault. ANER partner-AN0 with PHYSTS full requires verified CR2 extension and speed100; pause stays invalid. Running semantic mutation or temporary settings suppress mode and pause resolution.",
@@ -9833,7 +9833,7 @@
         "Publish one copied snapshot with acquisition start lower/completion upper time bounds and first/changed/repeated/stale/regained evidence. Failed refresh retains old aggregate/time as stale; clock faults anywhere invalidate use. Cached readers have no callbacks. Cable down and application policy mismatch are not transport errors."
       ],
       "waits": [],
-      "timeout": "Exactly ten frames in 8+2 terminal callbacks on success. Reserve 2*fixedUs+10*frameUs with clock-lag-aware strict aggregate admission; each batch rechecks the same deadline. Zero/short work budget performs no MDIO and marks an admitted refresh failed. No retry or resample.",
+      "timeout": "Exactly eleven frames in 8+3 terminal callbacks on success. Reserve 2*fixedUs+11*frameUs with clock-lag-aware strict aggregate admission; each batch rechecks the same deadline. Zero/short work budget performs no MDIO and marks an admitted refresh failed. No retry or resample.",
       "partialEffects": "If later read fails, retain all consumed samples and previous aggregate as stale; ambiguous failed destructive reads flag possible history loss.",
       "cleanup": "Read-only operation; each terminal callback releases controller ownership. Preserve primary and release errors and all consumed sample/history-loss evidence. No automatic reset/retry or cleanup mutation.",
       "restoration": "No configuration mutation; reset/external writes invalidate prior epochs and require reacquisition.",
@@ -9843,7 +9843,7 @@
       "owner": {
         "api": "readLinkStatus / LinkSnapshot",
         "cli": "owner-routed readLinkStatus / LinkSnapshot (prompts 44-46)",
-        "test": "test/link.cpp: independent literal ten-read plan, every-frame failures/changes, forced gates, all16 pause vectors, clocks/age, reset invalidation and two-PHY ownership. Q11 physical forced/partner qualification remains NOT_RUN.",
+        "test": "test/link.cpp: independent literal eleven-read plan, every-frame failures/changes, forced gates, all16 pause vectors, clocks/age, reset invalidation and two-PHY ownership. Q11 physical forced/partner qualification remains NOT_RUN.",
         "implementationStage": 19
       }
     },
@@ -12215,7 +12215,7 @@
       "owner": {
         "api": "readLinkStatus / LinkSnapshot",
         "cli": "owner-routed readLinkStatus / LinkSnapshot (prompts 44-46)",
-        "test": "test/link.cpp: independent literal ten-read plan, every-frame failures/changes, forced gates, all16 pause vectors, clocks/age, reset invalidation and two-PHY ownership. Q11 physical forced/partner qualification remains NOT_RUN.",
+        "test": "test/link.cpp: independent literal eleven-read plan, every-frame failures/changes, forced gates, all16 pause vectors, clocks/age, reset invalidation and two-PHY ownership. Q11 physical forced/partner qualification remains NOT_RUN.",
         "implementationStage": 19
       },
       "scope": "SOFTWARE",

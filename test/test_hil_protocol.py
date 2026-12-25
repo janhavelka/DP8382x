@@ -73,6 +73,44 @@ class DecoderTests(unittest.TestCase):
                 with self.assertRaises(ProtocolError):
                     session(variant="DP83822IF", medium="copper", interface=wiring, rmii_role=role)
 
+    def test_port_mirror_is_optional_in_recordings_but_binding_when_expected(self):
+        for name in ("unspecified", "normal", "mirrored"):
+            observed = session(port_mirror=name)
+            self.assertEqual(identity(observed, EXPECT)["port_mirror"], name)
+            self.assertEqual(identity(observed, {**EXPECT, "port_mirror": name})["port_mirror"], name)
+            for other in {"unspecified", "normal", "mirrored"} - {name}:
+                with self.assertRaisesRegex(ProtocolError, "port_mirror"):
+                    identity(observed, {**EXPECT, "port_mirror": other})
+        old = session()
+        self.assertNotIn("port_mirror", identity(old, EXPECT))
+        with self.assertRaisesRegex(ProtocolError, "port_mirror"):
+            identity(old, {**EXPECT, "port_mirror": "mirrored"})
+        for wrong in ("reversed", "MIRRORED", "1"):
+            with self.subTest(value=wrong):
+                with self.assertRaises(ProtocolError):
+                    session(port_mirror=wrong)
+                with self.assertRaises(ProtocolError):
+                    identity(old, {**EXPECT, "port_mirror": wrong})
+        fiber = {"variant": "DP83822IF", "medium": "fiber", "boot_medium": "fiber", "sd_wired": "0"}
+        session(**fiber)
+        with self.assertRaisesRegex(ProtocolError, "copper"):
+            session(**fiber, port_mirror="mirrored")
+
+    def test_settings_swaps_are_one_optional_pair(self):
+        decode(frame(**SETTINGS))
+        for pair, polarity in (("0", "0"), ("1", "1"), ("1", "0"), ("0", "1")):
+            swaps = {"observed_pair_swap": pair, "observed_polarity_swap": polarity}
+            self.assertEqual({key: value for key, value in decode(frame(**SETTINGS, **swaps))[0].fields.items()
+                              if key in swaps}, swaps)
+        unread = {**SETTINGS, "observed_valid": "0", "observed_mode": "unknown", "observed_speed_mbps": "0",
+                  "observed_duplex": "unknown", "observed_modes": "0"}
+        decode(frame(**unread, observed_pair_swap="0", observed_polarity_swap="0"))
+        for data in ({**SETTINGS, "observed_pair_swap": "1"}, {**SETTINGS, "observed_polarity_swap": "0"},
+                     {**SETTINGS, "observed_pair_swap": "2", "observed_polarity_swap": "0"},
+                     {**unread, "observed_pair_swap": "1", "observed_polarity_swap": "0"}):
+            with self.subTest(data=data), self.assertRaises(ProtocolError):
+                decode(frame(**data))
+
     def test_every_split_and_one_byte_reads(self):
         wire = (b"echo session test.17\n\x1b[34m> @DP8382X no-candidate\x1b[0m\r\n" +
                 frame(**IDENTITY) + b"> \r\n" + frame(req="2", **HEALTH))

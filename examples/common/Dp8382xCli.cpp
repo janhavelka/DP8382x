@@ -459,6 +459,8 @@ bool Processor::setup(const Platform& platform, const Identity& identity) {
       ((identity.medium == Medium::FIBER || identity.bootMedium != Dp83822BootMedium::AS_WIRED || identity.signalDetectWired) &&
        ((identity.variant != Variant::DP83822IF && identity.variant != Variant::DP83822HF) ||
         identity.interface == MacInterface::RGMII)) ||
+      identity.portMirror > PortMirror::MIRRORED ||
+      (identity.medium == Medium::FIBER && identity.portMirror != PortMirror::UNSPECIFIED) ||
       (identity.variant != Variant::UNKNOWN && !isValidVariant(identity.variant)) ||
       (identity.interface != MacInterface::RMII && identity.interface != MacInterface::MII &&
        !(isDp83822(identity.variant) && identity.interface == MacInterface::RGMII))) return false;
@@ -750,6 +752,9 @@ void Processor::identity(const Command& command, const Args& args, std::size_t, 
   if (_identity.variant == Variant::DP83825I || (isDp83822(_identity.variant) && _identity.interface == MacInterface::RMII &&
       _identity.rmiiClock != RmiiClock::UNSPECIFIED))
     reply.appendFields(" rmii_role=%s", _identity.rmiiClock == RmiiClock::LEADER_25MHZ ? "leader" : "follower");
+  if (_identity.medium == Medium::COPPER)
+    reply.appendFields(" port_mirror=%s", _identity.portMirror == PortMirror::MIRRORED ? "mirrored" :
+                       _identity.portMirror == PortMirror::NORMAL ? "normal" : "unspecified");
 }
 
 void Processor::configure(const Command& command, const Args& args, std::size_t count, Reply& reply) {
@@ -901,6 +906,10 @@ void Processor::cached(const Command& command, const Args&, std::size_t, Reply& 
                    s.observedValid ? unsigned(s.observed.advertisement.technologyMask) : 0,
                    s.observedValid ? speedMbps(s.observed.forced.speed) : 0,
                    s.observedValid ? duplexName(s.observed.forced.duplex) : "unknown");
+      if (_identity.medium == Medium::COPPER)
+        reply.appendFields(" observed_pair_swap=%u observed_polarity_swap=%u",
+                           unsigned(s.observedValid && s.observed.crossover.swapPair),
+                           unsigned(s.observedValid && s.observed.crossover.swapPolarity));
       break;
     }
     case SnapshotKind::OPERATION: {
@@ -1029,7 +1038,7 @@ void Processor::link(const Command& command, const Args& args, std::size_t count
   }
   const bool collect = command.flags == LINK_COLLECT;
   request.action = collect ? Action::COLLECT_EVENTS : Action::OBSERVE_LINK;
-  request.budget.io.maxFrames = collect ? 6U : 10U;
+  request.budget.io.maxFrames = collect ? 6U : 11U;
   schedule(command.name, request, Work::CALL, DIRECT_US, reply);
 }
 
@@ -1184,7 +1193,7 @@ void Processor::route(const Command& command, const Args& args, std::size_t coun
   const auto route = static_cast<Route>(command.flags);
   if (route == APPLY || route == VALIDATE) {
     if (!parseProfile(args, count, request)) { reply.reject("profile"); return; }
-    reply.status = validateConfiguration(_identity.variant, _identity.medium, request.settings, request.options);
+    reply.status = validateConfiguration(_identity.variant, _identity.medium, _identity.portMirror, request.settings, request.options);
     if (!reply.status.ok() || route == VALIDATE) return;
     request.action = Action::START_CONFIGURE;
     frames = isDp83822(_identity.variant) ? 2048U : 512U;

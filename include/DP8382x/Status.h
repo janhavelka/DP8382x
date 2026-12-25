@@ -109,7 +109,8 @@ enum class ConfigDetail : int32_t {
   ADDRESS_RANGE,      ///< Binding PHY address exceeds Clause 22 range.
   INTERFACE_REQUIRED, ///< No MAC interface was declared.
   DEVICE_INVALIDATED, ///< Current device evidence was invalidated externally.
-  POWER_STATE        ///< Live power-down prevents safe active-profile application.
+  POWER_STATE,       ///< Live power-down prevents safe active-profile application.
+  PORT_MIRROR        ///< Pair and polarity swap contradict the declared board wiring.
 };
 
 /// @brief Code-local NOT_INITIALIZED reasons from a native link observation.

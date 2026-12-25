@@ -65,6 +65,8 @@ The stock copper AN and forced-mode targets in the case table clear both
 mirror bits, including the profiles applied during cable and peer faults.
 Use those targets on compatible wiring. On a mirrored assembly, preserve
 the board-specific mirror settings in every target and verify them after reset.
+Firmware that declares a [mirrored board](forced-settings.md#port-mirror-declaration)
+refuses the stock targets with `PORT_MIRROR`.
 
 | Case and scope | Required comparison and disposition |
 | --- | --- |

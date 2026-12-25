@@ -29,7 +29,7 @@ SYNTAX_REASONS = frozenset("empty command topic arity enum number nonce token_co
 _IDENTITY_FIELDS = frozenset("nonce library firmware tree sdk target backend clock variant interface address".split())
 _CONSOLE_FIELDS = frozenset({"console", "baud"})
 _IDENTITY_REQUIRED = frozenset({"target", "backend", "variant", "interface", "address"})
-_IDENTITY_OPTIONAL = frozenset({"firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired"})
+_IDENTITY_OPTIONAL = frozenset({"firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror"})
 _FIELD = re.compile(rb"([a-z][a-z0-9_]*)=([A-Za-z0-9_.:-]+)")
 _COMMAND = re.compile(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?", re.ASCII)
 _TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}", re.ASCII)
@@ -38,6 +38,7 @@ _REVISION = re.compile(r"[0-9a-f]{7,64}", re.ASCII)
 _PAGES = re.compile(r"(?:[0-9A-F]{4}|----)+", re.ASCII)
 _TREES = {"clean", "dirty", "unknown"}
 _INTERFACES = {"MII", "RMII", "RGMII"}
+_PORT_MIRRORS = {"unspecified", "normal", "mirrored"}
 DP83822 = frozenset({"DP83822I", "DP83822H", "DP83822IF", "DP83822HF"})
 # SNLS647I and SNLS783A PHYIDR2: BASIC then ENHANCED. AI and AE have
 # indistinguishable wire words. The firmware/board declaration binds the grade.
@@ -170,6 +171,10 @@ def _rmii_declaration(fields):
             raise ProtocolError("DP83822 clock role requires RMII and a leader or follower declaration")
     elif "rmii_role" in fields:
         raise ProtocolError("part has no explicit fixture clock role")
+    if "port_mirror" in fields:  # Absent from FX firmware and from recordings made before the declaration.
+        _choice(fields["port_mirror"], _PORT_MIRRORS, "port mirror declaration")
+        if fields.get("medium") == "fiber":
+            raise ProtocolError("port mirror declaration requires copper")
 
 
 def _wire_identity(fields: dict[str, str]) -> None:
@@ -181,6 +186,8 @@ def _wire_identity(fields: dict[str, str]) -> None:
         required = required | {"medium"}
         if fields.get("medium") == "fiber" or "boot_medium" in fields:
             required = required | {"boot_medium", "sd_wired"}
+    if "port_mirror" in fields:
+        required = required | {"port_mirror"}
     _keys(fields, required)
     _rmii_declaration(fields)
     for name in ("nonce", "firmware", "sdk", "target", "backend", "clock"):
@@ -256,7 +263,7 @@ def identity(record: Record, expected: dict[str, object]) -> dict[str, object]:
     """Return verified observed identity, with explicit exact, prefix, or unverified strength."""
     validate_expected_identity(expected)
     observed = observed_identity(record)
-    for name in ("target", "backend", "variant", "interface", "address", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired"):
+    for name in ("target", "backend", "variant", "interface", "address", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror"):
         value = expected.get(name)
         if value is not None and observed.get(name) != value:
             raise ProtocolError(f"firmware identity mismatch: {name}")
@@ -289,6 +296,7 @@ _LINK = frozenset("valid stale up resolved speed_mbps duplex negotiation pause_v
 _SETTINGS = frozenset("trust desired_valid desired_mode desired_modes desired_speed_mbps desired_duplex "
                        "observed_valid observed_stale observed_mode observed_modes observed_speed_mbps "
                        "observed_duplex".split())
+_SETTINGS_SWAPS = frozenset({"observed_pair_swap", "observed_polarity_swap"})  # Both or neither. FX firmware omits them.
 _READ = frozenset("address devad value".split())
 _CAPS = frozenset("valid modes interfaces copper fiber gigabit".split())
 _SIMPLE = {"help": frozenset(), "unknown": frozenset(), "local.color": frozenset({"color"}),
@@ -356,6 +364,8 @@ def _validate_payload(record: Record) -> None:
         keys |= {"fiber_modes", "copper_modes"}
     if cmd == "cached.link" and "change_tracked" in fields:
         keys |= {"change_tracked"}
+    if cmd == "cached.settings" and fields.keys() & _SETTINGS_SWAPS:
+        keys |= _SETTINGS_SWAPS
     _keys(fields, keys if record.primary == "OK" else frozenset())
     if record.primary != "OK":
         return
@@ -409,6 +419,10 @@ def _validate_payload(record: Record) -> None:
         _choice(fields["trust"], {"UNKNOWN", "DIRTY", "VERIFIED"}, "configuration trust")
         _numbers(fields, "desired_valid observed_valid observed_stale", 0, 1)
         _numbers(fields, "desired_modes observed_modes", 0, 15)
+        if _SETTINGS_SWAPS <= fields.keys():
+            _numbers(fields, "observed_pair_swap observed_polarity_swap", 0, 1)
+            if fields["observed_valid"] == "0" and any(fields[name] != "0" for name in _SETTINGS_SWAPS):
+                raise ProtocolError("invalid settings snapshot carries port mirror bits")
         for scope in ("desired", "observed"):
             mode = _choice(fields[f"{scope}_mode"], {"an", "forced", "unknown"}, "settings mode")
             speed = _choice(fields[f"{scope}_speed_mbps"], {"0", "10", "100"}, "settings speed")

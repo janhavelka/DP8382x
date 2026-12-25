@@ -1,5 +1,5 @@
 /// @file PartTable.h
-/// @brief Private ordering-part admission and map selection.
+/// @brief Private ordering-part admission, map selection and board declarations.
 #pragma once
 
 #include <DP8382x/Config.h>
@@ -56,6 +56,22 @@ inline constexpr const PartProfile* findPart(Variant variant) noexcept {
     }
   }
   return nullptr;
+}
+
+// The declaration describes copper wiring, so an optical medium cannot carry one.
+inline constexpr Status validatePortMirror(Medium medium, PortMirror portMirror) noexcept {
+  if (portMirror != PortMirror::UNSPECIFIED && portMirror != PortMirror::NORMAL && portMirror != PortMirror::MIRRORED) {
+    return Status::Error(Err::INVALID_CONFIG, "Unknown port mirror declaration", static_cast<int32_t>(ConfigDetail::ENUM_VALUE));
+  }
+  if (medium == Medium::FIBER && portMirror != PortMirror::UNSPECIFIED) {
+    return Status::Error(Err::INVALID_CONFIG, "Port mirror declaration requires copper", static_cast<int32_t>(ConfigDetail::PORT_MIRROR));
+  }
+  return Status::Ok();
+}
+
+// A copper profile that the driver creates itself takes both swap controls from the board.
+inline constexpr void applyPortMirror(LinkSettings& settings, PortMirror portMirror) noexcept {
+  settings.crossover.swapPair = settings.crossover.swapPolarity = portMirror == PortMirror::MIRRORED;
 }
 
 } // namespace DP8382x::detail

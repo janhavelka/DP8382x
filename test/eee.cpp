@@ -318,9 +318,9 @@ void staleness() {
     Controller b;Driver d;ready(d,b);configured(d,b);b.mmd7[0x3D]=2;
     EeeSnapshot before;CHECK(d.readEeeStatus(before,{1000000,31}).ok());CHECK(before.negotiatedValid && before.negotiated);
     if(change==0U) {
-      b.words[1]=0;b.words[16]=0;LinkSnapshot link;CHECK(d.readLinkStatus(link,{1000000,10}).ok());
+      b.words[1]=0;b.words[16]=0;LinkSnapshot link;CHECK(d.readLinkStatus(link,{1000000,11}).ok());
     } else if(change==1U) {
-      b.failFrame=static_cast<int>(b.frames);LinkSnapshot link;CHECK(d.readLinkStatus(link,{1000000,10}).is(Err::MDIO_TIMEOUT));
+      b.failFrame=static_cast<int>(b.frames);LinkSnapshot link;CHECK(d.readLinkStatus(link,{1000000,11}).is(Err::MDIO_TIMEOUT));
     } else if(change==2U) {
       const auto frames=b.frames,clocks=b.clocks;CHECK(d.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
       CHECK(b.frames==frames && b.clocks==clocks);

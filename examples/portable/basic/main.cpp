@@ -74,7 +74,7 @@ bool demonstrate(example::Controller& bus, example::Endpoint& endpoint, Driver& 
   if (!expected("configure", primary.startConfigure(normal, budget(bus), token), Err::IN_PROGRESS) ||
       !finish(bus, primary, token, configured) || !expected("configuration", configured.status)) return false;
   LinkSnapshot sample;
-  if (!expected("sample link", primary.readLinkStatus(sample, {bus.nowUs + 100, 10}))) return false;
+  if (!expected("sample link", primary.readLinkStatus(sample, {bus.nowUs + 100, 11}))) return false;
   render("primary", primary);
   render("peer", peer);
 

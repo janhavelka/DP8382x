@@ -153,7 +153,7 @@ LpiOptions admitted() { LpiOptions options;options.macTxQuiesced=options.mainten
 IoBudget io(uint32_t frames=9) { return {1000000,frames}; }
 void observations(Driver& d,Controller& b) {
   b.mmd7[0x3D]=2;LinkSnapshot link;PowerSnapshot power;EeeSnapshot eee;
-  CHECK(d.readLinkStatus(link,io(10)).ok());CHECK(link.resolvedModeValid && link.linkUp);
+  CHECK(d.readLinkStatus(link,io(11)).ok());CHECK(link.resolvedModeValid && link.linkUp);
   CHECK(d.readPowerStatus(power,io(3)).ok());CHECK(power.state==PowerState::NORMAL_INDICATED);
   CHECK(d.readEeeStatus(eee,io(31)).ok());CHECK(eee.negotiatedValid && eee.negotiated);
 }
@@ -203,8 +203,8 @@ void admission() {
     Controller b;Driver d;if(fault!=0U)available(d,b);auto options=admitted();
     if(fault==1U)options.macTxQuiesced=false;
     if(fault==2U)options.maintenanceAdmitted=false;
-    if(fault==3U) { b.words[1]=0;b.words[16]=0;LinkSnapshot link;CHECK(d.readLinkStatus(link,io(10)).ok()); }
-    if(fault==4U) { b.words[16]=0x17;LinkSnapshot link;CHECK(d.readLinkStatus(link,io(10)).ok()); }
+    if(fault==3U) { b.words[1]=0;b.words[16]=0;LinkSnapshot link;CHECK(d.readLinkStatus(link,io(11)).ok()); }
+    if(fault==4U) { b.words[16]=0x17;LinkSnapshot link;CHECK(d.readLinkStatus(link,io(11)).ok()); }
     if(fault==5U) { b.mmd7[0x3D]=0;EeeSnapshot e;CHECK(d.readEeeStatus(e,io(31)).ok()); }
     if(fault==6U) { b.words[0]|=0x0800;PowerSnapshot p;CHECK(d.readPowerStatus(p,io(3)).ok()); }
     if(fault==7U)CHECK(d.invalidateDeviceState(InvalidationReason::EXTERNAL_MUTATION).ok());
@@ -347,7 +347,7 @@ void ownership() {
   CHECK(!d.writeClause22(0x19,0,io()).ok());CHECK(!d.writeMmd(31,0x0467,0,io()).ok());
   CHECK(b.frames==frames && b.clocks==clocks && d.lpiSnapshot().forcedLpi==ForcedLpi::REQUESTED);
   uint16_t raw=0;CHECK(d.readMmd(31,0x0467,raw,io(4)).ok());CHECK(raw==b.ext[0x0467]);
-  LinkSnapshot link;CHECK(d.readLinkStatus(link,io(10)).ok());
+  LinkSnapshot link;CHECK(d.readLinkStatus(link,io(11)).ok());
   CHECK(link.linkUp && link.temporaryMayBeActive && !link.resolvedModeValid && !link.pauseValid);
   EeeSnapshot eee;CHECK(d.readEeeStatus(eee,io(31)).ok());CHECK(eee.trust==ConfigurationTrust::VERIFIED && !eee.negotiatedValid);
   CHECK(d.lpiSnapshot().forcedLpi==ForcedLpi::REQUESTED);
@@ -357,7 +357,7 @@ void ownership() {
   CHECK(d.stopLpi(r,io()).ok());CHECK(d.isInitialized());
   // Explicit stopping is possible even if link/power observations became stale.
   observations(d,b);CHECK(d.startLpi(admitted(),r,io()).ok());b.words[1]=0;b.words[16]=0;
-  CHECK(d.readLinkStatus(link,io(10)).ok());CHECK(d.stopLpi(r,io()).ok());
+  CHECK(d.readLinkStatus(link,io(11)).ok());CHECK(d.stopLpi(r,io()).ok());
 }
 void recovery() {
   // Every HARD/recipe/profile restoration phase can fail independently. The

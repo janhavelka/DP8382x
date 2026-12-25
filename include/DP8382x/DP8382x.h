@@ -176,6 +176,7 @@ struct LinkSnapshot {
   uint16_t rawPhycr{0}; ///< Independent RX/TX pause cross-check, not the pause algorithm.
   uint16_t rawBmsrFinal{0}; ///< Final consistency sample; latch-low detects intervening loss.
   uint16_t rawPhystsFinal{0}; ///< Final link/AN/applicable-mode consistency sample.
+  uint16_t rawCr3{0}; ///< Copper CR3 word with the pair and polarity swap in mask 0060. Zero on FX.
   bool changeTracked{true}; ///< False for ordinary FX reads; raw link bits may remain fixed through loss and return.
 };
 
@@ -683,6 +684,16 @@ Status validateConfiguration(Variant variant, const LinkSettings& settings, cons
 /// @param[in] options Optional negotiation wait and next-page settings.
 /// @return Local validation status.
 Status validateConfiguration(Variant variant, Medium medium, const LinkSettings& settings, const ConfigureOptions& options) noexcept;
+/// @brief Check a complete request against every board declaration that startConfigure uses.
+/// @param[in] variant Exact board-declared ordering part.
+/// @param[in] medium Board-declared operating medium.
+/// @param[in] portMirror Board declaration from Config::portMirror.
+/// @param[in] settings Persistent link intent.
+/// @param[in] options Optional negotiation wait and next-page settings.
+/// @return The error of the overload without a declaration, then ENUM_VALUE or PORT_MIRROR
+/// as described for validateLinkSettings.
+Status validateConfiguration(Variant variant, Medium medium, PortMirror portMirror, const LinkSettings& settings,
+                             const ConfigureOptions& options) noexcept;
 /// @brief Current foundational configuration evidence, separate from desired intent.
 enum class ConfigurationTrust : uint8_t {
   UNKNOWN, ///< No established configuration evidence.
@@ -886,7 +897,7 @@ struct SettingsSnapshot {
   bool bmcrValid{false}; ///< Raw control has been captured.
   uint16_t rawCr1{0}; ///< Latest robust-routing control readback.
   uint16_t rawPhycr{0}; ///< Latest automatic/manual-routing readback.
-  uint16_t rawCr3{0}; ///< Latest coupled-mirror readback.
+  uint16_t rawCr3{0}; ///< Latest CR3 verification readback. Link observations do not replace it.
   uint16_t rawCr2{0}; ///< Latest extended-duplex readback.
   bool cr1Valid{false}; ///< Raw CR1 has been captured.
   bool phycrValid{false}; ///< Raw PHYCR has been captured.
@@ -2272,9 +2283,9 @@ public:
   /// @return Historical fields retain explicit validity and staleness.
   SettingsSnapshot settingsSnapshot() const noexcept { return _settings; }
 
-  /// @brief Observe copper link in two batches of eight and two reads, or raw FX indications in one four-read batch.
+  /// @brief Observe copper link in two batches of eight and three reads, or raw FX indications in one four-read batch.
   /// @param[out] snapshot Assigned only on complete coherent success; unchanged on every error.
-  /// @param[in] budget Exclusive deadline and at least ten copper frames or four FX frames. Copper reserves both callbacks.
+  /// @param[in] budget Exclusive deadline and at least eleven copper frames or four FX frames. Copper reserves both callbacks.
   /// @return OK also for cable down, BUSY/OBSERVATION_CHANGED for inconsistent bookends,
   /// or binding, initialization, owner, clock, budget or exact transport error/detail.
   /// @pre Serialize all instance access and all bus participants; initialized accepted identity required.
@@ -2283,6 +2294,9 @@ public:
   /// Observing active reset aborts publication and requires reinitialization. A delivered BMCR mode
   /// or owned copper ANAR or PHYCR routing field that contradicts a verified profile withdraws trust even if a
   /// later frame fails. Independent observations preserve the completed operation's result.
+  /// A CR3 word whose swap bits differ from the last verified profile proves that the PHY lost its
+  /// registers, even if the settings are already dirty. The call returns INVALID_CONFIG/DEVICE_INVALIDATED,
+  /// or the error of a later frame, release or deadline. Only a completed initialization recovers.
   /// Destructive words belong to the existing collector, even on partial failure.
   /// FX returns raw indication words with changeTracked false and withholds resolved
   /// link, partner and pause evidence. Only startFiberRefresh issues an optical restart.
@@ -2561,7 +2575,7 @@ private:
   uint16_t _analogVod3() const noexcept;
   enum class ElectricalStep : uint8_t { PREFLIGHT, COLLISION_WRITE, COLLISION_VERIFY, STIMULUS_WRITE, STIMULUS_VERIFY,
     COUNT_CLEAR, COUNT_VERIFY_CLEAR, COUNT_SELECT, COUNT_VERIFY_SELECT, COUNT_ENABLE, COUNT_VERIFY_ENABLE,
-    P22_MODE, P22_PAIR, P22_VERIFY_PAIR, P22_BREAK_LINK, P22_BREAK_WORD, SCRAMBLER_WRITE, SCRAMBLER_VERIFY, CAL_READ, CAL_PAIR, COMPLETE };
+    P22_MODE, P22_PAIR, P22_MIRROR, P22_VERIFY_PAIR, P22_BREAK_LINK, P22_BREAK_WORD, SCRAMBLER_WRITE, SCRAMBLER_VERIFY, CAL_READ, CAL_PAIR, COMPLETE };
   ElectricalSnapshot _electrical{};
   ElectricalStep _electricalStep{ElectricalStep::COMPLETE};
   bool _electricalWorking{false}, _electricalRestart{false};
@@ -2869,6 +2883,10 @@ private:
   uint64_t _pollTimeUs{0};
   bool _pollTimeValid{false};
   bool _polling{false};
+  // CR3 swap bits of the last verified copper profile. Independent of trust, which
+  // another changed register can withdraw first.
+  uint16_t _provedMirror{0};
+  bool _mirrorProved{false};
   bool _initialized{false};
   bool _quietPending{false};
   bool _bound{false};

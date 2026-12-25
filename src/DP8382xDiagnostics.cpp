@@ -1,6 +1,7 @@
 /// @file DP8382xDiagnostics.cpp
 /// @brief Exact loopback sessions using the existing operation and restoration owner.
 #include <DP8382x/DP8382x.h>
+#include "PartTable.h"
 #include <DP8382x/CommandTable.h>
 #include <limits>
 
@@ -142,7 +143,7 @@ Status DP8382x::_startLoopback(const LoopbackOptions& options, const OperationBu
   if (_eee.desiredValid && _eee.desired.enabled) {
     return rejected("Disable EEE before diagnostic overrides of its recipe");
   }
-  const auto profile = validateLinkSettings(_config.variant, _config.medium, _settings.desired); if (!profile.ok()) { return profile; }
+  const auto profile = validateLinkSettings(_config.variant, _config.medium, _config.portMirror, _settings.desired); if (!profile.ok()) { return profile; }
   if (!guideForcesSpeed && !nearEnd(options.mode) && _settings.desired.mode == LinkMode::FORCED && _settings.desired.forced.speed != options.speed) {
     return rejected("Fixture speed differs from forced profile");
   }
@@ -163,6 +164,7 @@ Status DP8382x::_startLoopback(const LoopbackOptions& options, const OperationBu
   _loopProfile.forced = {options.speed, Duplex::FULL};
   _loopProfile.crossover.pairSelection = PairSelection::MDI;
   _loopProfile.crossover.robust = !p22;
+  detail::applyPortMirror(_loopProfile, _config.portMirror);
   _result.loopback = {options.mode, options.speed, false, false, digitalRecipe(_config.variant, options.mode), 0, false};
   _setLoopStep(LoopStep::READ_BMCR);
   token = _operation.token;

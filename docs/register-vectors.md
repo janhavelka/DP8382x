@@ -143,7 +143,8 @@ Tables 8-19/23/26/28/30/43 yield independent useful extremes:
   forced 100-half/full `0x2000/0x2100`. Gigabit selection is not supported.
 - CR1 robust crossover is `0x0020` and is required for forced operation. PHYCR
   automatic is `0x8000`; manual MDI/MDIX select `0x0000/0x4000` with automatic
-  clear. CR3 port mirror combines `0x0020 | 0x0040 = 0x0060`.
+  clear. CR3 port mirror combines `0x0020 | 0x0040 = 0x0060`. A normal board
+  declares `0x0000` and a mirrored board `0x0060` under this mask.
 - CR2 odd-nibble **disable** is `0x0002`; setting it must not be exposed as
   detection enabled. Extended duplex is independent `0x0020` and opt-in.
 - PHYSTS speed bit 1 uses zero 100/one 10, unlike BMCR speed selection. Its
@@ -172,10 +173,13 @@ result; do not replace invalidity with a claimed successful zero resolution.
 
 Independent original-source review: SNLS647I tables 8-19/20/23/24/25/29/34/43 and
 IEEE Table 28B-3, recorded in the [review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-source-review.md).
-The production ten-read plan executes these literal addresses in two callbacks:
+The production eleven-read plan executes these literal addresses in two callbacks:
 `R(10), R(01), R(01), R(00), R(04), R(05), R(06), R(19)`;
-then `R(10), R(01)`. Both batches capture PHYSTS before BMSR clears its fault mirror. No production constant derives the test oracle.
+then `R(0B), R(10), R(01)`. Both batches capture PHYSTS before BMSR clears its fault mirror. No production constant derives the test oracle.
 
+- CR3 comparison is `0060` against the last verified copper profile. From `0060`,
+  the readings `0000`, `0020` and `0040` each prove a loss. `FF9F` differs only
+  outside the mask from `0000`.
 - Current/final BMSR comparison is `0024`; first/final PHYSTS comparison is
   `0011`. Cross-register link is BMSR `0004` versus PHYSTS `0001`; AN complete
   is BMSR `0020` versus PHYSTS `0010`. Resolved AN mode compares PHYSTS `0006`.

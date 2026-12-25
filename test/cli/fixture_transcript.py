@@ -103,6 +103,41 @@ class FixtureTranscript(unittest.TestCase):
             for field in ("batches", "attempted", "completed"):
                 self.assertEqual(rows[0][field], rows[8][field])
 
+    def test_port_mirror_declaration_and_verified_swaps(self):
+        # 8 is one swap alone, which this grade's grammar does not have.
+        stream = (b"session mirror\nversion\nlocal board\ncached settings\nconnection initialize none\n"
+                  b"configuration validate an 15 none auto 0\nconfiguration validate an 15 none auto 2\n"
+                  b"cached transport\n%s\n%s\ncached transport\ncached settings\nlink read\n")
+        for options, name, accepted, swaps in (((), "unspecified", (0, 2), "0"),
+                                               (("--port-mirror", "normal"), "normal", (0,), "0"),
+                                               (("--port-mirror", "mirrored"), "mirrored", (2,), "1")):
+            # The refused apply comes first. It must cost no frame and change no profile.
+            flags = accepted[-1]
+            refused = 2 - flags if name != "unspecified" else 8
+            rows = records(run(stream % (f"configuration apply an 15 none auto {refused}".encode(),
+                                         f"configuration apply an 15 none auto {0 if name == 'unspecified' else flags}".encode()),
+                               *options))
+            with self.subTest(declared=name):
+                self.assertEqual([row["port_mirror"] for row in rows[:3]], [name] * 3)
+                cached = [row for row in rows if row["cmd"] == "cached.settings"]
+                self.assertEqual((cached[0]["observed_valid"], cached[0]["observed_pair_swap"],
+                                  cached[0]["observed_polarity_swap"]), ("0", "0", "0"))
+                self.assertEqual((cached[1]["trust"], cached[1]["observed_valid"], cached[1]["observed_pair_swap"],
+                                  cached[1]["observed_polarity_swap"]), ("VERIFIED", "1", swaps, swaps))
+                validated = [row["primary"] for row in rows if row["cmd"] == "configuration.validate"]
+                self.assertEqual(validated, ["OK" if flag in accepted else "INVALID_CONFIG" for flag in (0, 2)])
+                applied = [row for row in rows if row["cmd"] == "configuration.apply"]
+                self.assertEqual((applied[0]["state"], applied[0]["primary"], applied[0]["op"]),
+                                 ("terminal", "INVALID_PARAM" if name == "unspecified" else "INVALID_CONFIG", "0"))
+                self.assertEqual((applied[-1]["state"], applied[-1]["primary"]), ("terminal", "OK"))
+                self.assertEqual(rows[-1]["primary"], "OK")
+        for flags, swaps in ((8, ("1", "0")), (16, ("0", "1"))):  # DP83822 swaps are independent.
+            row = records(run(f"connection initialize none\nconfiguration apply an 15 none auto {flags}\n"
+                              "cached settings\n".encode(), "--variant", "DP83822H", "--mii"))[-1]
+            self.assertEqual((row["trust"], row["observed_pair_swap"], row["observed_polarity_swap"]), ("VERIFIED", *swaps))
+        for bad in (("--port-mirror", "unspecified"), ("--port-mirror", "mirrored", "--variant", "DP83822IF", "--mii", "--fiber")):
+            reject_options(*bad)
+
     def test_portable_owner_has_no_native_observation(self):
         before, query, after = records(run(b"cached transport\ncached observation\ncached transport\n"))
         self.assertEqual((query["cmd"], query["primary"]), ("cached.observation", "UNSUPPORTED"))
@@ -347,7 +382,7 @@ class FixtureTranscript(unittest.TestCase):
                          ("MDIO_ERROR", "management_failure", "0"))
         self.assertEqual((stale["valid"], stale["stale"], stale["observation"], stale["resolved"]),
                          ("1", "1", "stale", "0"))
-        self.assertEqual(int(sampled["attempted"]) - int(before["attempted"]), 20)
+        self.assertEqual(int(sampled["attempted"]) - int(before["attempted"]), 22)
         self.assertEqual(int(sampled["batches"]) - int(before["batches"]), 4)
         self.assertEqual(int(after["attempted"]) - int(sampled["attempted"]), 9)
         self.assertEqual(int(after["completed"]) - int(sampled["completed"]), 8)

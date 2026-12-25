@@ -22,6 +22,7 @@ REGISTRATIONS = {
         "test_hil_runner.RunnerTests.test_compiled_fixture_and_full_identity",
         "test_hil_runner.RunnerTests.test_dp83822_compiled_identity_and_copper_replay",
         "test_hil_runner.RunnerTests.test_dp83825_restoration_requires_the_declared_clock_role",
+        "test_hil_runner.RunnerTests.test_port_mirror_expectation_binds_the_recorded_declaration",
         "test_hil_runner.RunnerTests.test_selftest_generation_matches_firmware_grade",
     ),
     "cli_hil_serial": (

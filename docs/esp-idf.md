@@ -93,21 +93,24 @@ differences in v6.1.1. A linked image does not establish physical operation.
 
 This comparison was made on 2026-12-25 between v6.1 at `fff9895c` and v6.1.1
 at `051e4c4e`. It covers the SDK functions, macros and structures that the
-adapter and both P4 examples use. In the P4 builds, they include six SDK headers
+adapter and both P4 examples use, and two SDK parts behind the EMAC and UART drivers. In the P4 builds, they include six SDK headers
 that differ: `esp_attr.h`, `esp_idf_version.h`, `spi_common.h`,
 `esp_eth_driver.h`, `esp_eth_phy.h` and `soc_caps.h`. Repeat the comparison when
 the pin changes.
 
 | SDK part | Difference in v6.1.1 | Effect here |
 | --- | --- | --- |
-| `esp_eth.c`, `esp_eth_driver.h` and `esp_eth_phy.h` | Two new commands, `ETH_CMD_S_PHY_MASTER_MODE` and `ETH_CMD_G_PHY_MASTER_MODE`, and two optional PHY members after `del`. Install, start, stop, uninstall and all other commands are the same. | The adapter leaves both members null. Both commands return `ESP_ERR_NOT_SUPPORTED`. |
+| `esp_eth.c`, `esp_eth_driver.h` and `esp_eth_phy.h` | Two new commands, `ETH_CMD_S_PHY_MASTER_MODE` and `ETH_CMD_G_PHY_MASTER_MODE`, and two optional PHY members after `del`. Install, start, stop, uninstall and all other commands are the same. Stop still calls the nonblocking `esp_timer_stop`, so upstream change `d2ed96d2` is not included. | The adapter leaves both members null. Both commands return `ESP_ERR_NOT_SUPPORTED`. |
 | EMAC driver, its P4 HAL and `esp_eth_netif_glue.c` | None | The statements in this guide about `post_attach`, link and pause publication, MAC stop, MDIO limits and the RX task apply without change. |
 | Generic IEEE 802.3 PHY base | New 1000BASE-T functions, other reset delays and names for the GBCR bits | None. The adapter does not use this base. |
 | `esp_timer` | The interrupt handler was rewritten for `CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD`. With this option, v6.1 could skip the notification of the timer task after it ran an ISR timer. v6.1.1 notifies the task whenever a task alarm is due. Without the option, the handler always notifies the task, as before. The next alarm is now always programmed after a run. | The timer fence stays valid. One task still runs all `ESP_TIMER_TASK` callbacks in series, and `esp_timer_is_active` is still true while a callback runs. `esp_timer_start_once`, `esp_timer_start_periodic`, `esp_timer_stop` and `esp_timer_delete` did not change. |
 | `esp_event` | A post takes a short spinlock. Deleting a loop waits for posts in progress, and a post to a loop under deletion returns `ESP_ERR_INVALID_STATE`. When another task unregisters a handler, it now removes the handler directly after it gets the loop mutex. | Unregistering can still wait for the longest handler of the default loop. The basic example deletes its default loop only before installation, when the adapter posts no events. |
 | `esp_netif` | With IPv6 MLD, starting the netif adds a MAC filter for the all-nodes address `33:33:00:00:00:01`. Stopping the netif removes it. | Only the basic example uses a netif. The filter takes one of the eight P4 address filters and uses the MAC multi-register mutex. It causes no MDIO traffic. |
+| P4 clock tree, `esp_clk_tree.c` and `esp_clk_tree_common.c` | Reference counting of clock gates, and derived clocks now also acquire their parent PLL. The query that sets the MDC divider is the same. | None. Both examples and the link fixture take the 50 MHz reference clock from the PHY (`EMAC_CLK_EXT_IN`), so the EMAC driver acquires no PLL. Review this code before a board generates the reference clock on the P4. |
 | UART driver | The source clock handling was reworked. The console UART keeps its own path. | None. The examples use only the console UART0. The receive, transmit and error notification code is the same. |
+| `esp_ringbuf` | Creation rejects a zero or too small size and an invalid type. | None. The UART driver creates a 1024-byte receive buffer. |
 | FreeRTOS P4 port | Another order of two steps at scheduler start, and a corrected revision check for a hardware loop workaround | None. The task, queue, semaphore and tick code is the same. |
+| `esp_attr.h`, `spi_common.h` and `esp_idf_version.h` | Another compiler check for `NONSTRING_ATTR`, a new SPI bus flag to invert data outputs, and patch number 1 | None. The adapter and the examples use none of them. |
 | P4 `soc_caps.h` | Changes to key manager, GDMA, sleep retention, USB and debug capabilities | None. `SOC_EMAC_SUPPORT_1000M` is still absent on P4. |
 
 ## Component and application boundary
@@ -222,7 +225,7 @@ on the same task at that exact point.
 | `autonego_ctrl(G_STAT)` | Installer or gated local query | Installer assigns initial true; later assigns desired mode only when valid | Null output INVALID_ARG; unknown desired/gate INVALID_STATE; ordinary failure preserves output | L |
 | `autonego_ctrl(EN/DIS)` | Exact task/CONTROL reservation for public reconciliation | Acknowledges verified matching core mode into SDK cache; no write | Mismatch/unadmitted INVALID_STATE; output assigned only on OK | L |
 | `autonego_ctrl(RESTART)` | Framework STARTING; shared core; one 3-frame BMCR batch | Command/readback; accepted/uncertain write retained; no AN wait | Core status retained internally, mapped native error; enabled assigned only on OK | L+B(3)+clock checks, within callback/start allowance under qualified bounds |
-| `get_link` | STARTING or RUNNING timer calls the core collector. Copper uses 8 then 2 frames. FX uses 4 frames. | Only a tracked, resolved UP can publish UP. Transient misses use the configured limit. Lost trust requires owner stop. | Physical observation stays separate from administrative state. Partial notifications retain receipts. | L plus B(8)+B(2) on copper or B(4) on FX, up to 5N and clock/local overhead |
+| `get_link` | STARTING or RUNNING timer calls the core collector. Copper uses 8 then 3 frames. FX uses 4 frames. | Only a tracked, resolved UP can publish UP. Transient misses use the configured limit. Lost trust or a lost port mirror requires owner stop. | Physical observation stays separate from administrative state. Partial notifications retain receipts. | L plus B(8)+B(3) on copper or B(4) on FX, up to 5N and clock/local overhead |
 | `set_link(DOWN)` | STOPPING owner/framework; no MDIO | Administrative DOWN only if last publication was UP | Unadmitted INVALID_STATE; accepted event loss separate from generic uncertainty | L+up toN, enclosed by stop deadline |
 | `set_link(UP)` | No admitted unsolicited route | None | NOT_SUPPORTED | L |
 | `reset` | Rejected; typed initialization owns resets | None | NOT_SUPPORTED | L |
@@ -295,7 +298,12 @@ If a running link observation finds a BMCR mode, negotiated copper advertisement
 or PHYCR crossover setting that contradicts the verified profile, the adapter withdraws SDK
 agreement, publishes administrative DOWN for
 a previously published UP and requires stop. A coherent physical sample can
-still report the live mode. If a later read times out, the timeout remains the
+still report the live mode. A [lost port mirror](link-observation.md#lost-port-mirror)
+has the same effect, but the owner must then stop and complete a new initialization. A
+configuration alone is refused. The core status in `linkSnapshot().lastRefreshStatus`
+is `INVALID_CONFIG/DEVICE_INVALIDATED`. The query of a DP83826I or DP83826E reports
+`AGREEMENT_LOST` instead, as it does for an observed reset.
+If a later read times out, the timeout remains the
 observation error and the settings snapshot retains the delivered contradiction.
 A delivered BMCR isolation bit also withdraws SDK
 agreement, including when a later read times out. The copper link and the
@@ -487,7 +495,9 @@ LINK supersedes that pending event, while historical errors remain retained.
 An adapter deadline forwarded by an SDK callback keeps its original portable
 deadline status; the enclosing SDK return does not relabel it as an SDK timeout.
 `retryLinkEvent` retries the event alone with a finite deadline. It never
-replays MAC UP or rebuilds DMA descriptors. During stop, a pending DISCONNECTED
+replays MAC UP or rebuilds DMA descriptors. It returns `ESP_ERR_INVALID_STATE` for an
+UP that must be withdrawn, because the owner must stop or too many
+observations failed. During stop, a pending DISCONNECTED
 is attempted before STOP, including one lost by an earlier timer poll. If the
 bounded repost fails, framework stop, the fence, STOP and actual MAC stop still
 proceed; the event error and DOWN repair remain owed in STOPPING. In this failure
@@ -551,7 +561,7 @@ returns `ESP_ERR_INVALID_STATE` for these `NOT_INITIALIZED` results.
 | Detail | Meaning at the admitted query |
 | --- | --- |
 | 1 · `BOARD_FAILED` | Shared bus admission was `FAILED_CLOSED`. The owner must stop. |
-| 2 · `AGREEMENT_LOST` | SDK reconciliation or verified PHY settings were lost before or during collection. The owner must stop. |
+| 2 · `AGREEMENT_LOST` | SDK reconciliation or verified PHY settings were lost before or during collection. The owner must stop. Initialize again if the core status shows `DEVICE_INVALIDATED`. |
 | 3 · `MODE_UNRESOLVED` | Link was up without a resolved mode outside the configured AN wait. During RUNNING this counts toward the miss limit. |
 | 4 · `STOP_REQUIRED` | Stop was already owed when the poll entered, with no prior failed observation to report. A prior failed observation keeps its code and signed detail. |
 
@@ -619,7 +629,7 @@ uncertainty at sampling and is added by admission; it is not a scheduler budget.
 The backend checks the whole batch before locking, checks again before each
 frame, and releases on every return. C22 is B(1), MMD read/write B(4), MMD RMW
 B(5), BMCR maintenance B(2), and AN restart B(3). Copper link acquisition
-uses two acquisitions and releases, B(8)+B(2). Ordinary FX observation uses
+uses two acquisitions and releases, B(8)+B(3). Ordinary FX observation uses
 B(4) and returns untracked indications. The shared mutex excludes every other
 PHY from each complete indirect or RMW sequence. A lock failure issues no frame: zero-tick contention returns BUSY; a positive
 requested wait that expires returns MDIO_TIMEOUT with native detail and counts
@@ -678,7 +688,7 @@ the original deadline and at most `maxFencePolls` attempts per acquisition.
 `N=notificationUs` covers one entire
 mediator call including actual MAC, logging, event posting and scheduling.
 `T` covers the selected public timer-service call under that same workload.
-Factory validation for either medium requires `callbackBudgetUs > B(8)+B(2)+clockLagUs+5*N`
+Factory validation for either medium requires `callbackBudgetUs > B(8)+B(3)+clockLagUs+5*N`
 and `linkPollMs*1000 >= callbackBudgetUs`, with checked 64-bit arithmetic and
 positive cleanup allowance. The remaining callback allowance must cover local
 work; a period alone does not guarantee prompt dispatch.

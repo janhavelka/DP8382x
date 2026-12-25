@@ -171,5 +171,9 @@ CABLE_BREAK and CABLE_BREAK_EEE_OFF apply the SNLA383 section 3.1 copper recipe
 after checking that the reset-strap link mode matches the verified entry profile. The latter includes 04D1=0182. A possible
 opaque write leaves cleanup owed across stop and ordinary replay. Establish
 external reset or power disposition and reinitialize before releasing traffic.
+The recipe writes the whole published CR3 word 120F, which clears both port mirror
+bits. The initialization after that disposition writes the mirror of the persistent
+profile again. The other compliance modes use the mirror from `Config::portMirror`.
+On a mirrored DP83822 the driver writes and verifies CR3 mask 0060 after HARD.
 The application measures disruption and link recovery at both endpoints.
 See the [procedure sources and limits](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/66-p22-diagnostics.md).

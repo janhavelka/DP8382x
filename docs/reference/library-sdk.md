@@ -1,15 +1,16 @@
 # Pinned ESP-IDF register, timing and ownership evidence
 
 Reviewed on **2026-10-26**, ESP-IDF **v6.1**, commit
-`fff9895c82d744c7237be8847347bdd1b07c6643`. The findings describe the pinned
-SDK. Use the exact TI datasheet for silicon limits and the [ESP-IDF guide](../esp-idf.md)
+`fff9895c82d744c7237be8847347bdd1b07c6643`. The findings, line numbers and blob
+IDs describe that release. The library now pins v6.1.1. The [comparison of both
+releases](../esp-idf.md#changes-from-esp-idf-v61-to-v611) gives the differences. Use the exact TI datasheet for silicon limits and the [ESP-IDF guide](../esp-idf.md)
 for the adapter contract. All inspected files below declare Apache-2.0. The Git
 blob IDs identify repository objects. [Evaluating evidence](README.md#evaluating-evidence)
 
 ## Current implementation decision
 
 The adapter follows the [public lifecycle route](../design-decisions.md) on
-**unmodified v6.1** with timer fencing, explicit cleanup and resource retention
+the **unmodified pinned SDK** with timer fencing, explicit cleanup and resource retention
 on failure. The [RX lifetime gate](../esp-idf.md#rx-lifetime-gate) requires
 retaining referenced resources until restart. The hidden HAL flush failure
 remains a separate observation limit.

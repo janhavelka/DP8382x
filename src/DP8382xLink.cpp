@@ -58,7 +58,7 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
     return fail(Status::Error(Err::BUSY, "Controller report fault", static_cast<int32_t>(BusyDetail::CONTROLLER_QUARANTINED)));
   }
   const bool fiber = _config.medium == Medium::FIBER;
-  if (budget.maxFrames < (fiber ? 4U : 10U)) { return fail(linkTimeout(TimeoutDetail::FRAME_BUDGET)); }
+  if (budget.maxFrames < (fiber ? 4U : 11U)) { return fail(linkTimeout(TimeoutDetail::FRAME_BUDGET)); }
   uint64_t raw = 0, upper = 0;
   _active = true; // Clock callbacks also obey the no-reentry contract.
   const auto clockStatus = _sampleTime(raw, upper);
@@ -118,7 +118,7 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   // Reserve the sum of both callback bounds before consuming the first latch.
   // _execute rechecks each actual submission against the same absolute deadline.
   const auto& bounds = _config.transport.bounds;
-  const uint64_t bound = uint64_t{2} * bounds.fixedUs + uint64_t{10} * bounds.frameUs;
+  const uint64_t bound = uint64_t{2} * bounds.fixedUs + uint64_t{11} * bounds.frameUs;
   if (upper >= budget.deadlineUs || bound >= budget.deadlineUs - upper) {
     return fail(linkTimeout(TimeoutDetail::BOUND_ADMISSION));
   }
@@ -127,16 +127,18 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   // consume the BMSR link latch and read current link. Repeat the mirror
   // before the final BMSR (SNLS647I 8-34, SNLS783A 8-35, SNLS638C 7-19,
   // SNLS505H 8-16). Keep PHYSTS ahead of ANER's page acknowledgement too.
+  // CR3 has no read side effect. It opens the second batch so that the final
+  // PHYSTS and BMSR stay last.
   constexpr uint8_t addresses[] = {cmd::REG_PHYSTS, cmd::REG_BMSR, cmd::REG_BMSR,
       cmd::REG_BMCR, cmd::REG_ANAR, cmd::REG_ALNPAR, cmd::REG_ANER, cmd::REG_PHYCR,
-      cmd::REG_PHYSTS, cmd::REG_BMSR};
-  uint16_t words[10]{};
+      cmd::REG_CR3, cmd::REG_PHYSTS, cmd::REG_BMSR};
+  uint16_t words[11]{};
   IoBudget remaining = budget;
   _evidence.lastRequested = evidenceBit(EvidenceSource::BMSR) | evidenceBit(EvidenceSource::PHYSTS) |
                             evidenceBit(EvidenceSource::ANER);
-  for (uint8_t offset = 0; offset < 10U;) {
+  for (uint8_t offset = 0; offset < 11U;) {
     MdioBatch batch;
-    batch.frameCount = offset == 0U ? uint8_t{8} : uint8_t{2};
+    batch.frameCount = offset == 0U ? uint8_t{8} : uint8_t{3};
     for (uint8_t i = 0; i < batch.frameCount; ++i) {
       batch.frames[i] = {FrameKind::READ, addresses[offset + i], 0, 0, NO_READ_INDEX};
     }
@@ -144,7 +146,8 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
                                  p22 ? Traffic::DP83822_MANAGED : Traffic::MANAGED, 32, offset == 0U ? bound : 0U);
     if (!status.ok()) { return fail(status); }
     if (!_initialized) {
-      return fail(Status::Error(Err::INVALID_CONFIG, "Reset observed during link acquisition",
+      return fail(Status::Error(Err::INVALID_CONFIG, offset == 0U ? "Reset observed during link acquisition" :
+                                "Port mirror lost, the PHY needs a new initialization",
                                 static_cast<int32_t>(ConfigDetail::DEVICE_INVALIDATED)));
     }
     for (uint8_t i = 0; i < batch.frameCount; ++i) { words[offset + i] = _transport.lastBatch.frames[i].value; }
@@ -158,8 +161,9 @@ Status DP8382x::readLinkStatus(LinkSnapshot& snapshot, const IoBudget& budget) n
   next.rawPhystsFirst = words[0];
   next.rawBmcr = words[3]; next.rawAnar = words[4]; next.rawAnlpar = words[5];
   next.rawAner = words[6]; next.rawPhycr = words[7];
-  next.rawBmsrFinal = words[9];
-  next.rawPhystsFinal = words[8];
+  next.rawCr3 = words[8];
+  next.rawPhystsFinal = words[9];
+  next.rawBmsrFinal = words[10];
   constexpr uint16_t basicMask = cmd::MASK_BMSR_LINK | cmd::MASK_BMSR_AN_COMPLETE;
   constexpr uint16_t statusMask = cmd::MASK_PHYSTS_LINK | cmd::MASK_PHYSTS_AN_COMPLETE;
   const auto agrees = [](uint16_t basic, uint16_t status) noexcept {

@@ -27,6 +27,7 @@ struct Options {
   Variant variant{Variant::DP83826I};
   Partner partner{Partner::FULL100};
   RmiiClock rmiiClock{RmiiClock::UNSPECIFIED};
+  PortMirror portMirror{PortMirror::UNSPECIFIED};
   std::optional<bool> sorFollower, rcsrFollower; // Independent physical samples, for mismatch cases.
   MacInterface interface{MacInterface::RMII};
   Medium medium{Medium::COPPER};
@@ -106,6 +107,9 @@ bool parseOptions(int argc, char** argv, Options& options) {
       else if (value == "DP83825I") options.variant = Variant::DP83825I;
       else if (value == "DP83826AE") options.variant = Variant::DP83826AE;
       else return false;
+    } else if (option == "--port-mirror") {
+      if (value != "normal" && value != "mirrored") return false;
+      options.portMirror = value == "mirrored" ? PortMirror::MIRRORED : PortMirror::NORMAL;
     } else if (option == "--rmii-role" || option == "--sor-role" || option == "--rcsr-role") {
       if (value != "leader" && value != "follower") return false;
       const bool follower = value == "follower";
@@ -131,6 +135,7 @@ bool parseOptions(int argc, char** argv, Options& options) {
   }
   const bool opticalGrade = options.variant == Variant::DP83822IF || options.variant == Variant::DP83822HF;
   if (options.medium == Medium::FIBER && (!opticalGrade || options.interface == MacInterface::RGMII)) return false;
+  if (options.medium == Medium::FIBER && options.portMirror != PortMirror::UNSPECIFIED) return false;
   if ((options.bootMedium || options.strapMedium || options.liveMedium || options.sdWired ||
        options.sdStrap || options.latchLow) && !opticalGrade) return false;
   if (options.variant == Variant::DP83825I)
@@ -562,6 +567,7 @@ public:
     if (_options.bootMedium)
       config.dp83822BootMedium = *_options.bootMedium == Medium::FIBER ? Dp83822BootMedium::FIBER : Dp83822BootMedium::COPPER;
     config.dp83822SignalDetectWired = _options.sdWired;
+    config.portMirror = _options.portMirror;
     if (isDp83822(config.variant)) config.dp83822Led1Mode = 1;
     config.phyAddress = PHY_ADDRESS;
     config.transport = {&_bus, Bus::execute, Bus::clock, {8, 4, 1}};
@@ -587,7 +593,7 @@ public:
         entry.advertisement.asymmetricPause = true;
         entry.crossover.pairSelection = PairSelection::MDIX;
         entry.crossover.robust = true;
-        entry.crossover.swapPair = entry.crossover.swapPolarity = true;
+        entry.crossover.swapPair = entry.crossover.swapPolarity = config.portMirror != PortMirror::NORMAL;
         status = _driver->startConfigure(entry, budget, token);
         for (unsigned i = 0; i < 128 && status.inProgress(); ++i) {
           status = _driver->pollOperation(token);
@@ -596,7 +602,7 @@ public:
         if (!status.ok() || !_driver->takeResult(token, result).ok() || !result.status.ok()) return false;
       }
       LinkSnapshot link{};
-      (void)_driver->readLinkStatus(link, {1000000, 10});
+      (void)_driver->readLinkStatus(link, {1000000, 11});
     }
 
     Identity identity{};
@@ -612,6 +618,7 @@ public:
     identity.medium = config.medium;
     identity.bootMedium = config.dp83822BootMedium;
     identity.signalDetectWired = config.dp83822SignalDetectWired;
+    identity.portMirror = config.portMirror;
     identity.phyAddress = config.phyAddress;
     _owner.emplace(*_driver, maintenance, this, externalDisposition, attestFeature);
     _processor.emplace();
@@ -858,7 +865,7 @@ private:
 
 int main(int argc, char** argv) {
   constexpr const char* usage =
-      "Usage: dp8382x_cli_fixture [--identity TOKEN] [--variant DP83826I|DP83826E|DP83826AI|DP83826AE|DP83825I|DP83822I|DP83822H|DP83822IF|DP83822HF] [--rmii-role leader|follower] [--sor-role leader|follower] [--rcsr-role leader|follower] [--partner down|pending|100-full|10-half] "
+      "Usage: dp8382x_cli_fixture [--identity TOKEN] [--variant DP83826I|DP83826E|DP83826AI|DP83826AE|DP83825I|DP83822I|DP83822H|DP83822IF|DP83822HF] [--rmii-role leader|follower] [--sor-role leader|follower] [--rcsr-role leader|follower] [--port-mirror normal|mirrored] [--partner down|pending|100-full|10-half] "
       "[--fail-after N] [--reboot-after N] [--partial-record] [--deny-maintenance|--no-maintenance] "
       "[--hold-reset] [--regress-after-hard] [--trace-resets] [--trace-writes] [--mii|--rgmii] [--fiber] [--boot-medium copper|fiber] [--strap-medium copper|fiber] [--live-medium copper|fiber] [--sd-wired] [--sd-strap] [--fx-latch-low] [--hold-tdr] [--tdr-drop] "
       "[--attest-features] [--campaign basic|enhanced|none] [--campaign-peer PROFILE]\n";

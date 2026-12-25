@@ -134,7 +134,12 @@ For the original I/E parts, forced mode requires one of 10/100 × half/full, rob
 automatic and manual pair policy, and an inactive advertisement of mask zero,
 pause false/false. This canonical inactive form prevents
 accidental interpretation as negotiated policy. The swap Booleans must match: both
-true select coupled CR3 port mirror, both false disable it. Extended full duplex
+true select coupled CR3 port mirror, both false disable it. On DP83822 the two
+flags are independent. The overload that also takes `Config::portMirror` runs these
+checks first. It then rejects an unknown declaration with `INVALID_CONFIG/ENUM_VALUE`.
+Swap flags that contradict `NORMAL` or `MIRRORED` return `INVALID_CONFIG/PORT_MIRROR`,
+as does either declaration on fiber. Core and native configuration use this overload.
+[Port mirror declaration](forced-settings.md#port-mirror-declaration). Extended full duplex
 is an owner opt-in with no partner-evidence preflight; forced 10 plus extension
 rejects. No Config Boolean proves the partner. Next-page NP=1 belongs only to one admitted exchange epoch; it is not a persistent Advertisement field. Source-gated operations reject before mutation.
 On DP83826 I/E and AI/AE, startInitialize writes and verifies VOD_CFG3=0x4A40
@@ -457,10 +462,10 @@ from a staged snapshot. A valid down result has
 valid=true, stale=false, linkUp=false, UNKNOWN speed/duplex,
 resolvedModeValid=false, pauseValid=false, and meaningful time/refresh status.
 
-A successful copper pass uses exactly **10 physical C22 reads**. Use the
+A successful copper pass uses exactly **11 physical C22 reads**. Use the
 [per-part ordering](link-observation.md#admission-and-acquisition), including
 PHYSTS before BMSR on the parts that clear the mirrored fault on a BMSR read.
-Reserve all ten frames and the sum of both callback bounds before the first
+Reserve all eleven frames and the sum of both callback bounds before the first
 callback under one deadline. Stop at any failure. Every destructive sample
 belongs to the collector.
 The final reads check current link/AN against the prior current BMSR/PHYSTS,
@@ -469,7 +474,10 @@ consistency check, not an atomic hardware snapshot. ANAR/ALNPAR/PHYCR pause
 evidence is usable only with a coherent full-duplex AN result and the ledger's
 exact interpretation. A detected change returns BUSY/OBSERVATION_CHANGED,
 keeps ordinary output unchanged and marks cached history stale; there is **no
-automatic retry**. The owner may request a new bounded observation. The
+automatic retry**. The owner may request a new bounded observation.
+CR3 swap bits that differ from the last verified profile return
+`INVALID_CONFIG/DEVICE_INVALIDATED`. Initialize again before the next observation.
+[Lost port mirror](link-observation.md#lost-port-mirror). The
 [FX path](#dp83822if-and-hf-optical-profiles) uses four reads and reports
 untracked optical indications.
 
@@ -492,6 +500,7 @@ the portable query to invent one or label valid link-down a failure.
 | Prior caller snapshot says UP; BMSR first `0x7849`, second `0x7849`, remaining required reads establish down | OK; replace caller snapshot with explicit valid DOWN and invalid resolution/pause. | Both low samples retained, current link-down timestamp; no MDIO health failure. |
 | First BMSR `0x7859` (latched low and fault), second read MDIO_TIMEOUT detail -37 | Caller snapshot unchanged; MDIO_TIMEOUT/-37. | Successful first full word retained, cached aggregate stale; failed destructive second read marks possible lost history. No synthetic second word. |
 | First low, second high, coherent remaining observation | Valid current UP if sufficient evidence; the first low remains historical. | Both samples retained; never claim the pair is an atomic history sample. |
+| Mirrored profile verified; CR3 reads `0x0000`, all other words unchanged | Caller snapshot unchanged; INVALID_CONFIG/DEVICE_INVALIDATED. | Cached link stale, initialization required, desired profile kept. A failure of a later read, the release or the deadline is returned instead and keeps the invalidation. |
 | ID1 `0x2000`, ID2 transport failure | No newly accepted identity; ordinary identity result unchanged. | First raw word may remain valid; decoded/accepted false. |
 | IDs `0x2000/0xA132` | DEVICE_MISMATCH/REVISION_NOT_ACCEPTED. | Both words/model ENHANCED/revision 2 retained; no suffix inference or replacement revision. |
 | PHYRCR callback fails while checking reset | MDIO error; no reset-complete claim or default zero. | Address is 0x1F, command mask 0x8000; mask 0x8000 as C22 address is rejected before callback. |
