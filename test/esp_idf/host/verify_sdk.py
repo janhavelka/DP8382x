@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
 from package_process import run_command
 
-PIN = "fff9895c82d744c7237be8847347bdd1b07c6643"
+PIN = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
 
 
 def command_text(label, command, supervised=False):

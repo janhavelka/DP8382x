@@ -1,8 +1,8 @@
 # ESP-IDF examples
 
 Build either ESP32-P4 application on Windows from the repository root with the
-pinned [side-by-side ESP-IDF v6.1 setup](../../scripts/README.md#esp-idf-builds).
-The wrapper uses `C:\esp\idf.ps1` and the SDK checkout at `C:\esp\v6.1\esp-idf`.
+pinned [side-by-side ESP-IDF v6.1.1 setup](../../scripts/README.md#esp-idf-builds).
+The wrapper uses `C:\esp\idf.ps1` and the SDK checkout at `C:\esp\v6.1.1\esp-idf`.
 Start each build in its own empty directory with the configuration stored there.
 
 ```bat

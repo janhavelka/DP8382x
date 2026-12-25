@@ -1,13 +1,13 @@
 # Pinned ESP-IDF host tests
 
 These tests compile the unmodified `esp_eth.c` and `esp_eth_netif_glue.c` from
-ESP-IDF v6.1 at `fff9895c82d744c7237be8847347bdd1b07c6643`, along with the native
+ESP-IDF v6.1.1 at `051e4c4eb20346e043cdd47bc388fde75ff8af63`, along with the native
 adapter, portable core, and selected code from the ESP32-P4 examples. Use GNU or
 Clang with C17 and C++17 support, Git, Python, CMake, and Ninja. From the repository
 root, supply the path to the exact SDK checkout:
 
 ```powershell
-cmake -S . -B build/pinned-idf -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_PINNED_IDF_TESTS=ON -DDP8382X_PINNED_IDF_PATH=C:/esp/v6.1/esp-idf
+cmake -S . -B build/pinned-idf -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_PINNED_IDF_TESTS=ON -DDP8382X_PINNED_IDF_PATH=C:/esp/v6.1.1/esp-idf
 cmake --build build/pinned-idf
 ctest --test-dir build/pinned-idf --output-on-failure --no-tests=error
 ```

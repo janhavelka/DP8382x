@@ -222,8 +222,8 @@ class IdentityTests(unittest.TestCase):
     def test_full_identity_and_version_serialize_as_stable_verified_values(self):
         for firmware in (SHA40, SHA64):
             with self.subTest(length=len(firmware)):
-                record = session(firmware=firmware, tree="clean", sdk="v6.1", baud="115200", console="uart0")
-                expected = {**EXPECT, "firmware": firmware, "tree": "clean", "sdk": "v6.1", "baud": 115200,
+                record = session(firmware=firmware, tree="clean", sdk="v6.1.1", baud="115200", console="uart0")
+                expected = {**EXPECT, "firmware": firmware, "tree": "clean", "sdk": "v6.1.1", "baud": 115200,
                             "console": "uart0", "clock": "simulated"}
                 observed = identity(record, expected)
                 self.assertEqual((observed["firmware"], observed["firmware_strength"], observed["baud"]),

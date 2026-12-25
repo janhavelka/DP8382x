@@ -32,8 +32,8 @@ If the consumer requests a version, the config requires an exact match.
 ## Native ESP-IDF component
 
 Use the source tree as an ESP-IDF component. The component manifest specifies
-`idf: "==6.1"` and target `esp32p4`. Build evidence uses v6.1 at
-`fff9895c82d744c7237be8847347bdd1b07c6643`. The
+`idf: "==6.1.1"` and target `esp32p4`. Build evidence uses v6.1.1 at
+`051e4c4eb20346e043cdd47bc388fde75ff8af63`. The
 [basic project](../examples/esp_idf/basic/CMakeLists.txt) puts the library root in
 `EXTRA_COMPONENT_DIRS` before including the SDK project file. Its
 [main component](../examples/esp_idf/basic/main/CMakeLists.txt) lists the
@@ -114,7 +114,7 @@ following in a new PowerShell session. The P4 build still uses the short work
 directory under `C:\esp`.
 
 ```powershell
-$clangd = 'C:\esp\v6.1\tools\dist\clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz'
+$clangd = 'C:\esp\v6.1.1\tools\dist\clangd-esp-21.1.3_20260408-x86_64-w64-mingw32.tar.xz'
 $pkgTemp = (New-Item -ItemType Directory -Force build/package-tool-temp).FullName
 $env:TMPDIR = $pkgTemp
 $env:TEMP = $pkgTemp
@@ -122,7 +122,7 @@ $env:TMP = $pkgTemp
 python tools/check_package.py build/DP8382x.tar.gz --sdk --windows-clangd-archive $clangd --work-dir C:\esp\build
 ```
 
-On Linux, set `IDF_PATH` to the absolute path of the installed ESP-IDF v6.1
+On Linux, set `IDF_PATH` to the absolute path of the installed ESP-IDF v6.1.1
 checkout, activate it in the build shell and use an external work directory.
 
 ```sh

@@ -29,7 +29,7 @@ NativeStatus terminalReceipt(int64_t receipt, const char* message) noexcept {
 }
 Status busy() noexcept { return Status::Error(Err::BUSY, "Native owner is unavailable", static_cast<int32_t>(BusyDetail::OWNER_ADMISSION)); }
 bool unavailableOnP4(Variant variant, MacInterface interface) noexcept {
-  // The v6.1 EMAC RGMII path requires SOC_EMAC_SUPPORT_1000M, absent on P4.
+  // The v6.1.1 EMAC RGMII path requires SOC_EMAC_SUPPORT_1000M, absent on P4.
   return isDp83822(variant) && interface == MacInterface::RGMII;
 }
 Status busDenied(bool quarantined) noexcept {

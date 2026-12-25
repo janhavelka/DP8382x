@@ -9,7 +9,7 @@
  * @mainpage DP8382x C++ API
  *
  * DP8382x provides a portable C++17 driver for selected TI Ethernet PHYs and
- * an ESP-IDF v6.1 adapter for the ESP32-P4 Ethernet MAC.
+ * an ESP-IDF v6.1.1 adapter for the ESP32-P4 Ethernet MAC.
  *
  * @section portable_api Portable driver
  *

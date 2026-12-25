@@ -98,7 +98,7 @@ and manual dispatch. The six jobs use Ubuntu 24.04.
 | Clang 18 TSan | The same selected tests and applications under the thread sanitizer. |
 | Documentation | Reference and ledger checks, original DP83822 and DP83825I PDF tables, generated version drift, Python discovery, and strict Doxygen. |
 | Package | The archive for the tested commit, the extracted portable application, and the relocated installed consumer. |
-| ESP32-P4 firmware | Pinned ESP-IDF v6.1 and RISC-V GCC 15.2.0 build the board-disabled basic and owner examples, adapter link fixture, and extracted basic example. |
+| ESP32-P4 firmware | Pinned ESP-IDF v6.1.1 and RISC-V GCC 15.2.0 build the board-disabled basic and owner examples, adapter link fixture, and extracted basic example. |
 
 To reproduce the GCC job's CTest separation, configure and build with both
 `DP8382X_BUILD_TESTS=ON` and `DP8382X_BUILD_PINNED_IDF_TESTS=ON`. Use the

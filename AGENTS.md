@@ -42,7 +42,7 @@ Use `CONTRIBUTING.md` for the maintained verification entry points and
 affected checks and `git diff --check`. The reference and ledger tools verify
 research records. Use the executing CTest suites for PHY behavior evidence.
 
-ESP-IDF v6.1 (commit fff9895c) is installed side by side in `C:\esp\v6.1`. Run
+ESP-IDF v6.1.1 (commit 051e4c4e) is installed side by side in `C:\esp\v6.1.1`. Run
 `idf.py` only through `scripts\idf.cmd` (see `scripts/README.md`), with a short
 build folder such as `C:\esp\build\<name>`. Never install ESP-IDF globally, run
 Espressif's GUI installer or set `IDF_PATH`/`IDF_TOOLS_PATH` in Windows

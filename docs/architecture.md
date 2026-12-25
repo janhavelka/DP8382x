@@ -104,8 +104,8 @@ observation routes; later restoration receives a separate token, result and budg
 takeResult can deliver evidence while the barrier remains. abandonCleanup requires
 application-established external disposition and never claims restoration.
 
-The native target is unmodified ESP-IDF v6.1 at
-`fff9895c82d744c7237be8847347bdd1b07c6643`. Use an owned esp_eth_phy_t wrapper
+The native target is unmodified ESP-IDF v6.1.1 at
+`051e4c4eb20346e043cdd47bc388fde75ff8af63`. Use an owned esp_eth_phy_t wrapper
 without the generic IEEE base. Board reset/readiness precedes install, install
 callbacks are local, and typed core initialization follows MAC setup. SDK-called
 mutators complete one no-wait terminal batch or reject in favor of the typed route.

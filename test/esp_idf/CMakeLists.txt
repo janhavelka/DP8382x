@@ -6,7 +6,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory(../.. portable)
 endif()
 
-set(DP8382X_PINNED_IDF_PATH "" CACHE PATH "Supplied unmodified ESP-IDF v6.1 checkout")
+set(DP8382X_PINNED_IDF_PATH "" CACHE PATH "Supplied unmodified ESP-IDF v6.1.1 checkout")
 if(NOT EXISTS "${DP8382X_PINNED_IDF_PATH}/components/esp_eth/src/esp_eth.c")
   message(FATAL_ERROR "Pinned driver tests require DP8382X_PINNED_IDF_PATH pointing to the actual SDK checkout")
 endif()
@@ -229,7 +229,7 @@ target_compile_options(dp8382x_owner_cli_host_tests PRIVATE -Wall -Wextra -Werro
 add_test(NAME owner_cli_integration COMMAND dp8382x_owner_cli_host_tests)
 set_tests_properties(owner_cli_integration PROPERTIES TIMEOUT 30)
 
-set(native_suites factory board_install_failures raw_routing raw_rx_retention
+set(native_suites factory board_install_failures raw_routing master_mode_ioctls raw_rx_retention
     glue_rx_retention stop_failures partial_start_fence notifications
     notification_failures lost_link_event shared_quarantine callback_bounds
     live_tuple_changes incomplete_negotiation pause_projection notification_partial_receipts

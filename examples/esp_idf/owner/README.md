@@ -6,7 +6,7 @@ A quiet cable, negotiation in progress or a policy mismatch leaves the
 application waiting. The shared CLI reports management health, configuration
 trust, observed link, session phase, generation and pending result.
 
-Build from the repository root with the pinned ESP-IDF v6.1 wrapper.
+Build from the repository root with the pinned ESP-IDF v6.1.1 wrapper.
 
 ```bat
 scripts\idf.cmd -C examples/esp_idf/owner -B C:\esp\build\dp8382x-p47-owner set-target esp32p4 build

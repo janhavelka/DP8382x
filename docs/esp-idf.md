@@ -55,7 +55,7 @@ bounds are application policy, not measured PHY or scheduling guarantees.
 
 The basic example independently reads the EMAC address before attaching
 the glue and compares it with the attached netif before starting. ESP-IDF
-v6.1 discards both the address-read and netif-set return values inside
+v6.1.1 discards both the address-read and netif-set return values inside
 `esp_eth_post_attach`. A mismatch or unavailable readback stops startup.
 The example keeps the delivered operation result in static storage and
 configures a 16 KiB main task. It services a negotiating link through the
@@ -70,7 +70,7 @@ link/profile and IP evidence. It does not infer reachability from DHCP.
 After install, the native RX lifetime gate retains glue, netif, driver, MAC,
 PHY, handlers and static callback context until restart. A failed attach may
 already have published the netif RX pointer. Before install, only locally
-created resources are released; ESP-IDF v6.1 does not support `esp_netif_deinit`
+created resources are released; ESP-IDF v6.1.1 does not support `esp_netif_deinit`
 after lwIP init. An event handler does no blocking work and cannot wait for its
 own unregister. Glue deletion has no independent deadline, as unregister can
 wait for the longest default-loop handler. The first primary and cleanup
@@ -78,7 +78,7 @@ errors stay separate from the native lifecycle journal.
 
 The native adapter in [Phy.h](../include/DP8382x/esp_idf/Phy.h) uses the existing
 C++17 core through the public `esp_eth_phy_t` interface. Its baseline is
-**ESP-IDF v6.1, commit `fff9895c82d744c7237be8847347bdd1b07c6643`, ESP32-P4**.
+**ESP-IDF v6.1.1, commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`, ESP32-P4**.
 The component metadata selects that release and target. This is a selected
 integration baseline, not a tested range of SDK releases or MACs. Executing
 results and remaining gates belong to the [prompt 39 report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-esp-idf-link-bounds.md)
@@ -86,7 +86,29 @@ and [2026-11-18 corrections](https://github.com/janhavelka/DP8382x/blob/fdf78f97
 followed by the [second-round review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-round2-2026-11-18.md)
 and [third-round corrections](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-round3-2026-11-18.md);
 the [source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-native-source-audit.md) records
-the inspected inputs. A linked image does not establish physical operation.
+the inspected inputs. Those records used v6.1. The next section gives the
+differences in v6.1.1. A linked image does not establish physical operation.
+
+## Changes from ESP-IDF v6.1 to v6.1.1
+
+This comparison was made on 2026-12-25 between v6.1 at `fff9895c` and v6.1.1
+at `051e4c4e`. It covers the SDK functions, macros and structures that the
+adapter and both P4 examples use. In the P4 builds, they include six SDK headers
+that differ: `esp_attr.h`, `esp_idf_version.h`, `spi_common.h`,
+`esp_eth_driver.h`, `esp_eth_phy.h` and `soc_caps.h`. Repeat the comparison when
+the pin changes.
+
+| SDK part | Difference in v6.1.1 | Effect here |
+| --- | --- | --- |
+| `esp_eth.c`, `esp_eth_driver.h` and `esp_eth_phy.h` | Two new commands, `ETH_CMD_S_PHY_MASTER_MODE` and `ETH_CMD_G_PHY_MASTER_MODE`, and two optional PHY members after `del`. Install, start, stop, uninstall and all other commands are the same. | The adapter leaves both members null. Both commands return `ESP_ERR_NOT_SUPPORTED`. |
+| EMAC driver, its P4 HAL and `esp_eth_netif_glue.c` | None | The statements in this guide about `post_attach`, link and pause publication, MAC stop, MDIO limits and the RX task apply without change. |
+| Generic IEEE 802.3 PHY base | New 1000BASE-T functions, other reset delays and names for the GBCR bits | None. The adapter does not use this base. |
+| `esp_timer` | The interrupt handler was rewritten for `CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD`. With this option, v6.1 could skip the notification of the timer task after it ran an ISR timer. v6.1.1 notifies the task whenever a task alarm is due. Without the option, the handler always notifies the task, as before. The next alarm is now always programmed after a run. | The timer fence stays valid. One task still runs all `ESP_TIMER_TASK` callbacks in series, and `esp_timer_is_active` is still true while a callback runs. `esp_timer_start_once`, `esp_timer_start_periodic`, `esp_timer_stop` and `esp_timer_delete` did not change. |
+| `esp_event` | A post takes a short spinlock. Deleting a loop waits for posts in progress, and a post to a loop under deletion returns `ESP_ERR_INVALID_STATE`. When another task unregisters a handler, it now removes the handler directly after it gets the loop mutex. | Unregistering can still wait for the longest handler of the default loop. The basic example deletes its default loop only before installation, when the adapter posts no events. |
+| `esp_netif` | With IPv6 MLD, starting the netif adds a MAC filter for the all-nodes address `33:33:00:00:00:01`. Stopping the netif removes it. | Only the basic example uses a netif. The filter takes one of the eight P4 address filters and uses the MAC multi-register mutex. It causes no MDIO traffic. |
+| UART driver | The source clock handling was reworked. The console UART keeps its own path. | None. The examples use only the console UART0. The receive, transmit and error notification code is the same. |
+| FreeRTOS P4 port | Another order of two steps at scheduler start, and a corrected revision check for a hardware loop workaround | None. The task, queue, semaphore and tick code is the same. |
+| P4 `soc_caps.h` | Changes to key manager, GDMA, sleep retention, USB and debug capabilities | None. `SOC_EMAC_SUPPORT_1000M` is still absent on P4. |
 
 ## Component and application boundary
 
@@ -162,7 +184,7 @@ SDK INVALID_STATE alone does not distinguish owner admission from lost proof.
 MAC/event errors in the native lifecycle journal do not count as core MDIO health
 transactions.
 
-All 17 members of the pinned public vtable are accounted for below. Calls are
+All 19 members of the pinned public vtable are accounted for below. Calls are
 synchronous; input/output pointers are borrowed only until return. The installed
 PHY, mediator and MAC have the retained lifetime described below. `L` means
 bounded local processing; gate waits are described below. `B(n)`, `N` and `T` are the
@@ -212,6 +234,7 @@ on the same task at that exact point.
 | `set_speed` | Exact task/CONTROL SPEED reservation; no transaction | Acknowledges verified forced 10/100; SDK link cache changes only on notification | Illegal enum INVALID_ARG; mismatch/unadmitted INVALID_STATE | L |
 | `set_duplex` | Exact task/CONTROL DUPLEX reservation; no transaction | Acknowledges verified forced half/full; no link-cache publication | Illegal enum INVALID_ARG; mismatch/unadmitted INVALID_STATE | L |
 | `custom_ioctl` | Null optional PHY entry | No PHY callback | Commands >=0x1FFF fall through to the P4 MAC custom handler, which returns INVALID_ARG for that range | MAC custom dispatch only |
+| `set_master_mode`, `get_master_mode` | Null optional PHY entries for 1000BASE-T | None | The SDK returns NOT_SUPPORTED before its stopped check and leaves the caller's Boolean unchanged. A null data pointer returns INVALID_ARG. | None; no PHY callback |
 | `del` | Never-installed idle owner only; local core end and timer delete | Deletes adapter/gate/fence, never borrowed MAC/bus | Installed/active/fence-live INVALID_STATE; actual timer error retained by return; OK destroys pointer | L+T; no installed destruction bound is claimed |
 
 Mandatory `read_phy_reg`/`write_phy_reg` config hooks are outside this vtable.
@@ -584,11 +607,11 @@ The HAL FIFO-flush timeout hidden by the SDK remains a separate observation limi
 
 ## Timing declarations
 
-The exact supported SDK is v6.1 `fff9895c`, P4 with the actual RMII MAC in the
+The exact supported SDK is v6.1.1 `051e4c4e`, P4 with the actual RMII MAC in the
 linked fixture. No other SDK range, RGMII timing or generic MAC wall bound is
 qualified. `pinnedP4Mac` is the factory caller's attestation of that actual MAC,
 not a result inferred from an error code. The host instrumented MAC tests the
-other policy separately. Sources and line anchors are in the [fresh audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-native-source-audit.md).
+other policy separately. Sources and v6.1 line anchors are in the [source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-native-source-audit.md).
 
 Define `B(n)=fixedUs+n*frameUs` for one complete n-frame batch, including its
 controller acquisition, execution and release. `clockLagUs` bounds timestamp
@@ -767,7 +790,7 @@ The opt-in host target compiles actual supplied `esp_eth.c` and
 MACs. Configure it with GNU or Clang and the pinned SDK path:
 
 ```sh
-cmake -S . -B build/idf-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_PINNED_IDF_TESTS=ON -DDP8382X_PINNED_IDF_PATH=C:/esp/v6.1/esp-idf
+cmake -S . -B build/idf-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DDP8382X_BUILD_PINNED_IDF_TESTS=ON -DDP8382X_PINNED_IDF_PATH=C:/esp/v6.1.1/esp-idf
 cmake --build build/idf-host
 ctest --test-dir build/idf-host --output-on-failure --no-tests=error
 ```

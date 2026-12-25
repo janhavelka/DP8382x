@@ -5,7 +5,7 @@
 DP8382x is a portable C++17 driver for selected Texas Instruments 10/100
 Ethernet PHYs. The core uses application-supplied MDIO and clock callbacks.
 The native adapter integrates the same driver with the ESP32-P4 Ethernet MAC
-on ESP-IDF 6.1.
+on ESP-IDF 6.1.1.
 
 The library is **unreleased**. Host tests, CMake consumers, and ESP32-P4
 firmware links verify the supported software paths. Physical qualification is

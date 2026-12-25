@@ -544,6 +544,56 @@ void rawRouting() {
     assert(Host::isLive(f.handle) && f.mac.alive);
 }
 
+void masterModeIoctls() {
+    // These PHYs have no 1000BASE-T. Both optional members stay null, so the
+    // SDK rejects its commands before any adapter callback or FSM check.
+    Host::reset(); Fixture f; f.install();
+    const auto* const phy = f.owner->nativePhy();
+    assert(!phy->set_master_mode && !phy->get_master_mode);
+    const auto rejectBoth = [&] {
+        const auto registers = f.mac.registers;
+        const auto extended = f.mac.extended;
+        const auto before = f.journal();
+        SdkStateSnapshot sdkBefore;
+        SettingsSnapshot settingsBefore;
+        LinkSnapshot linkBefore;
+        assert(f.owner->sdkStateSnapshot(sdkBefore).ok() && f.owner->settingsSnapshot(settingsBefore).ok());
+        assert(f.owner->linkSnapshot(linkBefore).ok());
+        const auto frames = f.mac.frames.size();
+        const auto calls = Host::state().calls.size();
+        const auto events = Host::state().events.size();
+        const auto locks = Host::state().semaphoreEvents.size();
+        for (const bool initial : {false, true}) {
+            bool master = initial;
+            assert(esp_eth_ioctl(f.handle, ETH_CMD_S_PHY_MASTER_MODE, &master) == ESP_ERR_NOT_SUPPORTED && master == initial);
+            assert(esp_eth_ioctl(f.handle, ETH_CMD_G_PHY_MASTER_MODE, &master) == ESP_ERR_NOT_SUPPORTED && master == initial);
+        }
+        assert(f.mac.frames.size() == frames && Host::state().calls.size() == calls);
+        assert(Host::state().events.size() == events && Host::state().semaphoreEvents.size() == locks);
+        assert(f.mac.registers == registers && f.mac.extended == extended);
+        const auto after = f.journal();
+        assert(after.phase == before.phase && after.sequence == before.sequence && after.stage == before.stage);
+        assert(after.firstError.ok() == before.firstError.ok() && after.cleanupError.ok() == before.cleanupError.ok());
+        assert(after.publishedTuple.up == before.publishedTuple.up && after.stopRequired == before.stopRequired);
+        SdkStateSnapshot sdkAfter;
+        SettingsSnapshot settingsAfter;
+        LinkSnapshot linkAfter;
+        assert(f.owner->sdkStateSnapshot(sdkAfter).ok() && f.owner->settingsSnapshot(settingsAfter).ok());
+        assert(f.owner->linkSnapshot(linkAfter).ok());
+        assert(sdkAfter.reconciled == sdkBefore.reconciled && sdkAfter.cacheValid == sdkBefore.cacheValid);
+        assert(settingsAfter.trust == settingsBefore.trust);
+        assert(linkAfter.observations == linkBefore.observations && linkAfter.observedAtUs == linkBefore.observedAtUs);
+    };
+    rejectBoth(); // Installed, before initialization.
+    f.initialize();
+    rejectBoth(); // Reconciled and stopped.
+    assert(f.start() == ESP_OK && f.journal().phase == Phase::RUNNING);
+    rejectBoth(); // Running: a null member wins over the SDK's stopped check.
+    assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
+    rejectBoth();
+    assert(f.start() == ESP_OK);
+    assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
+}
 void assertFailedOperation(Fixture& f, OperationToken token, OperationKind kind, Err expected,
                            int32_t detail, BusAdmission reserved, OperationResult& result) {
     OperationSnapshot pending;
@@ -4057,6 +4107,7 @@ int main(int argc, char** argv) {
     if (suite == "factory") factory();
     else if (suite == "board_install_failures") boardAndInstallFailures();
     else if (suite == "raw_routing") rawRouting();
+    else if (suite == "master_mode_ioctls") masterModeIoctls();
     else if (suite == "initialize_failures") initializeFailures();
     else if (suite == "configuration_failures") configurationFailures();
     else if (suite == "raw_rx_retention") retainedRx(false);

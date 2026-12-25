@@ -25,8 +25,8 @@ schematic and the firmware configuration before flashing.
 
 ESP32-P4 EMAC IO_MUX restricts the pads available for each RMII data/clock
 signal; they are not arbitrary GPIO-matrix choices. The selected mapping is
-listed in the pinned v6.1
-[emac_periph.c](https://github.com/espressif/esp-idf/blob/fff9895c82d744c7237be8847347bdd1b07c6643/components/esp_hal_emac/esp32p4/emac_periph.c).
+listed in the pinned v6.1.1
+[emac_periph.c](https://github.com/espressif/esp-idf/blob/051e4c4eb20346e043cdd47bc388fde75ff8af63/components/esp_hal_emac/esp32p4/emac_periph.c).
 MDC and MDIO use the separate management-signal routing. A legal SDK mapping
 still needs confirmation against the final board netlist.
 

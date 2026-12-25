@@ -33,7 +33,7 @@ published.
   forced link settings, interrupt and counter collection, and typed diagnostics
   and controls. Available loopback, BIST, TDR, EEE, wake, pin, clock, and power
   operations vary by device and interface. [Feature coverage](docs/feature-coverage.md)
-- Native ESP-IDF 6.1 adapter for the ESP32-P4 Ethernet MAC on supported MII and
+- Native ESP-IDF 6.1.1 adapter for the ESP32-P4 Ethernet MAC on supported MII and
   RMII profiles. Includes basic Ethernet/DHCP and raw frame ownership examples
   with a shared maintenance console. [ESP-IDF examples](examples/esp_idf/README.md)
 - Portable CMake source and installed-package consumption through

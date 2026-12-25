@@ -39,9 +39,10 @@ application repair. Core local end/bind cannot clear shared quarantine.
 
 ## 2. SDK baseline and owned PHY wrapper
 
-Use unmodified ESP-IDF v6.1 at
-`fff9895c82d744c7237be8847347bdd1b07c6643`. Re-audit the public route below whenever
-the pin changes. No SDK support range is implied by this source selection.
+Use unmodified ESP-IDF v6.1.1 at
+`051e4c4eb20346e043cdd47bc388fde75ff8af63`. Re-audit the public route below whenever
+the pin changes. The [last comparison](esp-idf.md#changes-from-esp-idf-v61-to-v611)
+lists the differences from v6.1. No SDK support range is implied by this source selection.
 
 Use `struct PhyHandle { esp_eth_phy_t phy; Phy* owner; };`, recover by a checked
 first-member cast and one layout static_assert. Do not include the generic PHY
@@ -61,6 +62,7 @@ the identical address only; retarget by deletion and recreation.
 | raw mediator register hooks | Unconditional ESP_ERR_NOT_SUPPORTED with zero MAC frames |
 | del | Owned deletion only after completed resource/callback disposition |
 | custom_ioctl | Null; typed owner requests expose extensions |
+| set_master_mode, get_master_mode | Null; no 1000BASE-T, so the SDK returns ESP_ERR_NOT_SUPPORTED |
 
 The native owner implements AN/forced configuration, NONE/PCS/HARD/RESTART,
 core polling/result delivery, stopped policy-checked raw access and explicit discovery (up to 64
@@ -274,7 +276,7 @@ Its 100 ms multi-register MAC mutex is not the bus lock. These are not wall-cloc
 or EtherCAT real-time guarantees; adapters must prove or report missing bounds.
 Use high-resolution elapsed checks and completion upper bounds, not floor-rounded
 RTOS delays. The [native conformance table](esp-idf.md#local-entry-and-framework-callbacks)
-accounts for all 17 vtable entries; the [timing table](esp-idf.md#timing-declarations)
+accounts for all 19 vtable entries; the [timing table](esp-idf.md#timing-declarations)
 keeps the native_wall_time workload-qualification gate explicit.
 
 Current board record after the 2026-10-27 re-pin: MDC40, MDIO39, RESET54,

@@ -1,5 +1,5 @@
 /// @file Phy.h
-/// @brief Native ESP-IDF v6.1 owner, terminal MAC transport and retained lifecycle.
+/// @brief Native ESP-IDF v6.1.1 owner, terminal MAC transport and retained lifecycle.
 #pragma once
 
 #include <DP8382x/DP8382x.h>

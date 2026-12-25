@@ -31,7 +31,7 @@ class VersionToolTests(unittest.TestCase):
         self.cmake = self.root / "CMakeLists.txt"
         self.component = self.root / "idf_component.yml"
         self.cmake.write_bytes(b'  project(DP8382x LANGUAGES CXX)\n# keep this line\n')
-        self.component.write_bytes(b'description: "Fixture"\ndependencies:\n  idf: "==6.1"\n')
+        self.component.write_bytes(b'description: "Fixture"\ndependencies:\n  idf: "==6.1.1"\n')
         self.metadata = {
             "name": "DP8382x",
             "version": "0.1.0",
@@ -223,7 +223,7 @@ inline constexpr char VERSION_STRING[] = "0.1.0";
         self.assertEqual(self.cmake.read_bytes(),
                          b'  project(DP8382x VERSION 0.1.0 LANGUAGES CXX)\n# keep this line\n')
         self.assertEqual(self.component.read_bytes(),
-                         b'version: "0.1.0"\ndescription: "Fixture"\ndependencies:\n  idf: "==6.1"\n')
+                         b'version: "0.1.0"\ndescription: "Fixture"\ndependencies:\n  idf: "==6.1.1"\n')
         self.write_metadata(dict(self.metadata, version="2.3.4"))
         self.assertEqual(self.run_tool("sync"), 0)
         for path in (self.cmake, self.component):

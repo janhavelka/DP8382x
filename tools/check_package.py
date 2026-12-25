@@ -33,8 +33,8 @@ MAX_EXPANDED = 8 * 1024 * 1024
 MAX_MEMBERS = 512
 BLOCK = tarfile.BLOCKSIZE
 ZERO_BLOCK = bytes(BLOCK)
-SDK_REVISION = "fff9895c82d744c7237be8847347bdd1b07c6643"
-SDK_CHECKOUT = Path("C:/esp/v6.1/esp-idf")
+SDK_REVISION = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
+SDK_CHECKOUT = Path("C:/esp/v6.1.1/esp-idf")
 # Win64 esp-clangd archive in tools/tools.json at SDK_REVISION.
 CLANGD_ARCHIVE_SIZE = 14144936
 CLANGD_ARCHIVE_SHA256 = "1a91c04bb570e0740eede529b20c98c2dd0be6750eb7d91a7226e19f3d88d490"
@@ -391,7 +391,7 @@ def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path) ->
     paths = description.get("build_component_paths")
     if not isinstance(paths, list):
         raise ValueError("invalid SDK build_component_paths")
-    # v6.1 project.cmake appends the test component list, even when it is empty.
+    # v6.1.1 project.cmake appends the test component list, even when it is empty.
     components = set()
     for value in (paths[:-1] if paths[-1:] == [""] else paths):
         if not isinstance(value, str) or not Path(value).is_absolute():
@@ -502,7 +502,7 @@ def check_sdk_images(output: Path) -> tuple[int, str, str]:
             elf_digest.update(block)
 
     with binary.open("rb") as image:
-        # ESP-IDF v6.1 esp_app_format.h and esp_app_desc.h. The first segment
+        # ESP-IDF v6.1.1 esp_app_format.h and esp_app_desc.h. The first segment
         # starts after the 24-byte image header and its 8-byte segment header.
         header = image.read(32)
         desc = image.read(256)
@@ -517,7 +517,7 @@ def check_sdk_images(output: Path) -> tuple[int, str, str]:
         if desc[144:176] != elf_digest.digest():
             raise ValueError("application image and ELF SHA-256 differ")
 
-        # ESP-IDF v6.1 esp_image_format.c starts the ROM checksum at 0xef.
+        # ESP-IDF v6.1.1 esp_image_format.c starts the ROM checksum at 0xef.
         # Only segment payload contributes to XOR. Headers and alignment bytes
         # are covered by the SHA-256 trailer along with the payload and checksum.
         image_digest = hashlib.sha256(header + desc)

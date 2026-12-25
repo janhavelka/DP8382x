@@ -1,6 +1,6 @@
 # ESP32-P4 ordinary Ethernet example
 
-This is a native ESP-IDF v6.1 application using the real ESP32-P4 MAC, the
+This is a native ESP-IDF v6.1.1 application using the real ESP32-P4 MAC, the
 DP8382x native PHY owner and `esp_netif` DHCP. It starts with a 100/full-only
 advertisement, reports the resolved link separately from DHCP, and makes one
 explicit stop/start cycle. The default cycle runs for 10 seconds, stops for
@@ -172,7 +172,7 @@ A quarantined bus may still hold its mutex, which is then retained. A null SDK
 factory result reports no cause, so it is recorded by stage, not as an
 invented SDK error code. The failed-start cleanup allowance is set to 500 ms,
 above the 101 ms notification allowance needed to withdraw an accepted UP. `esp_netif_init` is
-process-wide and IDF v6.1 cannot deinitialize its lwIP thread; the example does
+process-wide and IDF v6.1.1 cannot deinitialize its lwIP thread; the example does
 not claim to own or delete it. After installation, `native_rx_quiescence` keeps
 driver, glue, netif, MAC, PHY, handlers and static context alive until system
 restart, including failures after attachment. `esp_netif_attach` can publish

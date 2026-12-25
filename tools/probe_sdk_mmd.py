@@ -19,7 +19,7 @@ else:
     from package_process import run_command
 
 
-HEADER_BLOB = "e9091f63a39ac1861bb043b5f25373cbb0d749f0"
+HEADER_BLOB = "a600daa2ab39126465f2614feaf5be940be0c488"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -27,7 +27,7 @@ def main() -> int:
     """Verify the canonical SDK header, compile the C11 vectors and require their summary."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sdk_header", type=Path,
-                        help="v6.1 eth_phy_802_3_regs.h at the documented commit")
+                        help="v6.1.1 eth_phy_802_3_regs.h at the documented commit")
     parser.add_argument("--compiler", default="gcc", help="GCC-compatible C compiler")
     args = parser.parse_args()
     try:

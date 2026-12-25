@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: espressif/esp-idf
-          ref: fff9895c82d744c7237be8847347bdd1b07c6643
+          ref: 051e4c4eb20346e043cdd47bc388fde75ff8af63
           path: esp-idf
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -166,7 +166,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: espressif/esp-idf
-          ref: fff9895c82d744c7237be8847347bdd1b07c6643
+          ref: 051e4c4eb20346e043cdd47bc388fde75ff8af63
           path: esp-idf
           submodules: recursive
           persist-credentials: false
@@ -178,13 +178,13 @@ jobs:
           IDF_TOOLS_PATH: ${{ runner.temp }}/idf-tools
         run: |
           sdk="$GITHUB_WORKSPACE/esp-idf"
-          test "$(git -C "$sdk" rev-parse HEAD)" = fff9895c82d744c7237be8847347bdd1b07c6643
+          test "$(git -C "$sdk" rev-parse HEAD)" = 051e4c4eb20346e043cdd47bc388fde75ff8af63
           python tools/package_process.py --timeout 30 --output-limit 65536 git --no-optional-locks -C "$sdk" diff --exit-code --name-status --ignore-submodules=untracked HEAD --
           mkdir -p "$IDF_TOOLS_PATH"
           constraints="$IDF_TOOLS_PATH/espidf.constraints.v6.1.txt"
           # A fresh copy selects the SDK installer's normal one-day cache path.
           install -m 0644 .github/ci/espidf.constraints.v6.1.txt "$constraints"
-          checksum="192e8c82a7890164a4e8fe6fafe8423a47f6042c84b5f6a500a003640ae4d32b  $constraints"
+          checksum="f7932b6e5b8b35823147425ae2812dffbf4be4658c021990d79fc58490e847aa  $constraints"
           echo "$checksum" | sha256sum --check --strict
           echo 'esptool==5.6.0' > "$RUNNER_TEMP/esptool-constraint.txt"
           IDF_MIRROR_PREFIX_MAP="^https://dl[.]espressif[.]com/dl/esp-idf$,file://$GITHUB_WORKSPACE/source/.github/ci" \
