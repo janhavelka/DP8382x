@@ -49,10 +49,11 @@ Read [ESP-IDF adapter](../esp-idf.md), the
    If one of the first two is not proven for S31, split the flag and leave that part
    off. If the third is not proven, the owner example refuses to send on S31 without
    calling the SDK, and a test shows it.
-2. **Name.** Rename `pinnedP4Mac` to `pinnedEspMac` everywhere. Describe it as
-   the pinned SDK's internal EMAC on ESP32-P4 or ESP32-S31, with both behaviors.
-   Do not derive it from the target macro: a caller may still pass another MAC.
-   Keep the tests that inject both failures with the flag on and off.
+2. **Name.** If both behaviors hold on both targets, rename `pinnedP4Mac` to
+   `pinnedEspMac` everywhere and document the two guarantees. Otherwise use the
+   separate declarations from step 1 and test each independently. The caller
+   must opt in because it may supply another MAC on either target. Keep the
+   tests that inject both failures with the relevant declaration on and off.
 3. **RGMII.** Keep refusing it on both targets, before allocation, clock reads
    or MDIO. Rename the helper and use one message without a chip name: "Native
    adapter does not support RGMII". Explain in the guide that P4 has no RGMII and
@@ -61,21 +62,26 @@ Read [ESP-IDF adapter](../esp-idf.md), the
    in the guide that no S31 MII image has been linked or tested.
 5. **Component and instructions.** Add `esp32s31` to `targets` and correct the
    description. Extend the supported scope in this repository's AGENTS.md, README,
-   CONTRIBUTING and variants to ESP32-S31 over RMII, linked but not measured.
+   CONTRIBUTING, architecture and variants to ESP32-S31 over RMII, linked but
+   unmeasured. Update the SDK and hosted CI instructions in `scripts/README.md`
+   and `test/README.md`, including job and artifact expectations.
 6. **Link fixture.** Set the interface, clock direction, clock pad, data pads,
    MDC, MDIO and reset explicitly for each target. Take both pin sets from the
-   table in [prompt 85](85-board-profiles.md#known-facts), which also replaces the
-   old P4 pins of the fixture. If the board projects have changed since, correct the
-   table, record the new revision and use the new values. Reject any other target in CMake. Keep the SDK
-   default for the DMA burst and keep the execution guard closed. Correct the
-   guide's text about IF and HF.
+   table in [prompt 85](85-board-profiles.md#known-facts), following its board
+   revision checks now. Update that table if the committed wiring has changed.
+   Leave example migration for 85. Reject any other target in CMake. Keep
+   the SDK default for the DMA burst and keep the execution guard closed.
+   Correct the guide's text about IF and HF.
 7. **Other P4 assumptions.** Search `src/esp_idf`, `include/DP8382x/esp_idf` and
    the shared example code for `P4`, `ESP32P4` and `SOC_`. Remove or correct what
    is no longer true.
 8. **CI.** Add an S31 firmware job, or a matrix entry, that installs only the S31
    tools and links `adapter_link` for DP83826I, DP83825I, DP83822I and DP83822IF.
    Check the chip name and ID, and put the target in the artifact name. The P4 job
-   keeps its examples, fixture and archive check. Prompt 85 adds the S31 examples.
+   keeps its examples, default DP83826E fixture and archive check. Also link
+   the four listed parts on P4 locally or in CI. Use a separate build
+   directory and `SDKCONFIG` for each target and part. Prompt 85 adds the
+   S31 examples.
 9. **Manifest check.** For each target, configure `adapter_link` in one isolated
    copy with the component manager enabled and no lock file, `sdkconfig` or
    `managed_components`. It must succeed. Then remove that installed target from the
@@ -89,7 +95,8 @@ Read [ESP-IDF adapter](../esp-idf.md), the
 - A test compares every pad, the interface and the clock direction of both
   fixtures with literal expected values. It fails if S31 keeps RGMII or a default
   management pin.
-- Host suites pass, including RGMII refusal with either value of `pinnedEspMac`.
+- Portable and pinned host suites pass, including RGMII refusal with and
+  without the MAC guarantees selected in steps 1 and 2.
 - The guides state what is linked on S31 and what is unmeasured: RMII timing and
   levels, clock margin, sustained traffic, and MAC behavior when a PHY reset
   stops the 50 MHz clock.

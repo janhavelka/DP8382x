@@ -66,5 +66,7 @@ Do not tag a release or edit a consumer repository.
   negative tests fail with the expected message.
 - README, AGENTS.md, qualification and variants agree on targets, SDK release and
   evidence.
-- All CI jobs pass on the final commit. The handoff names that commit as the one
-  to pin, and lists the open hardware cases.
+- All CI jobs pass on the final pushed commit, including the queue update.
+  The handoff outside Git names that exact commit to pin, links its CI run
+  and lists the open hardware cases. Do not make a further commit to record
+  its own SHA.

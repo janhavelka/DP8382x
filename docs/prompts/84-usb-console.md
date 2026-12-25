@@ -18,7 +18,8 @@ Read the [CLI](../cli.md), the [runner guide](../hil-runner.md) and the
   GPIO59 at its expansion header.
 - `Dp8382xUartConsole.cpp` is the only console backend. It refuses to compile for
   any other console, and both examples report `uart0`.
-- The runner already accepts `usb-serial-jtag` with baud 0.
+- The [hardware test runner](../../tools/dp8382x_hil_runner.py) already accepts
+  `usb-serial-jtag` with baud 0. Exercise it with offline inputs only.
 
 ## Work
 
@@ -47,7 +48,9 @@ Read the [CLI](../cli.md), the [runner guide](../hil-runner.md) and the
 - The host tests of the UART console also run against the USB backend, with fakes for
   a missing host, a stalled host, a reconnect in the middle of a line, an overrun
   and a failed start.
-- `basic` and `owner` link for `esp32p4` with each console. The linked image contains
-  only the selected backend.
+- `basic` and `owner` link for `esp32p4` with each console. Use isolated build
+  directories and `SDKCONFIG` files with the board gates closed. Verify the
+  effective selection and that only the selected example backend is linked.
+  Keep UART0 builds off the P4X board.
 - The runner's offline tests pass for both console names.
 - All CI jobs pass on the pushed commit.

@@ -13,21 +13,29 @@ Read the [board notes](../esp32p4-board.md), the
 
 ## Known facts
 
-The board projects are the source for wiring. Both are read-only here and still
-change. Read them again and record the revision you used. Values read on
-2026-12-25:
+For both 82 and 85, read the board repositories under `../EasyEDA/` from the
+driver checkout. Check each Git HEAD and compare the committed sources with
+local edits. Record the revision used and refresh the table, fixture and
+literal expectations together when committed wiring changes. Keep both
+repositories read-only. These values come from the commits on 2026-12-25.
 
-| Signal | P4X, `ESP32P4X-EasyEDA-PCB` at `753fddd` | S31, `ESP32S31-EasyEDA-PCB` at `ecbf4e3` |
+| Signal | P4X, `ESP32P4X-EasyEDA-PCB` at `e870da7` | S31, `ESP32S31-EasyEDA-PCB` at `458c67a` |
 | --- | --- | --- |
-| Source in that repository | `docs/ethernet-mcu.md`, `docs/firmware-pin-rules.md` | `docs/pin-plan.md`, `docs/firmware-notes.md` |
-| MDC / MDIO | 54 / 0 | 11 / 10 |
+| Source in that repository | `docs/ethernet-mcu.md`, `docs/firmware-pin-rules.md` | `docs/pin-plan.csv`, `docs/pin-plan.md`, `docs/firmware-notes.md` |
+| MDC / MDIO | 54 / 0 | 4 / 10 |
 | RMII reference clock input | 50 | 13 |
 | TX_EN, TXD0, TXD1 | 49, 41, 42 | 12, 8, 9 |
 | CRS_DV, RXD0, RXD1 | 51, 52, 53 | 15, 19, 18 |
-| PHY reset, active low | 39 | 1 |
-| PHY interrupt pin | 48 | 4 |
+| PHY reset, active low | 39 | 5 |
+| PHY interrupt pin | 48 | 1 |
 | Console | USB Serial/JTAG | USB Serial/JTAG |
 | PHY and wiring | DP83826IRHBR, mirrored | DP83826IRHBR, mirrored |
+
+S31 revision `458c67a` moved card detect to GPIO11 and PHY_INT_N to GPIO1.
+The earlier assignment would drive both pins as MDC and reset. Reject that
+assignment in the tests. If local edits disagree with the committed sources,
+use one consistent committed revision for link tests, record the conflict
+in qualification and keep board operation blocked.
 
 - The committed `BoardConfig.h` still has the older P4 pins: MDC 40, MDIO 39,
   REF_CLK 44 and reset 54. GPIO39 is now the PHY reset and GPIO54 is MDC, so the
@@ -52,9 +60,10 @@ change. Read them again and record the revision you used. Values read on
 1. **Board profiles.** Keep one `BoardConfig.h` interface and select the P4X or
    S31 values by target. Each profile sets the interface, clock direction, all
    pads, MDC, MDIO, reset, PHY variant, address, operating mode and port mirror.
-   `Board::valid` must reject an SDK default that was left in place,
-   duplicate pads and, on S31, an RMII pad outside set 1. A third target fails in
-   CMake.
+   `Board::valid` must reject a value that disagrees with the board, duplicate
+   pads and, on S31, an RMII pad outside set 1. Set each field explicitly even
+   where it matches an SDK default, such as P4 REF_CLK 50. A third target fails
+   in CMake.
 2. **SDK settings.** Set the console and, for P4, the minimum revision v3.0 in the
    target's `sdkconfig.defaults` of all three projects, with no secondary console on
    UART0. A compile-time check in the shared board code rejects any other primary or
@@ -75,7 +84,8 @@ change. Read them again and record the revision you used. Values read on
    example `dp8382x_basic` and `dp8382x_owner`. Report the target and the board
    profile separately. Change CI, the package checker, the runner and their tests
    in the same commit.
-6. **Runner.** Take the mirror from the fixture description.
+6. **Hardware test runner.** Take the mirror from the fixture description.
+   Exercise all changes offline, including refusal of live runs.
    - Build one effective target profile from it and use that for the command, the
      expected readback and the cleanup. Keep the saved entry profile unchanged.
    - Derive the two mirror bits in the CR3 words of the quality cases from it.
@@ -106,9 +116,10 @@ The board gate `DP8382X_BOARD_READY` stays off by default. Nothing is flashed.
 - `basic`, `owner` and `adapter_link` link for both targets with their gates closed.
   The archive check passes for both. An image or `sdkconfig` of the wrong target is
   rejected.
-- Host tests cover both profiles against literal expected values: each wrong or
-  default field is rejected, and the first configuration writes CR3 bits `0x0060`,
-  verifies them and leaves the other bits unchanged.
+- Host tests cover both profiles against literal expected values. Reject each
+  wrong field, including conflicting SDK defaults. Confirm that the first
+  configuration writes CR3 bits `0x0060`, verifies them and leaves the other
+  bits unchanged.
 - Runner tests cover a mirrored and a normal fixture, a missing and a contradicting
   description, a lost mirror after a reset with and without permission to
   reinitialize, and cleanup after an interruption.
