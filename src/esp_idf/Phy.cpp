@@ -28,8 +28,8 @@ NativeStatus terminalReceipt(int64_t receipt, const char* message) noexcept {
   return {{}, static_cast<esp_err_t>(receipt)};
 }
 Status busy() noexcept { return Status::Error(Err::BUSY, "Native owner is unavailable", static_cast<int32_t>(BusyDetail::OWNER_ADMISSION)); }
-bool unavailableOnP4(Variant variant, MacInterface interface) noexcept {
-  // The v6.1.1 EMAC RGMII path requires SOC_EMAC_SUPPORT_1000M, absent on P4.
+bool unsupportedNativeInterface(Variant variant, MacInterface interface) noexcept {
+  // P4 lacks RGMII. S31 RGMII is untested with a 10/100 PHY.
   return isDp83822(variant) && interface == MacInterface::RGMII;
 }
 Status busDenied(bool quarantined) noexcept {
@@ -237,7 +237,7 @@ void Phy::recordCore(Status status, bool cleanup) noexcept {
 esp_err_t Phy::create(const PhyConfig& config, Phy*& output) noexcept {
   if (isDp83822(config.core.variant) &&
       (config.core.dp83822Led1Mode != 1U && config.core.dp83822Led1Mode != 4U)) return ESP_ERR_INVALID_ARG;
-  if (unavailableOnP4(config.core.variant, config.core.interface)) return ESP_ERR_NOT_SUPPORTED;
+  if (unsupportedNativeInterface(config.core.variant, config.core.interface)) return ESP_ERR_NOT_SUPPORTED;
   if (!config.mac || !config.bus || !config.bus->mutex ||
       !config.mac->read_phy_reg || !config.mac->write_phy_reg || !config.mac->stop ||
       !config.mac->set_mediator || !config.mac->init || !config.mac->deinit ||
@@ -323,8 +323,8 @@ BatchResult Phy::execute(void* context, const MdioBatch& batch, const IoBudget& 
         error = self._config.mac->write_phy_reg(self._config.mac, batch.phyAddress, frame.registerAddress, word);
       }
       if (error == ESP_OK && frame.kind == FrameKind::READ && word > 0xFFFFU) error = ESP_ERR_INVALID_RESPONSE;
-      if (error == ESP_ERR_INVALID_STATE && self._config.pinnedP4Mac) {
-        // Pinned P4 read/write reject a busy controller before issuing a command.
+      if (error == ESP_ERR_INVALID_STATE && self._config.pinnedEspMac) {
+        // Pinned EMAC reads and writes reject a busy controller before issuing a command.
         // Preserve a completed prefix, but never invent an attempted failing frame.
         // Busy while we own the whole-batch mutex means controller idle is unknown.
         result = {};
@@ -427,7 +427,7 @@ esp_err_t Phy::prepareBoard(const BoardControl& board, uint64_t deadlineUs) noex
       vTaskDelay(1);
     }
   };
-  // esp_timer's P4 counter conversion floors ticks/16. Use completion upper
+  // Both targets' esp_timer counter conversion floors ticks/16. Use completion upper
   // bounds, including event timestamps supplied in the same time domain.
   if (result == ESP_OK) result = waitUntil(assertionReady);
   const uint64_t holdUs = board.assertionUs + lag;
@@ -625,8 +625,8 @@ bool Phy::stoppedAdmission() const noexcept {
 }
 Status Phy::configureStoppedInterface(const InterfaceSettings& settings, InterfaceResult& result,
                                       const IoBudget& budget) noexcept {
-  if (unavailableOnP4(_config.core.variant, settings.interface))
-    return Status::Error(Err::UNSUPPORTED, "ESP32-P4 EMAC does not support RGMII");
+  if (unsupportedNativeInterface(_config.core.variant, settings.interface))
+    return Status::Error(Err::UNSUPPORTED, "Native adapter does not support RGMII");
   return _core.configureInterface(settings, result, budget);
 }
 bool Phy::admittedControl(ControlEntry entry) const noexcept {
@@ -722,8 +722,8 @@ esp_err_t Phy::publishAdmitted(PublishedTuple tuple, uint64_t deadlineUs, bool s
     if (_config.notificationUs >= deadlineUs - before) return late(TimeoutDetail::BOUND_ADMISSION);
     const auto error = mediator->on_state_changed(mediator, state, reinterpret_cast<void*>(value));
     const auto after = timeNow();
-    if (link && (error == ESP_OK || _config.pinnedP4Mac)) {
-      // On pinned P4 valid set_link always returns OK: the mediator error can
+    if (link && (error == ESP_OK || _config.pinnedEspMac)) {
+      // On the pinned EMAC valid set_link always returns OK: the mediator error can
       // only be event delivery. Never replay this accepted MAC/cache transition.
       receipt.tuple.up = value == ETH_LINK_UP;
       receipt.eventLost = error != ESP_OK;
@@ -732,7 +732,7 @@ esp_err_t Phy::publishAdmitted(PublishedTuple tuple, uint64_t deadlineUs, bool s
       if (state == ETH_STATE_DUPLEX) { receipt.tuple.duplex = tuple.duplex; receipt.tuple.duplexAccepted = true; }
       if (state == ETH_STATE_PAUSE) { receipt.tuple.peerPause = tuple.peerPause; receipt.tuple.pauseAccepted = true; }
     }
-    receipt.uncertain = error != ESP_OK && !(link && _config.pinnedP4Mac);
+    receipt.uncertain = error != ESP_OK && !(link && _config.pinnedEspMac);
     if (error != ESP_OK) { receipt.status = {{}, error}; return error; }
     return after < before || after >= deadlineUs || after - before > _config.notificationUs ? late() : ESP_OK;
   };
@@ -828,7 +828,7 @@ esp_err_t Phy::getLink(esp_eth_phy_t* phy) noexcept {
   tuple.up = observation.changeTracked && observation.linkUp && observation.resolvedModeValid;
   if (tuple.up) {
     tuple.speed = observation.speed; tuple.duplex = observation.duplex;
-    // P4's Boolean enables RX and TX together; a one-way or invalid resolution
+    // The EMAC Boolean enables RX and TX together; a one-way or invalid resolution
     // must never enable the other direction merely because the peer advertises it.
     tuple.peerPause = observation.pauseValid && observation.pauseRx && observation.pauseTx;
   }

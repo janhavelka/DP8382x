@@ -270,7 +270,7 @@ void p22MacInterfaceAdmission(Fixture& fixture) {
     unsigned clocks = 0;
     Host::state().clockSample = [&](uint64_t now) { ++clocks; return now; };
     for (bool pinned : {false, true}) {
-        config.pinnedP4Mac = pinned;
+        config.pinnedEspMac = pinned;
         Host::state().failSemaphore = true;
         assert(Native::create(config, output) == ESP_ERR_NOT_SUPPORTED);
         assert(output == sentinel && Host::state().failSemaphore);
@@ -304,7 +304,7 @@ void p22StoppedInterfaceAdmission(Fixture& fixture) {
     Host::state().clockSample = nullptr;
     assert(rejected.is(Err::UNSUPPORTED));
     const std::string diagnostic = rejected.msg;
-    assert(diagnostic.find("P4") != std::string::npos && diagnostic.find("RGMII") != std::string::npos);
+    assert(diagnostic == "Native adapter does not support RGMII");
     assert(output.attemptedFrames == 123 && output.verified);
     InterfaceSnapshot retained;
     assert(fixture.owner->featureSnapshot<&Core::interfaceSnapshot>(retained).ok());
@@ -398,9 +398,11 @@ void p22SfdRestart() {
 void factory() {
     p22SfdRestart();
     p22OpticalLifecycle();
-    for (auto grade : {Variant::DP83822I, Variant::DP83822H, Variant::DP83822IF, Variant::DP83822HF}) {
+    for (bool pinned : {false, true}) {
+      for (auto grade : {Variant::DP83822I, Variant::DP83822H, Variant::DP83822IF, Variant::DP83822HF}) {
         Host::reset();
         Fixture f;
+        f.config.pinnedEspMac = pinned;
         f.config.core.variant = grade;
         f.config.core.dp83822Led1Mode = 4;
         f.config.core.phyAddress = 1;
@@ -456,6 +458,7 @@ void factory() {
         Dp83822WakeSnapshot image;
         assert(f.owner->takeResult(token,terminal,image).ok() && terminal.status.is(Err::CANCELLED));
         assert(image.patternValidMask==0 && image.desired.patternOffset==12);
+      }
     }
     p25Factory();
     p25NativeIsolationGuard();
@@ -822,7 +825,7 @@ void notificationFailures() {
 }
 void lostLinkEvent() {
     Host::reset(); Fixture f;
-    f.config.pinnedP4Mac = true; // Instrument the pinned valid-LINK infallibility policy.
+    f.config.pinnedEspMac = true; // Instrument the pinned valid-LINK infallibility policy.
     f.install(); f.initialize();
     f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
     assert(f.start() == ESP_OK);
@@ -862,13 +865,13 @@ void sharedQuarantine() {
     assert(readPeerIdentity(f, output) == ESP_ERR_INVALID_STATE && output == 0xCAFE);
     assert(countCall("mac.read") == reads);
 
-    Host::reset(); Fixture running; running.config.pinnedP4Mac = true;
+    Host::reset(); Fixture running; running.config.pinnedEspMac = true;
     running.install(); running.initialize(); assert(running.start() == ESP_OK);
     LinkSnapshot before;
     assert(running.owner->linkSnapshot(before).ok() && before.valid && before.linkUp);
 
     // An identified outside caller has a read in flight without the shared
-    // mutex. The P4 rejects the owner's overlapping read before issuing it.
+    // mutex. The pinned EMAC rejects the owner's overlapping read before issuing it.
     running.mac.onFrame = [&](const Host::Frame& externalRead) {
         assert(!externalRead.write && externalRead.address == 1 && externalRead.reg == 2);
         running.mac.readResults = {ESP_ERR_INVALID_STATE};
@@ -1003,7 +1006,7 @@ void incompleteNegotiation() {
 }
 void pauseProjection() {
     // Order of local and partner advertisements: none, symmetric, asymmetric,
-    // both. Expected outputs are {resolved RX, resolved TX, P4 Boolean}.
+    // both. Expected outputs are {resolved RX, resolved TX, EMAC Boolean}.
     struct Pause { bool rx; bool tx; uint32_t peer; };
     const Pause cases[4][4] = {
         {{false, false, 0}, {false, false, 0}, {false, false, 0}, {false, false, 0}},
@@ -1123,7 +1126,7 @@ void notificationCompletionContention() {
         assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
         assert(!f.journal().publishedTuple.up && Host::isLive(f.handle));
     }
-    Host::reset(); Fixture f; f.config.pinnedP4Mac = true;
+    Host::reset(); Fixture f; f.config.pinnedEspMac = true;
     f.install(); f.initialize(LINK_TECHNOLOGY_MASK); assert(f.start() == ESP_OK);
     f.mac.registers[0x10] = 0x0017;
     f.mac.onCall = [&](const char* operation) {
@@ -1141,7 +1144,7 @@ void notificationCompletionContention() {
     assert(noticesSince(offset).empty() && !f.journal().eventLost);
 }
 void notificationLateEventRetry() {
-    Host::reset(); Fixture f; f.config.pinnedP4Mac = true;
+    Host::reset(); Fixture f; f.config.pinnedEspMac = true;
     f.install(); f.initialize();
     f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
     assert(f.start() == ESP_OK);
@@ -1268,7 +1271,7 @@ void stopFailureReceipts() {
         assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_CONNECTED,
                                                     ETHERNET_EVENT_DISCONNECTED, ETHERNET_EVENT_STOP}));
     }
-    Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+    Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
     f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
     Host::state().eventErrorId = ETHERNET_EVENT_DISCONNECTED;
     Host::state().nextEventError = ESP_ERR_TIMEOUT;
@@ -1472,7 +1475,7 @@ void discoveryAccounting() {
     assert(id == 0xCAFE && g.mac.frames.size() == clockFrames);
 }
 void terminalEventRetry() {
-    Host::reset(); Fixture f; f.config.pinnedP4Mac = true;
+    Host::reset(); Fixture f; f.config.pinnedEspMac = true;
     f.install(); f.initialize();
     f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
     assert(f.start() == ESP_OK);
@@ -1638,7 +1641,7 @@ void stopWithoutStart() {
 }
 
 void stopRepairsLostDown() {
-    Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+    Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
     Host::state().eventErrorId = ETHERNET_EVENT_DISCONNECTED;
     Host::state().nextEventError = ESP_ERR_TIMEOUT;
     assert(f.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
@@ -1652,7 +1655,7 @@ void stopRepairsLostDown() {
     assert(f.owner->retryLinkEvent(Host::state().nowUs + 100000) == ESP_ERR_INVALID_STATE);
     assert(f.start() == ESP_OK && f.journal().sequence == 2 && f.journal().cleanupError.ok());
 
-    Host::reset(); Fixture g; g.config.pinnedP4Mac = true; g.install(); g.initialize(); assert(g.start() == ESP_OK);
+    Host::reset(); Fixture g; g.config.pinnedEspMac = true; g.install(); g.initialize(); assert(g.start() == ESP_OK);
     g.mac.elapsedUs["mac.down"] = g.config.notificationUs + 1;
     assert(g.owner->stop(Host::state().nowUs + 100000) == ESP_OK);
     const auto lateNotification = g.journal();
@@ -1662,7 +1665,7 @@ void stopRepairsLostDown() {
     assert((eventOrder() == std::vector<int32_t>{ETHERNET_EVENT_START, ETHERNET_EVENT_CONNECTED,
                                                 ETHERNET_EVENT_DISCONNECTED, ETHERNET_EVENT_STOP}));
 
-    Host::reset(); Fixture h; h.config.pinnedP4Mac = true; h.install(); h.initialize(); assert(h.start() == ESP_OK);
+    Host::reset(); Fixture h; h.config.pinnedEspMac = true; h.install(); h.initialize(); assert(h.start() == ESP_OK);
     h.mac.registers[1] = 0x7849; h.mac.registers[0x10] = 0;
     Host::state().eventErrorId = ETHERNET_EVENT_DISCONNECTED;
     Host::state().nextEventError = ESP_ERR_TIMEOUT;
@@ -1686,7 +1689,7 @@ void stopRepairsLostDown() {
 
 void observationLoss() {
     for (const bool invalidation : {false, true}) {
-        Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+        Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
         if (invalidation) assert(f.owner->invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
         else f.mac.errors["mac.read"] = ESP_ERR_TIMEOUT;
         Host::tickTimers();
@@ -1909,7 +1912,7 @@ void rawAcceptedWriteTimeouts() {
 
         for (size_t cut = 0; cut < expected.size(); ++cut) {
             if (!expected[cut].write) continue;
-            Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize();
+            Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize();
             f.mac.frames.clear();
             f.mac.selector = 0x1234;
             f.mac.dataMode = true;
@@ -1985,7 +1988,7 @@ void rawAcceptedWriteTimeouts() {
     }
 }
 void mdioElapsedDeadlines() {
-    // The P4 polls busy in nominal 100 us steps up to 1,000 us. Here the MAC
+    // The pinned EMAC polls busy in nominal 100 us steps up to 1,000 us. Here the MAC
     // models the elapsed contribution of one and ten steps on the real adapter.
     enum class End { NEXT_BOUND, NEXT_EXPIRED, RETURN_LATE };
     for (const auto end : {End::NEXT_BOUND, End::NEXT_EXPIRED, End::RETURN_LATE}) {
@@ -2041,11 +2044,11 @@ void mdioElapsedDeadlines() {
         }
     }
 }
-void p4BusyBeforeCommand() {
-    // Exercise each boundary in the 3-write, 1-read MMD transaction. The P4
-    // rejects the command before issue while controller ownership is uncertain.
-    for (unsigned completed = 0; completed < 4; ++completed) {
-        Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install();
+void mdioBusyBeforeCommand() {
+    // Only the pinned EMAC proves non-issue. Quarantine either way.
+    for (bool pinned : {false, true}) {
+      for (unsigned completed = 0; completed < 4; ++completed) {
+        Host::reset(); Fixture f; f.config.pinnedEspMac = pinned; f.install();
         f.mac.writeResults.assign(completed, ESP_OK);
         if (completed < 3) f.mac.writeResults.push_back(ESP_ERR_INVALID_STATE);
         else f.mac.readResults.push_back(ESP_ERR_INVALID_STATE);
@@ -2057,17 +2060,18 @@ void p4BusyBeforeCommand() {
         assert(!Host::semaphoreHeld(f.bus.mutex));
         TransportSnapshot snapshot;
         assert(f.owner->transportSnapshot(snapshot).ok());
-        assert(snapshot.completedFrames == completed && snapshot.attemptedFrames == completed);
+        assert(snapshot.completedFrames == completed && snapshot.attemptedFrames == completed + (pinned ? 0U : 1U));
         const auto& batch = snapshot.lastBatch;
         assert(snapshot.violation == TransportViolation::NONE && !batch.controllerReusable);
         assert(batch.releaseStatus.is(Err::MDIO_ERROR) && batch.releaseStatus.detail == ESP_ERR_INVALID_STATE);
         for (unsigned i = 0; i < completed; ++i) assert(batch.frames[i].attempted && batch.frames[i].completed);
-        assert(!batch.frames[completed].attempted && !batch.frames[completed].effectPossible);
+        assert(batch.frames[completed].attempted == !pinned && batch.frames[completed].effectPossible == !pinned);
         const auto calls = countCall("mac.read") + countCall("mac.write");
         const auto retry = f.owner->readMmd(31, 0x0467, output, budget);
         assert(retry.is(Err::BUSY) && retry.detail == static_cast<int32_t>(BusyDetail::CONTROLLER_QUARANTINED));
         assert(readPeerIdentity(f, output) == ESP_ERR_INVALID_STATE && output == 0xCAFE);
         assert(f.mac.frames.size() == completed && countCall("mac.read") + countCall("mac.write") == calls);
+      }
     }
 }
 void rejectedRawReads() {
@@ -2692,7 +2696,7 @@ void observationCableFlap() {
 
 void observationBusContention() {
     for (const auto prefix : {0U, 2U, 8U}) {
-        Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+        Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
         const auto frames = f.mac.frames.size();
         f.mac.readResults.assign(prefix, ESP_OK);
         f.mac.readResults.push_back(ESP_ERR_INVALID_STATE);
@@ -2708,7 +2712,7 @@ void observationBusContention() {
         Host::tickTimers();
         assert(f.mac.frames.size() == frames + prefix && f.journal().stopRequired && countCall("mac.down") == 1);
     }
-    Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+    Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
     const auto frames = f.mac.frames.size();
     assert(xSemaphoreTake(f.bus.mutex, 0) == pdTRUE);
     Host::tickTimers();
@@ -2911,7 +2915,7 @@ void portMirrorLoss() {
     // The CONNECTED event was lost. After the loss it must not be posted late, not
     // even by an owner that takes the gate as soon as the poll releases it.
     {
-        Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED; f.config.pinnedP4Mac = true;
+        Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED; f.config.pinnedEspMac = true;
         f.install(); initializeMirrored(f);
         f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
         assert(f.start() == ESP_OK && !f.journal().publishedTuple.up);
@@ -2941,7 +2945,7 @@ void portMirrorLoss() {
     }
     // A DOWN whose event is lost keeps the repair that stop already owes.
     Host::reset(); Fixture f; f.config.core.portMirror = PortMirror::MIRRORED;
-    f.config.pinnedP4Mac = true;
+    f.config.pinnedEspMac = true;
     f.install(); initializeMirrored(f);
     assert(f.start() == ESP_OK && f.journal().publishedTuple.up);
     Host::state().eventErrorId = ETHERNET_EVENT_DISCONNECTED;
@@ -3240,7 +3244,7 @@ void peerBoardFailureObservation() {
 
 void eventRetryObservation() {
     for (const auto misses : {1U, 3U}) {
-        Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.config.maxObservationMisses = 3; f.install(); f.initialize();
+        Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.config.maxObservationMisses = 3; f.install(); f.initialize();
         f.mac.registers[1] = 0x7849; f.mac.registers[0x10] = 0;
         assert(f.start() == ESP_OK);
         f.mac.registers[1] = 0x786D; f.mac.registers[0x10] = 0x0015;
@@ -3765,7 +3769,7 @@ void stopBeforeAdmission() {
 
 void persistentDisconnectedDuringStop() {
     for (const bool lostBeforeStop : {false, true}) {
-        Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+        Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
         Host::state().onEventAttempt = [](int32_t id) {
             if (id == ETHERNET_EVENT_DISCONNECTED) {
                 Host::state().eventErrorId = id;
@@ -3917,7 +3921,7 @@ void nativeCleanupErrorDomains() {
 
     // A real SDK queue timeout returned at the absolute deadline is the first
     // cleanup failure. The later owner cutoff has a separate core receipt.
-    Host::reset(); Fixture f; f.config.pinnedP4Mac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
+    Host::reset(); Fixture f; f.config.pinnedEspMac = true; f.install(); f.initialize(); assert(f.start() == ESP_OK);
     const auto deadline = Host::state().nowUs + 100000;
     Host::state().eventErrorId = ETHERNET_EVENT_DISCONNECTED;
     Host::state().nextEventError = ESP_ERR_TIMEOUT;
@@ -4375,7 +4379,7 @@ int main(int argc, char** argv) {
     else if (suite == "controller_wait_classification") controllerWaitClassification();
     else if (suite == "raw_boundary_failures") rawBoundaryFailures();
     else if (suite == "raw_accepted_write_timeouts") rawAcceptedWriteTimeouts();
-    else if (suite == "p4_busy_before_command") p4BusyBeforeCommand();
+    else if (suite == "mdio_busy_before_command") mdioBusyBeforeCommand();
     else if (suite == "rejected_raw_reads") rejectedRawReads();
     else if (suite == "forced_lifecycle") forcedLifecycle();
     else if (suite == "raw_state_reconciliation") rawStateReconciliation();

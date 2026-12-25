@@ -182,7 +182,11 @@ struct PhyConfig {
   uint32_t lockWaitUs{1000}; ///< Controller mutex wait cap; scheduler latency remains conditional.
   uint32_t maxFencePolls{100000}; ///< Finite timer fence polling cap.
   uint32_t maxStopAttempts{1}; ///< Finite actual MAC stop attempts.
-  bool pinnedP4Mac{false}; ///< Attests actual pinned P4 MAC, whose valid set_link always succeeds.
+  /// @brief Set only for the unmodified ESP-IDF v6.1.1 ESP32-P4 or ESP32-S31 EMAC.
+  /// Valid set_link returns ESP_OK even if internal stop fails. MDIO read/write
+  /// ESP_ERR_INVALID_STATE means this call issued no command. Other MACs must
+  /// leave this false so failed publications and frame effects remain uncertain.
+  bool pinnedEspMac{false};
   /// Positive consecutive admitted RUNNING misses before recoverable administrative DOWN.
   /// Gate-denied polls do not count: stale UP has no wall-time bound under persistent
   /// contention or a stopped scheduler. The application owns its freshness deadline.
@@ -209,7 +213,7 @@ public:
   /// @brief Allocate owner/gate/fence and bind locally; no MDIO, GPIO or SDK install.
   /// @param[in] config Explicit address 0..31, MAC, shared bus and positive bounds.
   /// @param[out] output Assigned only on ESP_OK; unchanged on validation/allocation failure.
-  /// @return ESP_ERR_NOT_SUPPORTED for an attested DP83822 requesting RGMII on ESP32-P4.
+  /// @return ESP_ERR_NOT_SUPPORTED for an attested DP83822 requesting RGMII.
   /// Other outcomes are ESP_OK, ESP_ERR_INVALID_ARG, ESP_ERR_NO_MEM or the fence creation error.
   static esp_err_t create(const PhyConfig& config, Phy*& output) noexcept;
   /// @brief Owners cannot be copied; callbacks retain this object's address.
@@ -302,7 +306,7 @@ public:
   /// @param[in] decide Synchronous bounded local decision under the instance gate. Copy values as
   /// needed. Do not reenter the adapter, perform MDIO, log, block or retain references.
   /// A single application TX owner may submit one bounded frame with esp_eth_transmit
-  /// here on the pinned P4 MAC with the TX mutex, chunked cache writeback and
+  /// here on the pinned P4 or S31 EMAC with the TX mutex, chunked cache writeback and
   /// debug logging disabled as in the owner example. Validate session generation
   /// and freshness under this gate through submission. The SDK borrows bytes until return.
   /// Receives link, verified/observed settings, transport health, agreement with the running MAC

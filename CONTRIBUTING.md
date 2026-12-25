@@ -24,7 +24,8 @@ revision, toolchain and result for each check you report.
 Run maintenance checks from the development checkout. The portable core
 requires only CMake, a build tool and a C++17 compiler. Tests default to OFF.
 Git, Python, Doxygen and sibling projects are optional for ordinary consumers.
-The supported paths are portable CMake and native ESP-IDF on ESP32-P4.
+The supported paths are portable CMake and native ESP-IDF on ESP32-P4
+and ESP32-S31 (RMII link evidence only, hardware unmeasured).
 
 | Changed inputs | Check from the repository root |
 | --- | --- |
@@ -32,7 +33,7 @@ The supported paths are portable CMake and native ESP-IDF on ESP32-P4.
 | Public source documentation | Run the [strict Doxygen check](test/README.md#local-source-documentation) and inspect affected generated pages. |
 | Reference payloads, ledgers or guide links | Run the [reference and ledger checks](test/README.md#current-workspace). |
 | Release metadata | Follow the [version workflow](scripts/README.md) for all generated outputs and the read-only drift check. |
-| SDK adapter, examples or native build inputs | Use the [pinned wrapper](scripts/README.md#esp-idf-builds) and [native example builds](examples/esp_idf/README.md) with the board gates closed. |
+| SDK adapter, examples or native build inputs | Use the [pinned wrapper](scripts/README.md#esp-idf-builds) for the [P4 examples](examples/esp_idf/README.md) and [RMII links and manifest checks](test/esp_idf/adapter_link/README.md) on both targets. Run the [pinned host tests](test/esp_idf/host/README.md). Keep board gates closed. |
 | Exported files or install rules | Run the [source archive and relocated install checks](docs/packaging.md#source-archive-and-version). |
 | Console protocol, runners or artifacts | Use the [runner guide](docs/hil-runner.md) for offline preparation and replay. Fixture activity requires authorization for the identified equipment and action. |
 

@@ -14,12 +14,18 @@ implemented procedures, executing tests, and their source or fixture gates.
 | DP83826AI/AE, revision 4 | Resolve reversible deep power, COUNT100, pin 31 mux, and the Strap11 Fast Link Drop discrepancy for the A-generation. [Device limits](variants.md#a-generation-software-scope) |
 | DP83825I, revision 0 | Resolve the `0x000C`/MISR1 interrupt-enable relationship, `CDCR[14]` calibration completion and recovery, and independent DSP control ranges and encodings. [DP83825I evidence gaps](feature-coverage.md#dp83825i-standalone-dsp-controls-and-evidence-gaps) |
 | DP83822I/H/IF/HF, revision 0 | Resolve deep-power recovery and restoration of opaque recipe settings. Confirm FX/RGMII applicability for IF/HF. [DP83822 procedures](feature-coverage.md#dp83822-procedures) |
-| ESP32-P4 with ESP-IDF v6.1.1 | Reusable native teardown needs a public fence that proves the MAC RX task has released the mediator and callback context before freeing them. The current route retains installed resources until restart. A numeric runtime bound also needs a measured workload with bounded scheduling, logging, and controller service. [RX lifetime](esp-idf.md#rx-lifetime-gate) · [Timing](esp-idf.md#timing-declarations) |
+| ESP32-P4 and ESP32-S31 with ESP-IDF v6.1.1 | Reusable native teardown needs a public fence that proves the MAC RX task has released the mediator and callback context before freeing them. The current route retains installed resources until restart. A numeric runtime bound also needs a measured workload with bounded scheduling, logging, and controller service. [RX lifetime](esp-idf.md#rx-lifetime-gate) · [Timing](esp-idf.md#timing-declarations) |
 
 ## Hardware validation
 
-**Physical qualification has not started.** The first identified fixture
-must match the as-built ESP32-P4 and DP83826IRHBR assembly to the intended
+**Physical qualification has not started.** The [RMII link fixtures](esp-idf.md#pinned-emac-decisions-by-target)
+for P4 and S31 leave timing and levels, clock margin, sustained traffic and
+MAC behavior while PHY reset stops the 50 MHz reference unmeasured.
+Keep the hardware gates closed until wiring, mirror, straps, power, console
+and chip revision match the identified assembly.
+
+The first identified fixture must match the as-built ESP32-P4 and
+DP83826IRHBR assembly to the intended
 firmware, pin map, clocks, straps, reset, console, peer, and exact authorized
 operations. Start with one instrumented cold boot. Boot, link, traffic,
 recovery, and feature and timing decisions remain pending for their respective

@@ -112,7 +112,7 @@ bool install() {
   config.waitForNegotiatedLink = true;
   config.mac = mac;
   config.bus = &bus;
-  config.pinnedP4Mac = true;
+  config.pinnedEspMac = true;
   if (!accepted("factory", Phy::create(config, phy))) return false;
   BoardControl board{};
   board.setReset = resetPin;

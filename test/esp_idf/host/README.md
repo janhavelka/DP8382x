@@ -53,6 +53,6 @@ the timer, event, netif, allocator and MAC functions. Fakes advance time explici
 The real netif glue attaches its input callback to the real SDK driver, and the
 instrumented receiver traces handoff and lifetime. `Host::reset` models a system
 restart. These tests cover callback order, state, and fault handling under the
-modeled inputs. Use the [ESP32-P4 link fixture](../adapter_link/README.md) for
+modeled inputs. Use the [P4 and S31 RMII link fixture](../adapter_link/README.md) for
 real target link evidence and the [hardware validation guide](../../../docs/hardware-validation.md)
 for physical timing and network tests.

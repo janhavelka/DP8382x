@@ -1,4 +1,4 @@
-// Real ESP32-P4 link fixture. Its default boot does not operate the board.
+// Native RMII link fixture. Its default boot does not operate the board.
 #include <DP8382x/esp_idf/Phy.h>
 #include "FixtureIdentity.h"
 
@@ -29,10 +29,55 @@ Fixture fixture; // Retained through all callbacks and terminal resource state.
 
 uint64_t nowUs() { return static_cast<uint64_t>(esp_timer_get_time()); }
 
+// Both boards receive 50 MHz from the PHY. Replace the active union
+// members too, since the S31 SDK default selects RGMII and drives GPIO13.
+constexpr eth_esp32_emac_config_t fixtureEmac() {
+  eth_esp32_emac_config_t config = ETH_ESP32_EMAC_DEFAULT_CONFIG();
+  config.interface = EMAC_DATA_INTERFACE_RMII;
+#if CONFIG_IDF_TARGET_ESP32P4
+  config.smi_gpio = {54, 0};
+  config.clock_config = {.rmii = {EMAC_CLK_EXT_IN, 50}};
+  config.emac_dataif_gpio = {.rmii = {49, 41, 42, 51, 52, 53}};
+#elif CONFIG_IDF_TARGET_ESP32S31
+  config.smi_gpio = {4, 10};
+  config.clock_config = {.rmii = {EMAC_CLK_EXT_IN, 13}};
+  config.emac_dataif_gpio = {.rmii = {12, 8, 9, 15, 19, 18}};
+#else
+#error "Unsupported adapter link target"
+#endif
+  return config; // Keep the SDK DMA burst length for this target.
+}
+
+#if CONFIG_IDF_TARGET_ESP32P4
+constexpr gpio_num_t resetPad = GPIO_NUM_39;
+#else
+constexpr gpio_num_t resetPad = GPIO_NUM_5;
+#endif
+constexpr auto emacConfig = fixtureEmac();
+
+// Check the values passed to the SDK against independent board literals.
+// This runs for every target build, even with assertions disabled.
+static_assert(emacConfig.interface == EMAC_DATA_INTERFACE_RMII);
+static_assert(emacConfig.clock_config.rmii.clock_mode == EMAC_CLK_EXT_IN);
+constexpr auto dataPads = emacConfig.emac_dataif_gpio.rmii;
+#if CONFIG_IDF_TARGET_ESP32P4
+static_assert(emacConfig.smi_gpio.mdc_num == 54 && emacConfig.smi_gpio.mdio_num == 0);
+static_assert(resetPad == 39 && emacConfig.clock_config.rmii.clock_gpio == 50);
+static_assert(dataPads.tx_en_num == 49 && dataPads.txd0_num == 41 && dataPads.txd1_num == 42);
+static_assert(dataPads.crs_dv_num == 51 && dataPads.rxd0_num == 52 && dataPads.rxd1_num == 53);
+static_assert(emacConfig.dma_burst_len == ETH_DMA_BURST_LEN_32);
+#else
+static_assert(emacConfig.smi_gpio.mdc_num == 4 && emacConfig.smi_gpio.mdio_num == 10);
+static_assert(resetPad == 5 && emacConfig.clock_config.rmii.clock_gpio == 13);
+static_assert(dataPads.tx_en_num == 12 && dataPads.txd0_num == 8 && dataPads.txd1_num == 9);
+static_assert(dataPads.crs_dv_num == 15 && dataPads.rxd0_num == 19 && dataPads.rxd1_num == 18);
+static_assert(emacConfig.dma_burst_len == ETH_DMA_BURST_LEN_16);
+#endif
+
 esp_err_t setReset(void*, bool asserted) {
   // Set the output latch before enabling the pad to avoid a release glitch.
-  esp_err_t error = gpio_set_level(GPIO_NUM_54, asserted ? 0 : 1);
-  if (error == ESP_OK) error = gpio_set_direction(GPIO_NUM_54, GPIO_MODE_OUTPUT);
+  esp_err_t error = gpio_set_level(resetPad, asserted ? 0 : 1);
+  if (error == ESP_OK) error = gpio_set_direction(resetPad, GPIO_MODE_OUTPUT);
   return error;
 }
 
@@ -127,12 +172,6 @@ void runFixture() {
   fixture.bus.mutex = xSemaphoreCreateMutex();
   if (!fixture.bus.mutex) return;
   eth_mac_config_t macConfig = ETH_MAC_DEFAULT_CONFIG();
-  eth_esp32_emac_config_t emacConfig = ETH_ESP32_EMAC_DEFAULT_CONFIG();
-  emacConfig.smi_gpio.mdc_num = 40;
-  emacConfig.smi_gpio.mdio_num = 39;
-  emacConfig.clock_config.rmii.clock_mode = EMAC_CLK_EXT_IN;
-  emacConfig.clock_config.rmii.clock_gpio = 44;
-  emacConfig.emac_dataif_gpio.rmii = {49, 41, 42, 51, 52, 53};
   fixture.mac = esp_eth_mac_new_esp32(&emacConfig, &macConfig);
   if (!fixture.mac) { releaseBeforeInstall(); return; }
 
@@ -156,7 +195,7 @@ void runFixture() {
   config.callbackBudgetUs = 1000000;
   config.mac = fixture.mac;
   config.bus = &fixture.bus;
-  config.pinnedP4Mac = true; // Actual esp_eth_mac_new_esp32 from the pinned SDK.
+  config.pinnedEspMac = true; // Actual esp_eth_mac_new_esp32 from the pinned SDK.
   config.linkPollMs = 1000;
   error = Phy::create(config, fixture.phy);
   if (error != ESP_OK) {

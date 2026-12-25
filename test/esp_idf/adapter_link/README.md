@@ -1,4 +1,4 @@
-# ESP32-P4 adapter link fixture
+# ESP32-P4 and ESP32-S31 RMII link fixture
 
 The default build declares DP83826E. Set
 `-D DP8382X_FIXTURE_VARIANT=DP83822IF` to link a revision-0 100BASE-FX RMII
@@ -12,13 +12,28 @@ or `-D DP8382X_FIXTURE_VARIANT=DP83826AE` to the build command to link the
 same adapter with the corresponding revision-4 declaration. Each image keeps
 the board operation gate closed at boot. [Grade and mode checks](../../../docs/identity.md)
 
-Build from the repository root with the pinned side-by-side SDK:
+Build from the repository root with the pinned side-by-side SDK.
+Use one empty build directory per target and part. Keep the SDK configuration
+and component manager lock in that directory.
 
-```bat
-scripts\idf.cmd -C test\esp_idf\adapter_link -B C:\esp\build\dp8382x-adapter set-target esp32p4 build
+```powershell
+foreach ($target in 'esp32p4','esp32s31') {
+    foreach ($part in 'DP83826I','DP83825I','DP83822I','DP83822IF') {
+        $out = "C:/esp/build/$target-$part"
+        .\scripts\idf.cmd -C test/esp_idf/adapter_link -B $out -D IDF_TARGET=$target -D SDKCONFIG=$out/sdkconfig -D DP8382X_FIXTURE_VARIANT=$part build
+        if ($LASTEXITCODE) { throw "$target $part build failed" }
+    }
+    python -B test/esp_idf/check_manifest.py $target "C:/esp/build/manifest-$target"
+    if ($LASTEXITCODE) { throw "$target manifest check failed" }
+}
 ```
 
-The final firmware links the actual ESP32-P4 EMAC, native PHY factory, framework
+The manifest check uses a fresh directory, copies just the component and fixture
+inputs, configures with the component manager enabled and checks the target in
+the resulting lock. It then removes that target from the copied manifest and
+requires the manager's target incompatibility diagnostic in a fresh build.
+
+The final firmware links the actual target EMAC, native PHY factory, framework
 installer, typed AN/forced configuration, SDK reconciliation, correctly typed
 flow control, complete MMD access, cached getters and bounded start/stop. A
 volatile application guard defaults to false, retaining those references while
@@ -29,7 +44,7 @@ must qualify it together with the reset pulse before fixture use.
 The application refreshes its Git commit/tree identity on every build, independently
 of the release version read from `library.json`. Archives report `unknown`.
 
-No flashing or board operation is part of prompts 37-38. Before deliberately enabling
+Keep board operation disabled. Before deliberately enabling
 `runBoardFixture`, review the final board/netlist, authorize the identified fixture,
 verify the selected ordering grade, enhanced mode/address 0, continuous valid clocks, reset circuitry,
 and measure or replace the conditional transport bounds. The source's
@@ -54,9 +69,37 @@ measurements under the application's release build, enabled logging and
 worst-case link/error traffic, with headroom for its callbacks. The fixture
 has no physical stack measurement.
 
-Explicit board pins are MDC40, MDIO39, RESET54, REF_CLK44, TX_EN49, TXD0=41,
-TXD1=42, CRS_DV51, RXD0=52 and RXD1=53. These reflect the maintained board record
-and admitted pinned P4 IO_MUX choices. They are not reusable component defaults.
+## Fixture wiring
+
+The table uses committed sources in the two read-only EasyEDA repositories,
+both clean at inspection. The application takes 50 MHz from the PHY. Reset
+is active low. The fixture never drives the interrupt pad, which is an
+active-low power-down input at reset.
+
+| Signal | ESP32-P4X | ESP32-S31 |
+| --- | --- | --- |
+| MDC, MDIO, reset | 54, 0, 39 | 4, 10, 5 |
+| REF_CLK input | 50 | 13 |
+| TX_EN, TXD0, TXD1 | 49, 41, 42 | 12, 8, 9 |
+| CRS_DV, RXD0, RXD1 | 51, 52, 53 | 15, 19, 18 |
+| Unused PHY_INT_N | 48 | 1 |
+
+- `ESP32P4X-EasyEDA-PCB` at `e870da7e5bf4a18f8c7c09a67b913bf07f84fbdb`
+  supplies `docs/ethernet-mcu.md` and `docs/firmware-pin-rules.md`.
+- `ESP32S31-EasyEDA-PCB` at `458c67adc7786eecb3a5c4e3257c9ecda1add938`
+  supplies `docs/pin-plan.csv`, `docs/pin-plan.md` and `docs/firmware-notes.md`.
+  Use RMII set 1. GPIO13–19 switch together. Leave GPIO14, 16 and 17 free.
+  The SDK default selects RGMII, drives GPIO13 and uses management pins 5/6.
+
+Compile-time assertions in [main.cpp](main/main.cpp) check the actual MAC
+configuration and reset pad against board literals, including clock direction
+and the SDK's default DMA bursts of 32 on P4 and 16 on S31. Both boards fit
+a mirrored DP83826I. The fixture only borrows their pins. It keeps its own
+test declarations and does not yet apply the board mirror or console profile.
+Keep it disabled. RMII timing and levels, clock margin, sustained traffic and
+MAC behavior when PHY reset interrupts REF_CLK are unmeasured.
+
+## Optional lifecycle
 
 The optional copper route prepares readiness before install, performs NONE initialization
 and verified 100/full autonegotiation configuration, reconciles SDK AN state,

@@ -39,8 +39,10 @@ published.
   lost. Raise `IoBudget::maxFrames` to 11 and check that `callbackBudgetUs` exceeds
   `B(8)+B(3)+clockLagUs+5*notificationUs`.
   [Port mirror declaration](docs/forced-settings.md#port-mirror-declaration)
-- Native ESP-IDF 6.1.1 adapter for the ESP32-P4 Ethernet MAC on supported MII and
-  RMII profiles. Includes basic Ethernet/DHCP and raw frame ownership examples
+- Native ESP-IDF 6.1.1 adapter for ESP32-P4 and ESP32-S31 with RMII fixture
+  links on both. Use `PhyConfig::pinnedEspMac` to attest the SDK EMAC's link
+  and MDIO guarantees. RGMII stays disabled. Physical checks remain open.
+  P4 includes basic Ethernet/DHCP and raw frame ownership examples
   with a shared maintenance console. [ESP-IDF examples](examples/esp_idf/README.md)
 - Portable CMake source and installed-package consumption through
   `DP8382x::DP8382x`, a two-PHY portable example, deterministic version metadata,

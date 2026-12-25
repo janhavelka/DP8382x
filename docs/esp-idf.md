@@ -6,9 +6,11 @@ for RGMII at `Phy::create` returns `ESP_ERR_NOT_SUPPORTED` before allocation
 and leaves the output pointer intact. On an initialized, stopped owner,
 `callFeature<&DP8382x::configureInterface>` rejects an RGMII target with
 `Err::UNSUPPORTED` before clock sampling or MDIO and preserves the result.
-The pinned P4 EMAC implements MII and RMII. Its SDK RGMII path requires
-`SOC_EMAC_SUPPORT_1000M`, which P4 lacks. This limit applies with either
-value of `pinnedP4Mac`. The portable PHY capability mask remains 7 for all
+The native adapter rejects RGMII with either value of `pinnedEspMac`.
+ESP32-P4 lacks RGMII. The ESP32-S31 RGMII path is untested with a 10/100
+PHY. The SDK routes MII through the GPIO matrix on both targets and the
+adapter still admits it. No S31 MII image has been linked or tested.
+The portable PHY capability mask remains 7 for all
 four grades. [Portable interface contract](interface-clock.md)
 
 The DP83825I factory takes the same explicit RMII direction, copper medium
@@ -18,7 +20,7 @@ accounts for 50 ms POR readiness, stable clock, at least 25 µs reset assertion
 and 2 ms after release. The selected MAC must meet the 20 MHz MDC ceiling. When `core.mdcHz` is
 supplied, the owner also reserves a full period for a slow controller.
 The stopped owner can copy the paired strap and identity snapshot under its
-gate. The ESP32-P4 link fixture accepts `DP8382X_FIXTURE_VARIANT=DP83825I`.
+gate. The RMII link fixture accepts `DP8382X_FIXTURE_VARIANT=DP83825I`.
 [Adapter link fixture](../test/esp_idf/adapter_link/README.md)
 
 Supply the board's ordering grade in `PhyConfig::core.variant`. The factory
@@ -32,7 +34,7 @@ release are required for the corresponding alternate outputs.
 If an A link poll observes an active BMCR reset, the owner records the loss
 of configuration trust, withdraws any published UP and requires stop. The
 previous link sample stays cached as stale until initialization and refresh.
-Both fitted P4 applications declare I. [Identity policy](identity.md)
+Both P4 applications declare DP83826I. [Identity policy](identity.md)
 
 ## P4 ordinary Ethernet application
 
@@ -42,13 +44,15 @@ input, application-owned reset/readiness, one `Phy` owner, `esp_netif` DHCP,
 bounded callback facts and a finite stop/start cycle. Build it with:
 
 ```bat
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p40 set-target esp32p4 build
+scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p40 -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-p40/sdkconfig build
 ```
 
-The image is inert by default (`DP8382X_BOARD_READY=n`). The current saved
-netlist confirms the P4 signal mapping but does not demonstrate a supply source
-on the PHY `3V3` input. Flash/monitor instructions and the qualified fixture
-gate are in the example README; no physical link, DHCP or peer result is claimed.
+The board gate defaults to `DP8382X_BOARD_READY=n`. Both examples use an
+older P4 pin map. Keep them disabled on
+the current P4X board, where GPIO39 is reset and GPIO54 is MDC. Confirm
+supply and reset conditions independently before any board operation.
+The example README describes the fixture gate. Physical link, DHCP and
+peer operation remain unmeasured.
 The example's Git/dirty identity is refreshed in its build directory; an
 archive reports unknown. Its `1000 ms` poll and conditional controller/callback
 bounds are application policy, not measured PHY or scheduling guarantees.
@@ -78,8 +82,8 @@ errors stay separate from the native lifecycle journal.
 
 The native adapter in [Phy.h](../include/DP8382x/esp_idf/Phy.h) uses the existing
 C++17 core through the public `esp_eth_phy_t` interface. Its baseline is
-**ESP-IDF v6.1.1, commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`, ESP32-P4**.
-The component metadata selects that release and target. This is a selected
+**ESP-IDF v6.1.1, commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`, ESP32-P4 and ESP32-S31**.
+The component metadata selects that release and both targets. This is a selected
 integration baseline, not a tested range of SDK releases or MACs. Executing
 results and remaining gates belong to the [prompt 39 report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-esp-idf-link-bounds.md)
 and [2026-11-18 corrections](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-2026-11-18.md),
@@ -112,6 +116,63 @@ the pin changes.
 | FreeRTOS P4 port | Another order of two steps at scheduler start, and a corrected revision check for a hardware loop workaround | None. The task, queue, semaphore and tick code is the same. |
 | `esp_attr.h`, `spi_common.h` and `esp_idf_version.h` | Another compiler check for `NONSTRING_ATTR`, a new SPI bus flag to invert data outputs, and patch number 1 | None. The adapter and the examples use none of them. |
 | P4 `soc_caps.h` | Changes to key manager, GDMA, sleep retention, USB and debug capabilities | None. `SOC_EMAC_SUPPORT_1000M` is still absent on P4. |
+
+## Pinned EMAC decisions by target
+
+The RMII link builds cover DP83826I, DP83825I and DP83822I on copper and
+DP83822IF on 100BASE-FX. Both targets take the 50 MHz clock from the PHY.
+RMII timing and levels, clock margin, sustained traffic and MAC behavior
+when PHY reset stops that clock remain unmeasured on both. The examples
+still build only for P4. [Fixture inputs](../test/esp_idf/adapter_link/README.md)
+
+| Decision for ESP-IDF v6.1.1 at `051e4c4e` | ESP32-P4 | ESP32-S31 |
+| --- | --- | --- |
+| Valid MAC `set_link` returns ESP_OK | Yes | Yes |
+| MAC MDIO INVALID_STATE means this call issued no command | Yes | Yes |
+| One owner TX inside the admission gate under the conditions below | Yes, cache sync uses critical sections | Yes, DMA cache sync macros are empty |
+
+Set `PhyConfig::pinnedEspMac` only when supplying the unmodified
+`esp_eth_mac_new_esp32` implementation. It opts into the first two decisions.
+It defaults to false because either target can use a different MAC. Frame
+submission requires its own admission checks.
+
+The following paths are relative to the pinned SDK's `components` directory.
+`esp_eth/CMakeLists.txt` selects the same `esp_eth/src/mac/esp_eth_mac_esp.c`
+and DMA source on both targets.
+
+- **MDIO.** In the MAC source, lines 211–253 check busy before setting data
+  or issuing a read/write. Only this test returns INVALID_STATE. Each target uses
+  `esp_hal_emac/<target>/include/hal/emac_ll.h` to access `emacgmiiaddr.miibusy`.
+  `emac_hal_set_phy_cmd` sets busy last. A timeout after up to ten 100 µs
+  polls leaves the effect uncertain. Either failure quarantines the controller.
+- **Publication.** `esp_eth/src/esp_eth.c` lines 149–178 call the MAC, store
+  link, then post an event with zero queue wait. For valid UP/DOWN,
+  `emac_esp32_set_link` (401–418) discards the start/stop result. A LINK
+  error therefore means event loss after acceptance. The pause handler
+  (493–513) combines local permission and peer ability before the shared
+  HAL enables both directions or disables flow control.
+- **Stop.** `esp_eth_stop` (323–345) changes the FSM, disarms the periodic
+  timer, requests PHY DOWN if previously UP and posts STOP. Disarming alone
+  can leave a running callback. In `esp_timer/src/esp_timer.c` (488–553,
+  891–904) one task serializes both the link callback and the owner's
+  one-shot fence. Active includes callback execution. The owner waits for
+  fence completion before final repair and explicit MAC stop. The MAC
+  (727–743) makes at most 100 HAL stop attempts. In
+  `esp_hal_emac/emac_hal.c` (26–36, 656–685) even a successful stop hides
+  the FIFO flush result. The fence gives no RX task lifetime guarantee.
+- **TX.** The owner checks session generation, freshness, driver and length
+  in `RawMac.h` and `PhyOwner.cpp` before lending one buffer to plain
+  `esp_eth_transmit` (377–404). Use one
+  sender, TX mutex off, chunked cache writeback off and maximum logging INFO
+  or lower. These are the owner example's compile-time settings. The MAC
+  (548–557) and `esp_eth_mac_esp_dma.c` (24–42, 132–197) check descriptor
+  ownership, copy bytes to DMA buffers and return without waiting for space,
+  a timestamp or completion. Backpressure returns NO_MEM. The borrow ends
+  on return. No filter mutex or MDIO lock is involved. P4 defines
+  `SOC_CACHE_INTERNAL_MEM_VIA_L1CACHE` and uses `esp_mm/esp_cache_msync.c`
+  for invalidation and writeback under a spinlock. Disabling chunking
+  removes the task mutex. S31 leaves that capability undefined. Scheduling
+  and critical section latency still require workload qualification.
 
 ## Component and application boundary
 
@@ -236,7 +297,7 @@ on the same task at that exact point.
 | `loopback` | Rejected; typed session owns stimulus | None | NOT_SUPPORTED | L |
 | `set_speed` | Exact task/CONTROL SPEED reservation; no transaction | Acknowledges verified forced 10/100; SDK link cache changes only on notification | Illegal enum INVALID_ARG; mismatch/unadmitted INVALID_STATE | L |
 | `set_duplex` | Exact task/CONTROL DUPLEX reservation; no transaction | Acknowledges verified forced half/full; no link-cache publication | Illegal enum INVALID_ARG; mismatch/unadmitted INVALID_STATE | L |
-| `custom_ioctl` | Null optional PHY entry | No PHY callback | Commands >=0x1FFF fall through to the P4 MAC custom handler, which returns INVALID_ARG for that range | MAC custom dispatch only |
+| `custom_ioctl` | Null optional PHY entry | No PHY callback | Commands >=0x1FFF fall through to the pinned EMAC custom handler, which returns INVALID_ARG for that range | MAC custom dispatch only |
 | `set_master_mode`, `get_master_mode` | Null optional PHY entries for 1000BASE-T | None | The SDK returns NOT_SUPPORTED before its stopped check and leaves the caller's Boolean unchanged. A null data pointer returns INVALID_ARG. | None; no PHY callback |
 | `del` | Never-installed idle owner only; local core end and timer delete | Deletes adapter/gate/fence, never borrowed MAC/bus | Installed/active/fence-live INVALID_STATE; actual timer error retained by return; OK destroys pointer | L+T; no installed destruction bound is claimed |
 
@@ -326,7 +387,7 @@ and possible effects, and their results. Invalid input has no MAC/MDIO effect;
 MAC failure/late success or later PHY rejection may leave partial policy. Explicit
 successful retry reconciles it; there is no automatic rollback.
 
-P4's `set_peer_pause_ability` Boolean enables RX and TX together. The adapter
+The pinned EMAC's `set_peer_pause_ability` Boolean enables RX and TX together. The adapter
 therefore projects true only when the portable observation has valid resolved
 `pauseRx && pauseTx`; none, one-way or invalid resolution projects false. All
 four local pause abilities remain legal policy inputs. Full directional evidence
@@ -487,10 +548,10 @@ Only an admitted new start resets the error fields and increments the sequence;
 stop retries and retirement preserve the cycle's evidence. Per-field acceptance
 flags preserve successful SPEED/DUPLEX/PAUSE updates if a later notification
 fails. UP publishes speed,
-duplex, peer pause, then link. A changed UP tuple first projects DOWN. The P4
-factory identity attests that valid MAC `set_link` succeeds; a subsequent LINK
-notification error therefore retains accepted MAC/cache publication and a lost
-event. `eventLost` refers to the current accepted LINK event; a later successful
+duplex, peer pause, then link. A changed UP tuple first projects DOWN. The caller
+can attest via `pinnedEspMac` that valid MAC `set_link` succeeds. In this
+case a LINK notification error retains accepted MAC/cache publication and a
+lost event. `eventLost` refers to the current accepted LINK event; a later successful
 LINK supersedes that pending event, while historical errors remain retained.
 An adapter deadline forwarded by an SDK callback keeps its original portable
 deadline status; the enclosing SDK return does not relabel it as an SDK timeout.
@@ -524,12 +585,12 @@ An in-flight snapshot may still show the previous publication with uncertainty.
 | Down, including initial cable absent | Valid acquired down; no speed/duplex invented; publish DOWN only after prior UP |
 | Coherent link up with AN in progress and `waitForNegotiatedLink` enabled | Publish MAC DOWN, keep the coherent PHY observation, clear the miss count and continue framework polling. |
 | Running observation changes, temporary admission/mutex contention, own publisher is in flight, or other unresolved UP with trust intact | Preserve the tuple for fewer than maxObservationMisses; at the limit request administrative DOWN without stopRequired. Next coherent poll may publish UP normally |
-| Bus is FAILED_CLOSED or quarantined (including unexplained P4 busy while holding the mutex), clock/transport contract fails, trust/SDK agreement is lost, or publication has a terminal unknown effect | Preserve acquired/partial/stale evidence and actual cause; request administrative DOWN and latch stopRequired. FAILED_CLOSED preflight records NOT_INITIALIZED with shared-board-readiness context. Application must stop and resolve the shared fault before restart. This does not claim physical cable-down |
+| Bus is FAILED_CLOSED or quarantined (including unexplained EMAC busy while holding the mutex), clock/transport contract fails, trust/SDK agreement is lost, or publication has a terminal unknown effect | Preserve acquired/partial/stale evidence and actual cause; request administrative DOWN and latch stopRequired. FAILED_CLOSED preflight records NOT_INITIALIZED with shared-board-readiness context. Application must stop and resolve the shared fault before restart. This does not claim physical cable-down |
 | First resolved UP | SPEED, DUPLEX, PAUSE, UP; each field accepted separately |
 | Speed, duplex or Boolean peer pause changes while up | DOWN, SPEED, DUPLEX, PAUSE, UP; latest acquired and accepted fields stay separate |
 | Same fully published tuple | No notifications/events; a still-lost event needs explicit event retry |
 | Notification returns OK late | Retain accepted field/transition; return TIMEOUT; known prefix remains safe. A later poll may reapply idempotent fields while down, but never replay an accepted unchanged UP |
-| P4 LINK returns error | Record accepted link/cache and eventLost; stop on start failure, otherwise owner may retry only current event |
+| LINK returns error with `pinnedEspMac` | Record accepted link/cache and eventLost; stop on start failure, otherwise owner may retry only current event |
 | Generic MAC/field notification error | Preserve accepted prefix and uncertain failing effect; stop and terminal retention |
 | Event retry accepted after deadline | Clear eventLost, return TIMEOUT and retain error; never send it again as though unaccepted |
 | Stop then restart | Administrative DOWN and fenced timer stop; next resolved UP republishes all fields into SDK caches |
@@ -617,9 +678,9 @@ The HAL FIFO-flush timeout hidden by the SDK remains a separate observation limi
 
 ## Timing declarations
 
-The exact supported SDK is v6.1.1 `051e4c4e`, P4 with the actual RMII MAC in the
+The exact supported SDK is v6.1.1 `051e4c4e`, with the actual P4 or S31 RMII EMAC in the
 linked fixture. No other SDK range, RGMII timing or generic MAC wall bound is
-qualified. `pinnedP4Mac` is the factory caller's attestation of that actual MAC,
+qualified. `pinnedEspMac` is the factory caller's attestation of that actual MAC,
 not a result inferred from an error code. The host instrumented MAC tests the
 other policy separately. Sources and v6.1 line anchors are in the [source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-native-source-audit.md).
 
@@ -634,7 +695,7 @@ B(4) and returns untracked indications. The shared mutex excludes every other
 PHY from each complete indirect or RMW sequence. A lock failure issues no frame: zero-tick contention returns BUSY; a positive
 requested wait that expires returns MDIO_TIMEOUT with native detail and counts
 as a managed transport failure when issued by managed traffic; uncertain controller completion or
-release quarantines the shared domain. The pinned P4's busy-at-entry INVALID_STATE
+release quarantines the shared domain. The pinned EMAC's busy-at-entry INVALID_STATE
 proves only that this read/write issued no command. While holding the shared
 mutex, unexplained controller activity means idle is unproved; a bypassing MDIO
 user is one possible cause. Return MDIO_ERROR with exact INVALID_STATE, preserve
@@ -647,7 +708,7 @@ not a fictional MDIO frame; init's pre-transaction drain instead uses BUSY and
 the native lifecycle journal. Transaction reuse evidence is captured before
 unlock, so a later owner's failure cannot corrupt this completed receipt.
 Generic MAC failures and actual
-P4 MDIO timeouts retain uncertain effects and quarantine. Passive health cannot reopen it.
+EMAC MDIO timeouts retain uncertain effects and quarantine. Passive health cannot reopen it.
 
 For an indirect access, inspect the failing frame in the original batch receipt.
 A timeout on REGCR or the address write to ADDAR can leave the selector changed.
@@ -755,7 +816,7 @@ SDK domain even if the clock has also crossed the owner's deadline.
 At 100Hz one tick is 10ms. `vTaskDelay(1)` can wake at the next boundary much
 sooner than 10ms; it is only a scheduling hint. Board readiness rechecks elapsed
 esp_timer microseconds after every wake and anchors minimum waits after pin
-callback completion plus clockLagUs (P4 converts counter ticks by floor division).
+callback completion plus clockLagUs (both ports divide counter ticks by 16, rounding down).
 Power-on/clock event samples must have that same bounded uncertainty. A 2ms reset-release floor therefore needs another tick
 when the first wake is early. Budgets shorter than the next wake may time out
 with admission still closed; there is no early MDIO to make them fit. MAC-init's
@@ -785,7 +846,7 @@ and invokes the side-by-side environment without changing Windows settings:
 
 ```bat
 scripts\idf.cmd --version
-scripts\idf.cmd -C test\esp_idf\adapter_link -B C:\esp\build\dp8382x-adapter set-target esp32p4 build
+scripts\idf.cmd -C test\esp_idf\adapter_link -B C:\esp\build\s31i -D IDF_TARGET=esp32s31 -D SDKCONFIG=C:/esp/build/s31i/sdkconfig -D DP8382X_FIXTURE_VARIANT=DP83826I build
 ```
 
 The [fixture](../test/esp_idf/adapter_link/README.md) defaults to a volatile false
@@ -829,8 +890,8 @@ under the same gate that protects framework observations. The synchronous
 callback receives cached link, settings and health, the running MAC's agreement
 with the observed link, and the current esp_timer time. Gate contention returns
 BUSY before the callback. Rendering can use the application's passive snapshot.
-The P4 raw owner can submit one admitted frame inside this gate using its
-single-task, TX-mutex-off configuration. It keeps the SDK buffer borrow,
+The P4 raw owner submits at most one frame under the
+[pinned EMAC conditions](#pinned-emac-decisions-by-target) that also apply to S31. It keeps the SDK buffer borrow,
 session check and MAC publication synchronized. The
 [frame lifetime table](ethercat-integration.md#frame-ownership-on-the-pinned-p4-driver)
 describes late RX, buffer release and the installed lifetime.
@@ -850,8 +911,8 @@ declared RMII role, reference continuity, consumer permissions and recovery
 route before requesting clock or power changes. The examples' board grants
 remain application inputs. [Exact-part operations](feature-coverage.md#dp83825i-procedures)
 
-The adapter link project accepts an exact DP83822I/H/IF/HF declaration on
-copper RMII leader wiring. The default-closed fixture leaves board operation
+The RMII leader fixture selects copper for DP83822I/H and forced
+100BASE-FX for DP83822IF/HF. The default-closed fixture leaves board operation
 under application control. A native startup that opts into a software interface
 transition must supply the same exclusive pin, stopped-MAC and stable clock
 grants as the portable owner. [Fixture build](../test/esp_idf/adapter_link/README.md)
@@ -859,4 +920,4 @@ and [interface prerequisites](interface-clock.md)
 
 ### DP83822 optional controls
 
-Run power, EEE and MAC TX_ER, wake filters, LED/GPIO and MII SFD through the serialized application owner during the maintenance window. Keep `esp_eth` stopped during an admitted reset or pad change. The board supplies clock continuity, pin release and traffic drain. The P4 adapter accepts the admitted MII/RMII configurations and rejects RGMII. SDK power control stays under the existing owner fence. Electrical qualification requires the corresponding physical cases. [Variant and medium scope](variants.md)
+Run power, EEE and MAC TX_ER, wake filters, LED/GPIO and MII SFD through the serialized application owner during the maintenance window. Keep `esp_eth` stopped during an admitted reset or pad change. The board supplies clock continuity, pin release and traffic drain. The adapter accepts the admitted MII/RMII configurations and rejects RGMII. SDK power control stays under the existing owner fence. Electrical qualification requires the corresponding physical cases. [Variant and medium scope](variants.md)

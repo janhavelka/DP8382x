@@ -312,7 +312,7 @@ bool initialize() {
   config.cleanupBudgetUs = 500000;
   config.mac = app.mac;
   config.bus = &app.bus;
-  config.pinnedP4Mac = true;
+  config.pinnedEspMac = true;
   config.linkPollMs = Board::LINK_POLL_MS;
   config.waitForNegotiatedLink = true;
   error = Phy::create(config, app.phy);

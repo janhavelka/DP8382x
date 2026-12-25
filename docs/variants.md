@@ -25,8 +25,10 @@ reset strap resampling. [Register ledger](registers/dp83826i.json) · [Device be
 | DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) |
 | DP83822IF, DP83822HF | 0 | MII, RMII or RGMII on copper. Forced 100BASE-FX half/full on MII or RMII. | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) |
 
-The native adapter accepts the admitted MII and RMII profiles on the pinned
-ESP32-P4 SDK. The first board target is DP83826IRHBR. AI is rated −40 to +85 °C,
+The native adapter accepts MII and RMII on ESP32-P4 and ESP32-S31.
+S31 support covers RMII links for DP83826I, DP83825I, DP83822I and DP83822IF
+(FX). S31 MII has no linked or tested image. Hardware remains unmeasured.
+The first board target is DP83826IRHBR. AI is rated −40 to +85 °C,
 and AE −40 to +105 °C. Each grade needs its own physical qualification.
 The feature matrix records the available procedures, source gates and physical
 cases. The development checkout includes the original TI PDFs.
@@ -60,7 +62,7 @@ LED_1 strap mode. Read CR2[14] separately to establish the current medium.
 
 For each grade, the portable copper driver supports MII TX clock phase,
 RMII leader and follower settings, and independent fixed RX and TX shifts
-on RGMII. The ESP32-P4 adapter accepts MII and RMII. Board wiring determines
+on RGMII. Both native targets reject RGMII. Board wiring determines
 which transitions and GPIO clock outputs the application can admit.
 [Interface and clock controls](interface-clock.md#dp83822-boot-interface)
 

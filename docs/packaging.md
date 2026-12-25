@@ -32,7 +32,7 @@ If the consumer requests a version, the config requires an exact match.
 ## Native ESP-IDF component
 
 Use the source tree as an ESP-IDF component. The component manifest specifies
-`idf: "==6.1.1"` and target `esp32p4`. Build evidence uses v6.1.1 at
+`idf: "==6.1.1"` and targets `esp32p4` and `esp32s31` (RMII). Build evidence uses v6.1.1 at
 `051e4c4eb20346e043cdd47bc388fde75ff8af63`. The
 [basic project](../examples/esp_idf/basic/CMakeLists.txt) puts the library root in
 `EXTRA_COMPONENT_DIRS` before including the SDK project file. Its

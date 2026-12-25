@@ -1,7 +1,8 @@
 version: "0.1.0"
-description: "DP8382x portable Ethernet PHY driver and native ESP32-P4 ESP-IDF adapter"
+description: "DP8382x portable Ethernet PHY driver and native ESP-IDF adapter for ESP32-P4 and ESP32-S31 (RMII)"
 url: "https://github.com/janhavelka/DP8382x"
 dependencies:
   idf: "==6.1.1"
 targets:
   - esp32p4
+  - esp32s31

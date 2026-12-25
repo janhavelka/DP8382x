@@ -2,8 +2,9 @@
 
 ## Scope and entry
 
-This workspace contains the C++17 PHY driver, ESP32-P4 ESP-IDF adapter,
-examples, verification tools and reference material. Follow parent
+This workspace contains the C++17 PHY driver, ESP-IDF adapter for
+ESP32-P4 and ESP32-S31 (RMII), examples, verification tools and reference
+material. Follow parent
 `Projects/AGENTS.md`. Read README, the [architecture](docs/architecture.md),
 [device coverage](docs/variants.md), [reference index](docs/reference/README.md)
 and the guides relevant to the change. Track unresolved dependencies in the
@@ -133,7 +134,9 @@ separate. Ordinary consumers build without Git, Python, Doxygen or sibling paths
 For a release-version change, follow `scripts/README.md` and commit all changed
 generated outputs with `library.json`. Test clean installed/exported consumers
 and preserve required licenses. The supported paths for this execution are
-portable CMake and native ESP-IDF on ESP32-P4. PlatformIO is unsupported.
+portable CMake and native ESP-IDF on ESP32-P4 and ESP32-S31
+(RMII). S31 evidence covers linked fixtures only. Hardware remains unmeasured.
+PlatformIO is unsupported.
 
 ## Collaboration and completion
 

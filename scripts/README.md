@@ -55,10 +55,14 @@ commit. All arguments go to `idf.py`. Use the
 [ESP32-P4 example commands](../examples/esp_idf/README.md) to build the basic
 or owner application with its own short build path and SDK configuration file.
 
-The current linked fixture is `test/esp_idf/adapter_link`; use
-`C:\esp\build\dp8382x-adapter` for its build folder. Its application-owned Git
-identity refreshes on every build. The component's `idf_component.yml` pins IDF
-6.1.1 and ESP32-P4. Its component release version comes from `library.json`
+Follow the [RMII fixture commands](../test/esp_idf/adapter_link/README.md)
+for ESP32-P4 and ESP32-S31 with the board guard closed. Give each target and
+part its own short build path and `SDKCONFIG`. Git identity refreshes on every
+build. Both [hosted firmware jobs](../test/README.md#hosted-ci) check manifest
+admission and retain target-specific BIN/ELF artifacts. P4 keeps both examples,
+the default DP83826E and the archive check. Both jobs link DP83826I, DP83825I,
+DP83822I and DP83822IF. The component's `idf_component.yml` pins ESP-IDF
+6.1.1 and lists both targets. Its component release version comes from `library.json`
 through the generator above. Ordinary portable consumers do not load the
 component or these SDK tools.
 

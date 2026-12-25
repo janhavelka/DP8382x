@@ -4,10 +4,10 @@
 
 DP8382x is a portable C++17 driver for selected Texas Instruments 10/100
 Ethernet PHYs. The core uses application-supplied MDIO and clock callbacks.
-The native adapter integrates the same driver with the ESP32-P4 Ethernet MAC
-on ESP-IDF 6.1.1.
+The native adapter integrates the same driver with ESP-IDF 6.1.1 on
+ESP32-P4 and ESP32-S31. S31 support covers linked RMII fixtures.
 
-The library is **unreleased**. Host tests, CMake consumers, and ESP32-P4
+The library is **unreleased**. Host tests, CMake consumers, and native
 firmware links verify the supported software paths. Physical qualification is
 pending for every part. [Changelog](CHANGELOG.md) · [Qualification status](docs/qualification.md)
 
@@ -21,7 +21,8 @@ pending for every part. [Changelog](CHANGELOG.md) · [Qualification status](docs
 | DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper |
 | DP83822IF, DP83822HF | 0 | MII, RMII or RGMII on copper. Forced 100BASE-FX half/full duplex on MII or RMII. |
 
-The ESP32-P4 adapter accepts the listed MII and RMII profiles. The board
+The native adapter accepts MII and RMII and rejects RGMII on both targets.
+S31 MII has no link or test evidence. The board
 declares the exact ordering suffix, PHY address, interface, medium, and clock
 wiring. Each profile has its own set of available operations and evidence limits.
 [Device guide](docs/variants.md) · [Feature coverage](docs/feature-coverage.md)
@@ -52,10 +53,14 @@ Start with an empty build directory to use the shipped board-disabled settings.
 scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-basic/sdkconfig build
 ```
 
-The basic example demonstrates ordinary Ethernet and DHCP. The owner example
+For ESP32-S31, build the [RMII adapter fixture](docs/esp-idf.md#reproducible-build-and-verification-layers)
+in the development checkout. Timing, levels, clock margin, sustained traffic
+and MAC behavior during loss of the PHY clock remain unmeasured.
+
+The P4 basic example demonstrates ordinary Ethernet and DHCP. The owner example
 demonstrates bounded raw frame handoff for applications that supply their own
-protocol stack, including EtherCAT. Both examples build without hardware. For
-bench use, match the firmware to the verified pin map, straps, reset, and clocks
+protocol stack, including EtherCAT. Both examples use an older P4 pin map. Keep
+them disabled on current boards. For bench use, match the firmware to the verified pin map, straps, reset, and clocks
 before enabling the board configuration. Reusable native teardown remains gated
 on RX task quiescence. [Native examples](examples/esp_idf/README.md) · [Adapter guide](docs/esp-idf.md) · [Board bring-up](docs/hardware-validation.md#first-physical-run)
 

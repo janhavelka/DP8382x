@@ -1,8 +1,9 @@
 # Scope and architecture
 
 The framework-independent C++17 core serves portable applications and the
-native ESP32-P4 ESP-IDF adapter. The [variant guide](variants.md) lists the
-admitted board declarations, interfaces and media. The
+native ESP-IDF adapter for ESP32-P4 and ESP32-S31. S31 support covers
+linked RMII fixtures with physical operation still unmeasured.
+The [variant guide](variants.md) lists the admitted board declarations, interfaces and media. The
 [feature matrix](feature-coverage.md) describes the procedures implemented for
 each part and their evidence limits.
 
@@ -50,7 +51,7 @@ adapter checks its MAC independently of generic PHY interface capability.
 The [native owner](esp-idf.md) implements factory/install, explicit board readiness,
 typed AN/forced configuration, all reset choices under shared logical silence,
 public SDK reconciliation, owner-routed raw/collector access, separate MAC/PHY flow
-policy, terminal framework restart, link notifications and bounded stop/fencing. Real-driver host and P4 link tests
+policy, terminal framework restart, link notifications and bounded stop/fencing. Real-driver host and RMII link tests
 cover their own layers. RX task lifetime still prevents reusable destruction of
 installed resources; terminal retirement retains them through system restart.
 Transient live-query misses use a validated count limit and recover on later
@@ -115,7 +116,7 @@ The native public lifecycle route fences timer callbacks before final DOWN/MAC
 stop, coordinates STOP delivery/glue and RX ownership, and retains resources on
 unresolved failure until reboot. The SDK's remaining RX handoff race and hidden
 HAL flush errors are documented limits. Source review, executing pinned-driver
-host tests, P4 link builds and physical concurrency evidence remain separate.
+host tests, P4 and S31 link builds and physical concurrency evidence remain separate.
 
 ## Source, feature and verification coverage
 
