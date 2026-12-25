@@ -15,4 +15,5 @@ to choose an exact part, revision, interface, and medium.
 | Use the console or verify fixture artifacts | [CLI](cli.md), [offline and serial runner](hil-runner.md) |
 | Prepare a board and qualify behavior | [Qualification status](qualification.md), [ESP32-P4 board notes](esp32p4-board.md), [hardware validation](hardware-validation.md) |
 | Check feature and register evidence | [Feature coverage](feature-coverage.md), [register ledgers](registers/README.md), [literal vectors](register-vectors.md), [TI reference archive](reference/README.md) |
+| Continue the planned driver changes | [Prompts](prompts/README.md) |
 | Build a consumer package or check a repo change | [Packaging](packaging.md), [contributor workflow](../CONTRIBUTING.md) |

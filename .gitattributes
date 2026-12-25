@@ -7,10 +7,11 @@ docs/reference/source/** -text -whitespace
 docs/reference/text/** -text -whitespace
 .github/ci/espidf.constraints.v6.1.txt -text
 
-# Keep research payloads and development checks out of the source archive.
+# Keep research payloads, work orders and development checks out of the source archive.
 .github export-ignore
 docs/reference/source export-ignore
 docs/reference/text export-ignore
 docs/reference/analysis export-ignore
+docs/prompts export-ignore
 test export-ignore
 tools export-ignore

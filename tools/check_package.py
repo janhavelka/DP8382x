@@ -41,7 +41,7 @@ CLANGD_ARCHIVE_SHA256 = "1a91c04bb570e0740eede529b20c98c2dd0be6750eb7d91a7226e19
 EXCLUDED = {
     PurePosixPath(name) for name in (
         "docs/reference/source", "docs/reference/text", "docs/reference/analysis",
-        ".github", "test", "tools",
+        "docs/prompts", ".github", "test", "tools",
     )
 }
 REQUIRED = {
