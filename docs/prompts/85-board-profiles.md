@@ -3,7 +3,7 @@
 **Goal.** Build `basic`, `owner` and `adapter_link` for the current ESP32-P4X and
 ESP32-S31 boards with correct pins, console and port mirror.
 
-**Needs** prompts 82, 83 and 84.
+**Needs** prompts 82, 83 and 84. Follow the [queue and verification rules](README.md#run-the-queue).
 
 Read the [board notes](../esp32p4-board.md), the
 [basic](../../examples/esp_idf/basic/README.md) and
@@ -13,13 +13,13 @@ Read the [board notes](../esp32p4-board.md), the
 
 ## Known facts
 
-For both 82 and 85, read the board repositories under `../EasyEDA/` from the
+Read the board repositories under `../EasyEDA/` from the
 driver checkout. Check each Git HEAD and compare the committed sources with
 local edits. Record the revision used and refresh the table, fixture and
 literal expectations together when committed wiring changes. Keep both
 repositories read-only. These values come from the commits on 2026-12-25.
 
-| Signal | P4X, `ESP32P4X-EasyEDA-PCB` at `e870da7` | S31, `ESP32S31-EasyEDA-PCB` at `458c67a` |
+| Signal | P4X, `ESP32P4X-EasyEDA-PCB` at `e870da7` | S31, `ESP32S31-EasyEDA-PCB` at `97c00af` |
 | --- | --- | --- |
 | Source in that repository | `docs/ethernet-mcu.md`, `docs/firmware-pin-rules.md` | `docs/pin-plan.csv`, `docs/pin-plan.md`, `docs/firmware-notes.md` |
 | MDC / MDIO | 54 / 0 | 4 / 10 |
@@ -37,7 +37,8 @@ assignment in the tests. If local edits disagree with the committed sources,
 use one consistent committed revision for link tests, record the conflict
 in qualification and keep board operation blocked.
 
-- The committed `BoardConfig.h` still has the older P4 pins: MDC 40, MDIO 39,
+- The `adapter_link` fixture already has both pin maps from prompt 82.
+  The examples' `BoardConfig.h` still has the older P4 pins, MDC 40, MDIO 39,
   REF_CLK 44 and reset 54. GPIO39 is now the PHY reset and GPIO54 is MDC, so the
   old image would drive the new board wrongly.
 - The board notes say that the P4X PHY interrupt has no GPIO connection. The

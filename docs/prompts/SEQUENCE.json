@@ -1,0 +1,10 @@
+{
+  "prompts": [
+    { "id": 81, "file": "81-esp-idf-6.1.1.md", "archived": true },
+    { "id": 82, "file": "82-esp32-s31-rmii.md", "depends_on": [81], "archived": true },
+    { "id": 83, "file": "83-port-mirror.md", "archived": true },
+    { "id": 84, "file": "84-usb-console.md", "title": "Support USB Serial/JTAG in both ESP-IDF examples", "depends_on": [81] },
+    { "id": 85, "file": "85-board-profiles.md", "title": "Use the P4X and S31 board profiles in examples and tests", "depends_on": [82, 83, 84] },
+    { "id": 86, "file": "86-consumer-handoff.md", "title": "Verify and document the copied-source consumer integration", "depends_on": [81, 82, 83, 84, 85] }
+  ]
+}

@@ -3,7 +3,11 @@
 **Goal.** Let both ESP-IDF examples use the chip's USB Serial/JTAG port as their
 console. The current ESP32-P4X board needs it.
 
-**Needs** prompt 81.
+**Needs** prompt 81. Follow the [queue and verification rules](README.md#run-the-queue).
+
+**Resume at review.** The USB implementation is checkpointed at `7334abb`.
+Review the full change from `87263c68d982d9abb639926a945a87d34ecd2d75`.
+Verify both console builds and the committed archive before acceptance.
 
 Read the [CLI](../cli.md), the [runner guide](../hil-runner.md) and the
 [example guide](../../examples/esp_idf/README.md) first.
@@ -16,8 +20,8 @@ Read the [CLI](../cli.md), the [runner guide](../hil-runner.md) and the
   GPIO24 and GPIO25.
 - The S31 board has USB Serial/JTAG on GPIO33 and GPIO34. UART0 is on GPIO58 and
   GPIO59 at its expansion header.
-- `Dp8382xUartConsole.cpp` is the only console backend. It refuses to compile for
-  any other console, and both examples report `uart0`.
+- At the original base, `Dp8382xUartConsole.cpp` was the only console backend
+  and both examples reported `uart0`.
 - The [hardware test runner](../../tools/dp8382x_hil_runner.py) already accepts
   `usb-serial-jtag` with baud 0. Exercise it with offline inputs only.
 
