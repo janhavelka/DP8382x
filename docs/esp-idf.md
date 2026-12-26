@@ -1,5 +1,67 @@
 # Native ESP-IDF PHY owner
 
+## Consumer checklist
+
+SensorCore and other [source-copy consumers](packaging.md#copying-the-native-component)
+own their network interface and lifecycle. Use one application task for the
+[native owner](../include/DP8382x/esp_idf/Phy.h). Keep traffic closed during
+setup. Check every return value and handle before moving to the next step.
+
+1. **Declare the board.** Replace the SDK's EMAC defaults for interface,
+   clock direction, REF_CLK, MDC, MDIO and every data pad. On
+   [P4X and S31](board-profiles.md), select RMII, PHY-supplied 50 MHz
+   (`EMAC_CLK_EXT_IN`), TX_EN, TXD0/1, CRS_DV and RXD0/1. Assign RESET_N
+   and leave PHY_INT_N undriven. In `PhyConfig::core`, declare DP83826I,
+   copper, address 0, `requiredMode = OperatingMode::ENHANCED` and
+   `interface = MacInterface::RMII`. Set `portMirror = PortMirror::MIRRORED` and both
+   `crossover.swapPair` and `crossover.swapPolarity` in **every** negotiated
+   or forced copper profile. On normal wiring declare `NORMAL` and clear both.
+   [Mirror rules](forced-settings.md#port-mirror-declaration)
+2. **Create the owner.** Initialize `esp_netif` and establish the default
+   event loop. Supply the actual MAC, a `SharedBus` and one nonrecursive
+   controller mutex for all MDIO users. Give `Phy::create`
+   truthful lock, frame, clock, notification and scheduling bounds. Allow 11
+   frames for a copper observation and budget both batches and all callbacks.
+   Set `pinnedEspMac` only for the unmodified pinned EMAC.
+   [Timing declarations](#timing-declarations) · [Bus ownership](#component-and-application-boundary)
+3. **Prepare and install.** Establish power and stable clocks. Complete
+   `prepareBoard` with the actual reset and readiness history before `install`.
+   With the installed driver, attach the application's Ethernet netif through
+   Ethernet glue, compare the EMAC and netif addresses and register handlers.
+   Check address uniqueness on S31. [Network setup](#ordinary-ethernet-application)
+4. **Initialize and configure while stopped.** Run `startInitialize`, then
+   `startConfigure` with the complete profile (100/full-only advertisement
+   on these boards). For **each** admitted token, use bounded `pollOperation`
+   calls until the result is pending. Call `takeResult` even on failure.
+   Require both successful delivery and `result.status.ok()` before proceeding.
+   Check `settingsSnapshot` for VERIFIED trust, valid current observed settings
+   and the expected swaps. [Operation rules](api-contracts.md#one-cooperative-operation-and-retained-result)
+5. **Reconcile and start.** Require `reconcileSdkState(deadlineUs).ok()`.
+   For autonegotiation, call `setFlowControl` with the MAC policy and matching
+   advertised pause bits, even when both are off. Then call `start`. Leave
+   live polling to the framework. Require a fresh, valid, non-stale
+   `linkSnapshot` from this run with `(rawCr3 & 0x0060) == 0x0060` on these
+   boards. Admit traffic only with verified settings, a matching resolved
+   link, MAC agreement and the application's own network readiness.
+   [Configuration and flow control](#configuration-public-reconciliation-and-raw-entry)
+
+**Loss of verification or failed start.** Close application traffic. Resolve
+any outstanding CONTROL token, then complete `stop`, including its fence and
+MAC stop. Check `lifecycleSnapshot` for STOPPED and retain primary and cleanup
+errors separately. If stop is incomplete or the bus is quarantined, keep the
+port down until [stop repair](#readiness-and-lifecycle) and
+[controller recovery](#recovering-a-quarantined-shared-controller) succeed
+or restart the system. After loss of trust, repeat steps 4 and 5, including
+fresh driver readback of the mirror before reopening traffic.
+
+**Lifetime after install.** Even after a failed attach or start, retain the
+driver, MAC, PHY, shared bus and mutex, glue, netif, event handlers and all
+callback context until system restart. Keep the RX path able to consume and
+free late frames exactly once. Safe removal remains blocked by
+[`native_rx_quiescence`](#rx-lifetime-gate).
+
+## Device declarations
+
 For DP83822I, H, IF and HF on copper, declare MII or RMII and the board's
 functional LED_1 strap mode (1 or 4). With that strap declaration, a request
 for RGMII at `Phy::create` returns `ESP_ERR_NOT_SUPPORTED` before allocation

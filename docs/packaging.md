@@ -52,6 +52,65 @@ wiring, clock and PHY declaration. See [software admission](variants.md#software
 for exact profiles and the [ESP-IDF guide](esp-idf.md) for board requirements
 and adapter limits.
 
+## Copying the native component
+
+SensorCore copies reviewed sources and supplies its own `esp_netif` and
+lifecycle code. Without `idf_component.yml`, the component manager cannot
+enforce the SDK or target. Pin **ESP-IDF v6.1.1** at
+`051e4c4eb20346e043cdd47bc388fde75ff8af63` and select `esp32p4` or
+`esp32s31` (RMII). Keep the driver revision separate from the SDK pin.
+Use the full driver commit from the handoff after its CI passes. Record it
+with the copy and repeat the check on each update.
+
+From that commit's verified Git archive, copy the following paths unchanged
+into an empty `components/dp8382x/`. Preserve relative paths, the entire
+`include/` tree (including `Version.h` and the native headers) and the MIT
+license. The three headers under `src/` are private build inputs.
+
+<!-- dp8382x-copy -->
+```text
+include/
+LICENSE
+src/DP83822ClockOutput.cpp
+src/DP83822Fiber.cpp
+src/DP83822InterfaceMode.cpp
+src/DP83822Sfd.cpp
+src/DP8382x.cpp
+src/DP8382xAnalog.cpp
+src/DP8382xCable.cpp
+src/DP8382xConfiguration.cpp
+src/DP8382xDiagnostics.cpp
+src/DP8382xEee.cpp
+src/DP8382xElectrical.cpp
+src/DP8382xEvidence.h
+src/DP8382xHealth.h
+src/DP8382xInterface.cpp
+src/DP8382xInterrupts.cpp
+src/DP8382xLink.cpp
+src/DP8382xPins.cpp
+src/DP8382xPower.cpp
+src/DP8382xQuality.cpp
+src/DP8382xWake.cpp
+src/PartTable.h
+src/esp_idf/Phy.cpp
+src/esp_idf/PhyControl.cpp
+```
+
+Add your own component `CMakeLists.txt`. Set `driver_sources` to the 20
+`.cpp` paths above. Require C++17 and expose `include`, `esp_eth`,
+`esp_timer` and `freertos`. Keep `esp_event` private.
+
+```cmake
+idf_component_register(SRCS ${driver_sources}
+  INCLUDE_DIRS include REQUIRES esp_eth esp_timer freertos PRIV_REQUIRES esp_event)
+target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+```
+
+The application depends on `dp8382x` and the SDK services it calls directly.
+Include `<DP8382x/esp_idf/Phy.h>` and follow the
+[application sequence](esp-idf.md#consumer-checklist). No example, CLI,
+top-level build script or manifest is needed in the component.
+
 ## Source archive and version
 
 From a project checkout, create and check the archive for the current commit.
@@ -98,9 +157,10 @@ tests, wire-protocol decoding and runner artifact verdicts. If discovery omits
 a suite or an individual method, the checker names the missing tests and exits
 with an error.
 
-On Windows, link the archive's board-disabled `dp8382x_basic` for ESP32-P4
-and ESP32-S31 using the same checker and the pinned side-by-side SDK.
-Choose an existing short work parent.
+On Windows, link the archive's board-disabled `dp8382x_basic` and the
+independent `dp8382x_copy` project for ESP32-P4 and ESP32-S31 using the same
+checker and the pinned side-by-side SDK. Choose an existing short work
+parent outside the checkout.
 
 ```powershell
 python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build\dp-ac
@@ -112,7 +172,7 @@ SHA-256 before extracting a private copy in the caller's temporary directory.
 Use a temporary directory outside `C:\esp` for the tool because the launcher
 removes that prefix from its process `PATH`. Choose a directory where the shell
 can execute the extracted tool. For a checkout outside `C:\esp`, run the
-following in a new PowerShell session. Both builds still use the short work
+following in a new PowerShell session. All builds still use the short work
 directory under `C:\esp`.
 
 ```powershell
@@ -140,10 +200,28 @@ checkout's `tools/idf.py` with its activated virtual environment's Python.
 Before running either launcher, the checker verifies the checkout root and
 full SDK commit. The tracked SDK files must match that commit, including the
 revisions and tracked files of initialized submodules. Untracked files are
-outside this comparison. The basic example configures with the component manager disabled.
+outside this comparison. Both projects disable the component manager.
+
+The checker reads the [copy list](#copying-the-native-component) from
+the verified archive. It checks every path under `src/` except the
+implementation note `src/README.md`, including private headers that the
+linker cannot check. It creates a separate project for each target with
+only that component, its own CMake files and a small `app_main` that
+references `Phy::create` and `Phy::reconcileSdkState` without executing
+board operations. Before and after the build it compares all paths and
+bytes against the verified inputs and generated project files. Each
+compilation database entry must resolve to a file in that copy, the pinned
+SDK or the private build directory. The extracted library, the development
+checkout and other projects are outside the copy. Require the probe and all
+20 component translation units. Run the independent negative tests with
+`python -B -m unittest discover -s test -p test_package_payload.py -k CopiedComponentTests -v`.
+They exercise a missing private header, changed bytes, a compile path into
+another checkout and drift between this list and the working source tree.
+
 The checker verifies the SDK checkout, target, extracted project name and path,
 configuration file and build directory in the generated project description.
-It checks the target in `sdkconfig` independently, along with USB Serial/JTAG
+It checks the target in each `sdkconfig` independently. For the basic example,
+it also checks USB Serial/JTAG
 as the only console, the closed board gate and P4 minimum revision 3.0. The component
 list must include the extracted library and basic application's main component.
 Every other component must come from the pinned SDK. The compilation database
@@ -152,13 +230,14 @@ and only the selected USB Serial/JTAG backend.
 Each entry must compile an archived source, an SDK source or a generated build
 source from a working directory inside the temporary build. The checker prints
 the project and component paths before removing that tree.
-For the default unsigned build, it checks the image header including chip ID
-(P4 18, S31 32), the basic application's descriptor, the declared segment lengths
+For each default unsigned build, it checks the image header including chip ID
+(P4 18, S31 32), the application's descriptor, the declared segment lengths
 and the ROM checksum over their payloads. It verifies the SHA-256 trailer over
 the image through the checksum byte. The descriptor must contain the SHA-256 of the
-linked 32-bit RISC-V executable. The receipt records the closed board gate,
-build exit code, unknown firmware Git identity, application binary size and
-whole-file SHA-256 digests for both the BIN and ELF. The BIN digest includes
+linked 32-bit RISC-V executable. Each receipt records the build exit code,
+application binary size and whole-file SHA-256 digests for both the BIN and ELF.
+The basic receipt also records the closed board gate and unknown firmware
+Git identity. The copied project has no board setup. The BIN digest includes
 the verified trailer. Activation, build or image verification failure exits nonzero.
 
 The archive has the portable and SDK sources and headers, example projects,

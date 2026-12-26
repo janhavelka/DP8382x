@@ -4,12 +4,13 @@
 
 DP8382x is a portable C++17 driver for selected Texas Instruments 10/100
 Ethernet PHYs. The core uses application-supplied MDIO and clock callbacks.
-The native adapter integrates the same driver with ESP-IDF 6.1.1 on
-ESP32-P4 and ESP32-S31. S31 support is limited to RMII software and link checks.
+The native adapter integrates the same driver with ESP-IDF v6.1.1
+(`051e4c4e`) on ESP32-P4 and ESP32-S31. S31 support is limited to RMII
+software and firmware link checks.
 
 The library is **unreleased**. Host tests, CMake consumers, and native
-firmware links verify the supported software paths. Physical qualification is
-pending for every part. [Changelog](CHANGELOG.md) · [Qualification status](docs/qualification.md)
+firmware links verify the supported software paths. Physical qualification
+has not started. [Changelog](CHANGELOG.md) · [Qualification status](docs/qualification.md)
 
 ## Supported devices
 
@@ -45,6 +46,12 @@ link `DP8382x::DP8382x` from `add_subdirectory` or an installed CMake package.
 [Example guide](examples/portable/basic/README.md) · [CMake consumption](docs/packaging.md#portable-cmake)
 
 ## Native ESP-IDF quick start
+
+If you copy sources into your application, use the [component file list and SDK pin](docs/packaging.md#copying-the-native-component).
+Follow the [consumer checklist](docs/esp-idf.md#consumer-checklist) for
+board setup, start, mirror verification, recovery and RX lifetime.
+The [P4X and S31 hardware cases](docs/hardware-validation.md#p4x-and-s31-fixtures)
+remain NOT RUN.
 
 On Windows, use the [pinned side-by-side SDK](scripts/README.md#esp-idf-builds).
 Start with an empty build directory to use the shipped board-disabled settings.

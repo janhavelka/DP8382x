@@ -1,7 +1,9 @@
 # Qualification status
 
-The portable C++17 core and ESP32-P4 adapter have passed host tests, clean
-package-consumer tests, and pinned ESP-IDF links for the implemented profiles.
+The portable C++17 core has host and clean package-consumer tests. The
+native adapter has host tests and firmware links on ESP32-P4 and ESP32-S31
+with ESP-IDF v6.1.1 at `051e4c4eb20346e043cdd47bc388fde75ff8af63`.
+S31 evidence covers RMII link fixtures only. S31 MII is untested.
 Check the [device table](variants.md#software-admission) for exact revisions,
 interfaces, and media. The [coverage matrix](feature-coverage.md) identifies
 implemented procedures, executing tests, and their source or fixture gates.
@@ -33,6 +35,13 @@ selected. Verify the as-built R21/C24 reset pulse, both supplies, 25/50 MHz
 clocks, strap levels and CR3 after reset. Leave PHY_INT_N undriven.
 Check the locally administered Ethernet MAC address on S31.
 
+The [P4X and S31 fixture table](hardware-validation.md#p4x-and-s31-fixtures)
+tracks first boot and identity, RMII levels and clock margin, bidirectional
+100/full traffic, PHY reset with the MAC stopped, link flaps and DHCP.
+Both boards need [CR3 readback after every reset](hardware-validation.md#cr3-after-reset).
+All are NOT RUN. The [wrong-mirror experiment](hardware-validation.md#wrong-mirror-experiment)
+is also NOT RUN and requires separate approval, isolation and image restoration.
+
 The first identified fixture must match the as-built ESP32-P4 and
 DP83826IRHBR assembly to the intended
 firmware, pin map, clocks, straps, reset, console, peer, and exact authorized
@@ -48,6 +57,13 @@ application owns its networking, EtherCAT timing, and power delivery.
 [Feature and timing cases](hardware-validation.md#feature-medium-and-timing-qualification)
 
 ## Verification records
+
+For a [copied component](packaging.md#copying-the-native-component), check
+the exact archive against the intended driver commit. Require both the
+extracted example and the independent `dp8382x_copy` link for each target.
+These checks cover the files, dependencies and linked images. The consumer
+still owns [network setup, stop and recovery](esp-idf.md#consumer-checklist)
+and must retain installed resources until restart.
 
 See [GitHub Actions](https://github.com/janhavelka/DP8382x/actions/workflows/ci.yml)
 for the hosted result on a particular revision. Use the [contributor workflow](../CONTRIBUTING.md)

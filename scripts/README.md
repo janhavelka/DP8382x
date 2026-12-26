@@ -62,7 +62,9 @@ part its own short build path and `SDKCONFIG`. Git identity refreshes on every
 build. Both [hosted firmware jobs](../test/README.md#hosted-ci) check manifest
 admission and retain target-specific BIN/ELF artifacts. Each job links both
 examples and the DP83826E, DP83826I, DP83825I, DP83822I and DP83822IF fixtures.
-Each also checks the basic example from the Git archive on its own target.
+Each also checks the basic example and an independent
+[copied component](../docs/packaging.md#copying-the-native-component)
+from the Git archive on its own target.
 The component's `idf_component.yml` pins ESP-IDF
 6.1.1 and lists both targets. Its component release version comes from `library.json`
 through the generator above. Ordinary portable consumers do not load the

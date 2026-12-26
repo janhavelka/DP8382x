@@ -25,9 +25,11 @@ reset strap resampling. [Register ledger](registers/dp83826i.json) · [Device be
 | DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) |
 | DP83822IF, DP83822HF | 0 | MII, RMII or RGMII on copper. Forced 100BASE-FX half/full on MII or RMII. | [SNLS505H, Jul 2026](reference/source/TI-DP83822-SNLS505H.pdf) |
 
-The native adapter accepts MII and RMII on ESP32-P4 and ESP32-S31.
-S31 support covers RMII links for DP83826I, DP83825I, DP83822I and DP83822IF
-(FX). S31 MII has no linked or tested image. Hardware remains unmeasured.
+The native adapter accepts MII and RMII on ESP32-P4 and ESP32-S31 with
+[ESP-IDF v6.1.1 at `051e4c4e`](packaging.md#copying-the-native-component).
+S31 support covers RMII firmware links for DP83826E, DP83826I, DP83825I,
+DP83822I and DP83822IF (FX). S31 MII has no linked or tested image.
+Physical qualification has not started on either target.
 The [P4X and S31 profiles](board-profiles.md) specify DP83826IRHBR. AI is rated −40 to +85 °C,
 and AE −40 to +105 °C. Each grade needs its own physical qualification.
 The feature matrix records the available procedures, source gates and physical

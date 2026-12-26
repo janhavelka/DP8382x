@@ -245,6 +245,82 @@ class PackagePayloadTests(unittest.TestCase):
                 package.extract_payload(files, root)
 
 
+def copy_inputs():
+    """Check the working guide against the tree even before creating a Git archive."""
+    root = package.ROOT
+    files = {path.relative_to(root).as_posix(): path.read_bytes()
+             for folder in ("include", "src") for path in (root / folder).rglob("*") if path.is_file()}
+    files["LICENSE"] = (root / "LICENSE").read_bytes()
+    files["docs/packaging.md"] = (root / "docs/packaging.md").read_text(encoding="utf-8").encode()
+    return files
+
+
+class CopiedComponentTests(unittest.TestCase):
+    def test_inventory_matches_guide_and_independent_component(self):
+        inputs = copy_inputs()
+        project = package.copied_project(inputs)
+        prefix = "components/dp8382x/"
+        expected = {name: data for name, data in inputs.items()
+                    if name not in ("src/README.md", "docs/packaging.md")}
+        self.assertEqual(set(project), {prefix + name for name in expected} | {
+            "CMakeLists.txt", "main/CMakeLists.txt", "main/main.cpp", prefix + "CMakeLists.txt"})
+        cmake = project[prefix + "CMakeLists.txt"].decode()
+        for name, data in expected.items():
+            self.assertEqual(project[prefix + name], data)
+            self.assertEqual(cmake.split().count(name), int(name.endswith(".cpp")))
+        self.assertIn("INCLUDE_DIRS include REQUIRES esp_eth esp_timer freertos PRIV_REQUIRES esp_event", cmake)
+        self.assertIn("PUBLIC cxx_std_17", cmake)
+        for path in ("src/unused.h", "src/esp_idf/unused.cpp"):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "documented copy list.*missing=.*unused"):
+                package.copied_project({**inputs, path: b""})
+        guide = inputs["docs/packaging.md"]
+        for replacement in (b"", b"src/PartTable.h\nsrc/PartTable.h\n", b"src/wrong.h\n"):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, "documented copy list"):
+                package.copied_project({**inputs, "docs/packaging.md": guide.replace(b"src/PartTable.h\n", replacement)})
+
+    def test_missing_private_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "copy"
+            files = package.copied_project(copy_inputs())
+            package.extract_payload(files, root)
+            (root / "components/dp8382x/src/DP8382xHealth.h").unlink()
+            with self.assertRaisesRegex(ValueError, "copied project files differ: missing=.*src/DP8382xHealth[.]h"):
+                package.check_file_tree(root, files, "copied project")
+
+    def test_changed_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "copy"
+            files = package.copied_project(copy_inputs())
+            package.extract_payload(files, root)
+            for name in ("src/esp_idf/Phy.cpp", "include/DP8382x/Config.h", "LICENSE"):
+                path = root / "components/dp8382x" / name
+                data = path.read_bytes()
+                path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                with self.subTest(name=name), self.assertRaisesRegex(
+                        ValueError, f"copied project differs from the verified snapshot: components/dp8382x/{name}"):
+                    package.check_file_tree(root, files, "copied project")
+                path.write_bytes(data)
+            package.check_file_tree(root, files, "copied project")
+
+    def test_compile_path_into_another_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            root, sdk, out = base / "copy", base / "sdk", base / "build"
+            files = package.copied_project(copy_inputs())
+            sources = [root / name for name in files if name.endswith(".cpp")]
+            entries = [dict(directory=str(out), file=str(source)) for source in
+                       [*sources, sdk / "esp_eth.c", "generated.c"]]
+            args = files, root, out, sdk
+            self.assertEqual(package.check_copy_compile_units(entries, *args), len(sources) - 1)
+            for foreign in (package.ROOT / "src/esp_idf/Phy.cpp", "../copy-other/src/esp_idf/Phy.cpp"):
+                bad = dict(directory=str(out), file=str(foreign))
+                with self.subTest(path=foreign), self.assertRaisesRegex(
+                        ValueError, "SDK compile source outside the verified package, SDK and build: .*Phy[.]cpp"):
+                    package.check_copy_compile_units([*entries, bad], *args)
+            with self.assertRaisesRegex(ValueError, "copied compile units differ: missing="):
+                package.check_copy_compile_units(entries[1:], *args)
+
+
 class PackageChildTests(unittest.TestCase):
     def test_relocated_include_tree_preserves_portable_headers_only(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -429,7 +505,7 @@ class PackageChildTests(unittest.TestCase):
                             project_path=str(project), config_file=str(output / "sdkconfig"),
                             build_component_paths=[str(project / "main"), str(sdk / "components/esp_eth"),
                                                    str(root), ""])
-            expected = root, output, sdk, "esp32p4", "dp8382x_basic"
+            expected = root, project, output, sdk, "esp32p4", "dp8382x_basic"
             package.check_sdk_project(metadata, *expected)
             with self.assertRaisesRegex(ValueError, "target"):
                 package.check_sdk_project({**metadata, "target": "esp32s31"}, *expected)
@@ -562,7 +638,7 @@ class PackageChildTests(unittest.TestCase):
                   patch.object(package, "windows_clangd_bin", side_effect=lambda arc, work, env: work) as unpack,
                   patch.object(package, "run_command", side_effect=child)):
                 with self.assertRaisesRegex(ValueError, "fixture build failure"):
-                    package.sdk_consumer(root, {}, archive)
+                    package.sdk_consumer(root, copy_inputs(), archive)
             unpack.assert_called_once()
             self.assertEqual(unpack.call_args.args[0], archive)
             self.assertFalse(unpack.call_args.args[1].exists())
@@ -581,18 +657,27 @@ class PackageChildTests(unittest.TestCase):
                 if command[-1] != "build":
                     return b""
                 output = Path(command[command.index("-B") + 1])
-                target = output.name
+                copied = label.startswith("copied ")
+                target = output.name.removeprefix("build-") if copied else output.name
                 self.assertIn(target, expected)
                 self.assertEqual(output.parent, base)
                 self.assertEqual(list(output.iterdir()), [])
                 self.assertIn(f"IDF_TARGET={target}", command)
                 config = output / "sdkconfig"
                 self.assertIn(f"SDKCONFIG={config.as_posix()}", command)
-                self.assertIn("DP8382X_OFFLINE_PACKAGE_CHECK=ON", command)
-                project = root / "examples/esp_idf/basic"
-                metadata = dict(target=target, project_name="dp8382x_basic", idf_path=str(sdk),
+                project = Path(command[command.index("-C") + 1])
+                if copied:
+                    self.assertEqual(project, base / f"copy-{target}")
+                    self.assertIn('set(ENV{IDF_COMPONENT_MANAGER} "0")', (project / "CMakeLists.txt").read_text())
+                    component = project / "components/dp8382x"
+                    self.assertFalse((component / "idf_component.yml").exists())
+                else:
+                    self.assertIn("DP8382X_OFFLINE_PACKAGE_CHECK=ON", command)
+                    self.assertEqual(project, root / "examples/esp_idf/basic")
+                    component = root
+                metadata = dict(target=target, project_name="dp8382x_copy" if copied else "dp8382x_basic", idf_path=str(sdk),
                                 build_dir=str(output), project_path=str(project), config_file=str(config),
-                                build_component_paths=[str(project / "main"), str(root)])
+                                build_component_paths=[str(project / "main"), str(component)])
                 (output / "project_description.json").write_text(json.dumps(metadata), encoding="utf-8")
                 (output / "basic_identity").mkdir()
                 (output / "basic_identity/ExampleIdentity.h").write_text(
@@ -604,7 +689,8 @@ class PackageChildTests(unittest.TestCase):
                     '# CONFIG_DP8382X_BOARD_READY is not set\n' +
                     ('CONFIG_ESP32P4_REV_MIN_300=y\nCONFIG_ESP_REV_MIN_FULL=300\n' if target == "esp32p4" else ""),
                     encoding="utf-8")
-                (output / "compile_commands.json").write_text("[]", encoding="utf-8")
+                entries = [dict(directory=str(output), file=str(path)) for path in project.rglob("*.cpp")]
+                (output / "compile_commands.json").write_text(json.dumps(entries), encoding="utf-8")
                 return b""
 
             with (patch.object(package, launcher, return_value=(sdk, ["idf"], {})),
@@ -612,10 +698,12 @@ class PackageChildTests(unittest.TestCase):
                   patch.object(package, "check_sdk_compile_units", return_value=1) as units,
                   patch.object(package, "check_sdk_images", return_value=(1, "bin", "elf")) as images,
                   redirect_stdout(io.StringIO())):
-                package.sdk_consumer(root, {})
+                package.sdk_consumer(root, copy_inputs())
             self.assertEqual(units.call_count, 2)
             self.assertEqual([call.args for call in images.call_args_list], [
-                (base / target, target, chip, "dp8382x_basic") for target, chip in expected.items()])
+                (base / (prefix + target), target, chip, name)
+                for target, chip in expected.items()
+                for prefix, name in (("", "dp8382x_basic"), ("build-", "dp8382x_copy"))])
 
     def test_posix_sdk_launcher_requires_activation_and_uses_its_own_driver(self):
         with tempfile.TemporaryDirectory() as directory:

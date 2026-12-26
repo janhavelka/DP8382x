@@ -54,6 +54,11 @@ published.
 - Portable CMake source and installed-package consumption through
   `DP8382x::DP8382x`, a two-PHY portable example, deterministic version metadata,
   and clean source archive checks. [Packaging](docs/packaging.md)
+- A [native component copy list](docs/packaging.md#copying-the-native-component)
+  and isolated ESP-IDF link check for each target, with checks for missing,
+  changed and external sources. The [consumer checklist](docs/esp-idf.md#consumer-checklist)
+  covers startup, mirror recovery and retained resources. New
+  [hardware cases](docs/hardware-validation.md#p4x-and-s31-fixtures) remain NOT RUN.
 - Host tests with simulated MDIO, pinned SDK host tests, sanitizer builds,
   strict API documentation checks, and offline fixture replay. [Verification](CONTRIBUTING.md#local-verification)
 

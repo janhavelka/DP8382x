@@ -11,8 +11,14 @@ checks for the RMII mapping (`example_board_config`, `example_s31_board_config`)
 and first CR3 read, write and verification (`example_first_mirror`,
 `example_s31_first_mirror`). `cli_hil_campaign` covers fresh mirror checks
 after reset and authorized or denied recovery. `cli_hil_features` checks
-quality controls on both normal and mirrored copper. Physical cases remain
-in [hardware validation](hardware-validation.md).
+quality controls on both normal and mirrored copper. The
+[copied component check](packaging.md#copying-the-native-component) verifies
+the source inventory, file bytes and compile paths and links the native
+adapter separately from the examples on each target. The
+[board cases](hardware-validation.md#p4x-and-s31-fixtures), including
+[reset readback](hardware-validation.md#cr3-after-reset) and the separate
+[wrong-mirror experiment](hardware-validation.md#wrong-mirror-experiment),
+remain NOT RUN.
 
 ## Reading the evidence
 

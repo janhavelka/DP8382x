@@ -38,6 +38,8 @@ SDK_CHECKOUT = Path("C:/esp/v6.1.1/esp-idf")
 # ESP-IDF v6.1.1 bootloader_support/include/esp_app_format.h, esp_chip_id_t.
 SDK_CHIP_IDS = {"esp32p4": 18, "esp32s31": 32}
 SDK_PROJECT = "dp8382x_basic"
+COPY_PROJECT = "dp8382x_copy"
+COPY_COMPONENT = "components/dp8382x"
 # Win64 esp-clangd archive in tools/tools.json at SDK_REVISION.
 CLANGD_ARCHIVE_SIZE = 14144936
 CLANGD_ARCHIVE_SHA256 = "1a91c04bb570e0740eede529b20c98c2dd0be6750eb7d91a7226e19f3d88d490"
@@ -274,35 +276,39 @@ int main() {
 """
 
 
-def check_installed_headers(source_include: Path, installed_include: Path) -> None:
-    """Verify relative paths and bytes of the portable install, including nested headers."""
-    expected = {
-        header.relative_to(source_include).as_posix(): header
-        for header in source_include.rglob("*.h")
-        if header.is_file() and "esp_idf" not in header.relative_to(source_include).parts[:-1]
-    }
-    installed = {}
-    pending = [installed_include]
+def check_file_tree(root: Path, expected: dict[str, bytes], label: str) -> None:
+    """Compare every regular file to its snapshot without following links or junctions."""
+    actual = {}
+    pending = [root]
     while pending:
         entry = pending.pop()
         info = entry.lstat()
-        name = entry.relative_to(installed_include).as_posix()
+        name = entry.relative_to(root).as_posix()
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-            raise ValueError(f"linked entry in relocated include tree: {name}")
+            raise ValueError(f"linked entry in {label} tree: {name}")
         if stat.S_ISDIR(info.st_mode):
             pending.extend(entry.iterdir())
         elif stat.S_ISREG(info.st_mode):
-            installed[name] = entry
+            actual[name] = entry
         else:
-            raise ValueError(f"unexpected file type in relocated include tree: {name}")
-    if expected.keys() != installed.keys():
-        raise ValueError(f"relocated include files differ: missing={sorted(expected.keys() - installed.keys())}, "
-                         f"unexpected={sorted(installed.keys() - expected.keys())}")
-    for name, header in expected.items():
-        contents = header.read_bytes()
-        with installed[name].open("rb") as stream:
+            raise ValueError(f"unexpected file type in {label} tree: {name}")
+    if expected.keys() != actual.keys():
+        raise ValueError(f"{label} files differ: missing={sorted(expected.keys() - actual.keys())}, "
+                         f"unexpected={sorted(actual.keys() - expected.keys())}")
+    for name, contents in expected.items():
+        with actual[name].open("rb") as stream:
             if stream.read(len(contents) + 1) != contents:
-                raise ValueError(f"relocated header differs from the exported header: {name}")
+                raise ValueError(f"{label} differs from the verified snapshot: {name}")
+
+
+def check_installed_headers(source_include: Path, installed_include: Path) -> None:
+    """Verify relative paths and bytes of the portable install, including nested headers."""
+    expected = {
+        header.relative_to(source_include).as_posix(): header.read_bytes()
+        for header in source_include.rglob("*.h")
+        if header.is_file() and "esp_idf" not in header.relative_to(source_include).parts[:-1]
+    }
+    check_file_tree(installed_include, expected, "relocated header")
 
 
 def portable_consumers(root: Path, work: Path) -> None:
@@ -379,11 +385,65 @@ def portable_consumers(root: Path, work: Path) -> None:
     print("relocated find_package consumer: build and run PASS")
 
 
-def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path,
+def copied_project(files: dict[str, bytes]) -> dict[str, bytes]:
+    """Build the consumer from the reviewed copy list, independent of the library's CMake."""
+    guide = files["docs/packaging.md"].decode("utf-8")
+    blocks = re.findall(r"^<!-- dp8382x-copy -->\n```text\n(.*?)^```$", guide, re.M | re.S)
+    if len(blocks) != 1:
+        raise ValueError("expected one dp8382x-copy list in docs/packaging.md")
+    listed = blocks[0].splitlines()
+    expected = {"include/", "LICENSE"} | {
+        name for name in files if name.startswith("src/") and name != "src/README.md"
+    }
+    if len(listed) != len(set(listed)) or set(listed) != expected:
+        raise ValueError(f"documented copy list differs from package or has duplicates: "
+                         f"missing={sorted(expected - set(listed))}, unexpected={sorted(set(listed) - expected)}")
+    sources = []
+    project = {}
+    for name in listed:
+        if name == "include/":
+            for path, data in files.items():
+                if path.startswith(name):
+                    project[f"{COPY_COMPONENT}/{path}"] = data
+            continue
+        if name != "LICENSE" and not re.fullmatch(r"src/(?:esp_idf/)?[\w.-]+\.(?:cpp|h)", name):
+            raise ValueError(f"unrecognized component input: {name}")
+        if name.endswith(".cpp"):
+            sources.append(name)
+        project[f"{COPY_COMPONENT}/{name}"] = files[name]
+    project[f"{COPY_COMPONENT}/CMakeLists.txt"] = (
+        "idf_component_register(SRCS\n  " + "\n  ".join(sources) +
+        "\n  INCLUDE_DIRS include REQUIRES esp_eth esp_timer freertos PRIV_REQUIRES esp_event)\n"
+        "target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)\n"
+    ).encode("utf-8")
+    project["CMakeLists.txt"] = (
+        'cmake_minimum_required(VERSION 3.16)\n'
+        'set(ENV{IDF_COMPONENT_MANAGER} "0")\n'
+        'include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n'
+        'idf_build_set_property(MINIMAL_BUILD ON)\n'
+        f'project({COPY_PROJECT})\n'
+    ).encode("ascii")
+    project["main/CMakeLists.txt"] = b'idf_component_register(SRCS "main.cpp" REQUIRES dp8382x)\n'
+    project["main/main.cpp"] = b"""\
+#include <DP8382x/esp_idf/Phy.h>
+static_assert(__cplusplus >= 201703L);
+extern "C" void app_main() {
+    // Keep references to both adapter translation units without running any board code.
+    using DP8382x::EspIdf::Phy;
+    auto volatile factory = &Phy::create;
+    auto volatile reconcile = &Phy::reconcileSdkState;
+    (void)factory;
+    (void)reconcile;
+}
+"""
+    return project
+
+
+def check_sdk_project(description: dict, component_dir: Path, project_dir: Path, output: Path, sdk: Path,
                       target: str, project: str) -> None:
-    """Match the SDK-generated project description to this extracted build."""
+    """Match the SDK-generated project description to the intended project and component."""
     expected = {
-        "idf_path": sdk, "project_path": root / "examples/esp_idf/basic",
+        "idf_path": sdk, "project_path": project_dir,
         "build_dir": output, "config_file": output / "sdkconfig",
     }
     if not isinstance(description, dict) or description.get("target") != target:
@@ -398,24 +458,30 @@ def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path,
     if not isinstance(paths, list):
         raise ValueError("invalid SDK build_component_paths")
     # v6.1.1 project.cmake appends the test component list, even when it is empty.
+    required = {component_dir, project_dir / "main"}
     components = set()
     for value in (paths[:-1] if paths[-1:] == [""] else paths):
         if not isinstance(value, str) or not Path(value).is_absolute():
             raise ValueError(f"invalid SDK build_component_paths entry: {value!r}")
         component = Path(value).resolve()
-        if component not in (root, expected["project_path"] / "main") and not component.is_relative_to(sdk):
+        if component not in required and not component.is_relative_to(sdk):
             raise ValueError(f"external component in SDK build_component_paths: {component}")
         components.add(component)
-    if not {root, expected["project_path"] / "main"} <= components:
-        raise ValueError("SDK build_component_paths omits the extracted component or basic application")
+    if not required <= components:
+        raise ValueError("SDK build_component_paths omits the component or application")
 
 
-def check_sdk_config(config: list[str], target: str) -> None:
+def check_sdk_target(config: list[str], target: str) -> None:
     """Check the generated settings separately from SDK project metadata."""
     targets = [line for line in config if line.startswith("CONFIG_IDF_TARGET=")]
     selected = [line for line in config if re.fullmatch(r"CONFIG_IDF_TARGET_ESP[0-9A-Z]+=y", line)]
     if targets != [f'CONFIG_IDF_TARGET="{target}"'] or selected != [f"CONFIG_IDF_TARGET_{target.upper()}=y"]:
         raise ValueError(f"sdkconfig target differs from {target}")
+
+
+def check_sdk_config(config: list[str], target: str) -> None:
+    """Require the basic example's board gate, console and chip revision settings."""
+    check_sdk_target(config, target)
     if ("# CONFIG_DP8382X_BOARD_READY is not set" not in config
             or "CONFIG_DP8382X_BOARD_READY=y" in config):
         raise ValueError(f"extracted {target} example did not keep its board gate closed")
@@ -445,6 +511,17 @@ def check_sdk_compile_units(database: list, files: dict[str, bytes], root: Path,
     if len(selected) != 1 or "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y" not in config:
         raise ValueError("expected one primary SDK console and no secondary console")
     example.update(selected)
+    compiled = sdk_compile_sources(database, files, root, output, sdk)
+    if (compiled & set(backends.values())) - selected:
+        raise ValueError("SDK compiled an unselected console backend")
+    missing = (library | example) - compiled
+    if not library or missing:
+        raise ValueError(f"missing extracted component or example compile units: {sorted(missing)}")
+    return len(library)
+
+
+def sdk_compile_sources(database: list, files: dict[str, bytes], root: Path, output: Path, sdk: Path) -> set[Path]:
+    """Resolve each entry relative to its actual build directory, including generated units."""
     if not isinstance(database, list):
         raise ValueError("invalid SDK compile database")
     compiled = set()
@@ -464,12 +541,18 @@ def check_sdk_compile_units(database: list, files: dict[str, bytes], root: Path,
         if not unit.is_relative_to(root) or unit.relative_to(root).as_posix() not in files:
             raise ValueError(f"SDK compile source outside the verified package, SDK and build: {unit}")
         compiled.add(unit)
-    if (compiled & set(backends.values())) - selected:
-        raise ValueError("SDK compiled an unselected console backend")
-    missing = (library | example) - compiled
-    if not library or missing:
-        raise ValueError(f"missing extracted component or example compile units: {sorted(missing)}")
-    return len(library)
+    return compiled
+
+
+def check_copy_compile_units(database: list, files: dict[str, bytes], root: Path, output: Path, sdk: Path) -> int:
+    """Require the probe and all copied translation units, even if the linker drops unused code."""
+    compiled = sdk_compile_sources(database, files, root, output, sdk)
+    units = {root / name for name in files if name.startswith(f"{COPY_COMPONENT}/src/") and name.endswith(".cpp")}
+    expected = units | {root / "main/main.cpp"}
+    if not units or compiled != expected:
+        raise ValueError(f"copied compile units differ: missing={sorted(expected - compiled)}, "
+                         f"unexpected={sorted(compiled - expected)}")
+    return len(units)
 
 
 def windows_sdk_launcher(git_executable: str) -> tuple[Path, list[str], dict[str, str]]:
@@ -628,36 +711,54 @@ def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | Non
             clangd = windows_clangd_bin(clangd_archive, Path(temporary).resolve(), env)
             env["PATH"] = str(clangd) + os.pathsep + env["PATH"]
         run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
+        copy_files = copied_project(files)
         for name in (SDK_CHIP_IDS if target is None else (target,)):
             sdk_build(root, files, sdk, command, env, name, SDK_CHIP_IDS[name], SDK_PROJECT)
+            sdk_build(root, copy_files, sdk, command, env, name, SDK_CHIP_IDS[name], COPY_PROJECT)
 
 
 def sdk_build(root: Path, files: dict[str, bytes], sdk: Path, command: list[str], env: dict[str, str],
               target: str, chip_id: int, project: str) -> None:
-    """Link basic in a fresh directory and verify its generated inputs and outputs."""
-    output = root.parent / target
+    """Link one project with the exported launcher and a private build directory."""
+    copied = project == COPY_PROJECT
+    if copied:
+        project_dir = root.parent / f"copy-{target}"
+        component = project_dir / COPY_COMPONENT
+        extract_payload(files, project_dir)
+        check_file_tree(project_dir, files, "copied project")
+    else:
+        project_dir = root / "examples/esp_idf/basic"
+        component = root
+    label = "copied" if copied else "extracted"
+    output = root.parent / (f"build-{target}" if copied else target)
     output.mkdir()
     sdkconfig = output / "sdkconfig"
-    run_command(f"extracted {target} link", command + [
-        "-C", "examples/esp_idf/basic", "-B", output.as_posix(), "--no-ccache",
+    options = [] if copied else ["-D", "DP8382X_OFFLINE_PACKAGE_CHECK=ON"]
+    run_command(f"{label} {target} link", command + [
+        "-C", project_dir.as_posix(), "-B", output.as_posix(), "--no-ccache",
         "-D", f"IDF_TARGET={target}", "-D", f"SDKCONFIG={sdkconfig.as_posix()}",
-        "-D", "DP8382X_OFFLINE_PACKAGE_CHECK=ON", "build",
+        *options, "build",
     ], root, env, timeout=600)
     description = json.loads((output / "project_description.json").read_text(encoding="utf-8"))
-    check_sdk_project(description, root, output, sdk, target, project)
-    identity = output / "basic_identity/ExampleIdentity.h"
-    check_unknown_identity(identity)
+    check_sdk_project(description, component, project_dir, output, sdk, target, project)
     config = sdkconfig.read_text(encoding="utf-8").splitlines()
-    check_sdk_config(config, target)
     database = json.loads((output / "compile_commands.json").read_text(encoding="utf-8"))
-    component_units = check_sdk_compile_units(database, files, root, output, sdk, config)
+    if copied:
+        check_file_tree(project_dir, files, "copied project")
+        check_sdk_target(config, target)
+        component_units = check_copy_compile_units(database, files, project_dir, output, sdk)
+        evidence = "copy bytes verified, no board code, build exit 0"
+    else:
+        check_unknown_identity(output / "basic_identity/ExampleIdentity.h")
+        check_sdk_config(config, target)
+        component_units = check_sdk_compile_units(database, files, root, output, sdk, config)
+        evidence = "USB Serial/JTAG only, CONFIG_DP8382X_BOARD_READY disabled, build exit 0, Git identity unknown / unknown"
     binary_size, binary_hash, elf_hash = check_sdk_images(output, target, chip_id, project)
-    print(f"extracted project: {description['project_path']}")
-    print(f"extracted component: {root}")
-    print(f"extracted {target} link: PASS, SDK {SDK_REVISION}, {component_units} component units, "
-          f"chip ID {chip_id}, USB Serial/JTAG only, CONFIG_DP8382X_BOARD_READY disabled, build exit 0, "
-          f"Git identity unknown / unknown, {project}.bin {binary_size} bytes, "
-          f"BIN SHA256 {binary_hash}, ELF SHA256 {elf_hash}")
+    print(f"{label} project: {description['project_path']}")
+    print(f"{label} component: {component}")
+    print(f"{label} {target} link: PASS, SDK {SDK_REVISION}, {component_units} component units, "
+          f"chip ID {chip_id}, {evidence}, {project}.bin {binary_size} bytes, "
+          f"BIN SHA256 {binary_hash}, ELF SHA256 {elf_hash}", flush=True)
 
 
 def main() -> int:
@@ -665,7 +766,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--consumers", action="store_true", help="build and run both portable consumers")
-    parser.add_argument("--sdk", action="store_true", help="link the extracted basic example for both targets")
+    parser.add_argument("--sdk", action="store_true", help="link the extracted basic example and copied component outside the checkout")
     parser.add_argument("--target", choices=SDK_CHIP_IDS, help="limit --sdk to one target")
     parser.add_argument("--windows-clangd-archive", type=Path, metavar="TAR.XZ",
                         help="use the pinned Win64 esp-clangd download for isolated SDK activation")
@@ -683,7 +784,10 @@ def main() -> int:
         print(f"package payload: {len(files)} files and exact parent directories match {revision}; "
               f"{compressed} compressed bytes, {len(data)} expanded bytes, SHA256 {digest}", flush=True)
         if args.consumers or args.sdk:
-            with tempfile.TemporaryDirectory(prefix="pkg-", dir=args.work_dir.resolve(strict=True)) as temp:
+            parent = args.work_dir.resolve(strict=True)
+            if args.sdk and parent.is_relative_to(ROOT):
+                raise ValueError("--sdk requires --work-dir outside the checkout")
+            with tempfile.TemporaryDirectory(prefix="pkg-", dir=parent) as temp:
                 work = Path(temp).resolve(strict=True)
                 root = work / "renamed-source"
                 extract_payload(files, root)

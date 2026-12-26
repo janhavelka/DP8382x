@@ -49,6 +49,72 @@ the new boot's first request for this case. Use a fresh run name and nonce.
    The console verdict covers its recorded assertions. Physical qualification
    also requires the independent measurements and proved restoration.
 
+## P4X and S31 fixtures
+
+Physical qualification has not started. The P4X fixture is the first
+intended DUT. Qualify the S31 fixture independently with its own image,
+assembly record and authorization. Follow the [board admission checks](board-profiles.md#before-board-admission)
+and [common fixture rules](#common-fixture-and-owner-admission) for each.
+Neither design record establishes the fitted silicon revision.
+
+| Fixture | Required identification | Status |
+| --- | --- | --- |
+| P4X (`p4x`) | ESP32-P4NRW32X, `esp32p4` image compatible with the fitted stepping, REF_CLK input GPIO50 | NOT RUN |
+| S31 (`s31`) | ESP32-S31-WROOM-3-N16R16V, `esp32s31` image, RMII set 1, REF_CLK input GPIO13, unique Ethernet MAC address | NOT RUN |
+
+Both use U5 DP83826IRHBR, ENHANCED mode, address 0 and mirrored copper.
+Keep separate results, raw captures and restoration records per board. Agree
+on the limits, instrument uncertainty, observation window and stop conditions
+before each case. The rows below include independent bench measurements
+beyond the [runner cases](#case-table).
+
+| Case | Required observations | P4X | S31 |
+| --- | --- | --- | --- |
+| First boot and identity | Follow the [cold boot procedure](#first-physical-run). Correlate rails, RESET_N, straps, first SMI, ID words `2000 A131`, profile, MAC and image identity. | NOT RUN | NOT RUN |
+| RMII levels and clock margin | Measure the 25 MHz source and PHY-supplied 50 MHz reference at the receiving pad under load. Compare levels, duty cycle, skew and TX/RX setup and hold with both devices' limits. Record worst margins. | NOT RUN | NOT RUN |
+| Bidirectional 100/full traffic | Confirm negotiated 100 Mbit/s full duplex at both ends. Capture identified traffic in each direction and compare sent, received, lost, duplicate and error counts over a [bounded interval](#packet-and-sustained-traffic-evidence). | NOT RUN | NOT RUN |
+| PHY reset with MAC stopped | Close traffic and confirm owner stop and MAC stop before reset. Capture reference interruption and return, SMI silence, replay, CR3 and recovery before resuming the traffic check. | NOT RUN | NOT RUN |
+| Link flaps | Repeat bounded unplug/replug cycles. Correlate peer loss/return with DOWN/UP, traffic gating, resolution, recovery times and final restored profile. | NOT RUN | NOT RUN |
+| DHCP | With the basic image and an identified server, correlate the MAC, DHCP exchange, lease and netif address event within the window. Verify peer reachability separately. | NOT RUN | NOT RUN |
+
+### CR3 after reset
+
+On **each board**, record separate NOT RUN cases for cold power-on,
+external RESET_N, BMCR PCS reset, PHYRCR HARD reset and PHYRCR RESTART.
+Record the actual trigger, completion, clock readiness, initialization and
+configuration or replay result for each [reset domain](device-behavior.md#reset-domains-and-readiness).
+Keep the MAC stopped for deliberate PHY resets. External RESET_N requires
+its own grant, waveform and owner invalidation. Do not infer reset defaults
+from a read after replay.
+
+After each configuration or replay, retain the raw Clause 22 CR3 word
+at `0x0B` and the timestamp of a new, successful copper observation.
+Use the stopped owner's `readLinkStatus` or the current framework poll
+while running. Require `(rawCr3 & 0x0060) == 0x0060` for the mirrored
+image. Bit 6 inverts polarity and bit 5 swaps pairs
+([SNLS647I](reference/source/TI-DP83826I-E-SNLS647I.pdf), table 8-30).
+Compare with the verified profile. Missing or stale evidence leaves the
+case open. A mismatch closes traffic and requires [owner recovery](esp-idf.md#consumer-checklist).
+
+### Wrong-mirror experiment
+
+**NOT RUN.** This separate manual case requires explicit approval for
+the identified mirrored board, test and restoration images, peer, isolated
+segment and finite trial. First record a working mirrored baseline. Keep
+the cable, peer, crossover mode and advertisement fixed. Use a dedicated
+test image declaring `PortMirror::UNSPECIFIED` with `swapPair=false` and
+`swapPolarity=false`. Confirm a fresh CR3 mask value of zero. Record
+whether link resolves at both ends, how long it takes, the actual mode
+and whether identified frames pass in both directions. Report either
+outcome without assuming the link must fail.
+
+Keep the driver and runner checks intact. The normal campaign requires a
+declared routing and cannot run this experiment. Stop the trial even on
+failure, restore the approved mirrored image and verify its identity,
+both CR3 bits, link and traffic against baseline before reconnecting.
+Record restoration separately. If it cannot be proved, leave the port
+isolated and down.
+
 ## Boot, link and recovery case inventory
 
 Every physical row below is **NOT RUN**. Set a finite observation window,
@@ -66,7 +132,7 @@ before granting reinitialization.
 
 | Case and scope | Required comparison and disposition |
 | --- | --- |
-| First-board startup and resets | After cold boot, verify the board-specific owned profile. Run `pcs`, `hard` and `restart` separately in qualified maintenance. Record issued/effective reset kind, acceptance, completion, replay and fresh readback. An external RESET_N trial needs its own grant and waveform. Recheck board-owned mirror settings, straps, link and peer after each applicable reset. |
+| P4X and S31 startup and resets | After cold boot, verify the board-specific owned profile. Run `pcs`, `hard` and `restart` separately in qualified maintenance. Record issued/effective reset kind, acceptance, completion, replay and fresh readback. An external RESET_N trial needs its own grant and waveform. Recheck [CR3 after reset](#cr3-after-reset), straps, link and peer after each applicable reset. |
 | Q5 hard reset | On an instrumented strap-change fixture, record entry straps and SOR words, the identified eligible strap and the changed level at sampling. Time PHYRCR bit 15 write completion to first allowed poll and first valid management read. Preserve failed reads, bit clear, ID and new SORs. Exclude all bus participants during the HARD quiet floor. Internal release time is unknown. ENHANCED Strap1/6 are excluded from relatch. Restore the strap and verify the corresponding reset/readback. |
 | Policy and recovery | Run `100-full-only`, `wrong-policy`, `absent-peer`, `no-common`, `unplug-replug`, `peer-reset` and `bounded-recovery` on compatible setups. A restricted 10/half peer tests rejection separately from the drive profile. For incomplete AN, record fresh samples showing AN incomplete inside the window and independently confirm peer behavior. A link-down sample alone leaves that case unproved. Use a bounded repeated `unplug-replug` soak for flaps. Record each intervention, observed down/up, recovery duration and iteration restoration. |
 | Generic copper | Use the separate 10BASE-Te, AN and matched forced 10/100 half/full rows on a peer supporting each setting. Record both ends' settings and actual line mode. The production board policy remains 100/full. |

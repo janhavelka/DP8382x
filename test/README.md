@@ -98,8 +98,8 @@ and manual dispatch. The seven jobs use Ubuntu 24.04.
 | Clang 18 TSan | The same selected tests and applications under the thread sanitizer. |
 | Documentation | Reference and ledger checks, original DP83822 and DP83825I PDF tables, generated version drift, Python discovery, and strict Doxygen. |
 | Package | The archive for the tested commit, the extracted portable application, and the relocated installed consumer. |
-| ESP32-P4 firmware | Pinned ESP-IDF v6.1.1 and RISC-V GCC 15.2.0 build the board-disabled basic and owner examples, the default DP83826E fixture, four RMII fixtures and the extracted basic example. |
-| ESP32-S31 firmware | The same pinned SDK and compiler link both board-disabled examples, the default DP83826E fixture, four RMII fixtures and the extracted basic example. |
+| ESP32-P4 firmware | Pinned ESP-IDF v6.1.1 and RISC-V GCC 15.2.0 build the board-disabled basic and owner examples, the default DP83826E fixture, four RMII fixtures, the extracted basic example and the copied component project. |
+| ESP32-S31 firmware | The same pinned SDK and compiler link both board-disabled examples, the default DP83826E fixture, four RMII fixtures, the extracted basic example and the copied component project. |
 
 Each firmware job installs tools for its target only. The component manager
 must accept the original manifest and reject a copy missing that target.
@@ -140,4 +140,5 @@ days, seven pairs per target. Download
 `esp32p4-images-$sha-attempt-$firmware_attempt` and
 `esp32s31-images-$sha-attempt-$firmware_attempt` from their producing attempts.
 The four common fixtures have a part suffix. Compare every file's SHA-256 with
-the producing job's log. Each firmware job logs the extracted image separately.
+the producing job's log. Each firmware job logs the extracted and
+[copied component](../docs/packaging.md#copying-the-native-component) images separately.
