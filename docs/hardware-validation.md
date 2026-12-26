@@ -232,6 +232,10 @@ Each command is sequential and uses the host exchange bound and its CLI
 budget. The campaign issues at most 64 commands and accepts at most four
 typed external-action acknowledgments. Each live link wait allows at most
 eight attempts and three seconds of device time from the first terminal.
+On declared copper the cleanup peer wait reserves 11 commands for the
+owner checks, possible health probe and verified profile restoration.
+With reinitialization authorized it reserves 17 to cover an invalidated
+apply, fresh owner checks, desired readback and initialization.
 A correlated `BUSY/OBSERVATION_CHANGED` with no usable sample counts as an
 attempt. A down sample may still report completed AN while withholding
 current resolution, partner ability and pause. Serial retries space live
@@ -265,6 +269,10 @@ and cleanup debt require the separately authorized
 selected target. The cleanup route is `connection initialize none`, followed
 by explicit saved-profile apply, verify, and readback. Check the final
 slot, application state and management health.
+If the saved apply itself reports device invalidation before any possible
+write, repeat the guards and check for an idle slot without debt before
+the authorized replay. Allow at most one reinitialization during cleanup.
+Keep an unsuccessful peer recovery separate from verified PHY settings.
 An initialization replay of changed intent alone cannot prove restoration.
 The application was admitted stopped and remains in maintenance. An
 application owner chooses any later start after checking current readiness.

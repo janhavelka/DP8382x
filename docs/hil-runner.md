@@ -104,8 +104,17 @@ replay. A lost mirror withdraws initialization even when `cleanup_owed=0`.
 With `--reinitialize`, the runner checks the stopped owner, transport,
 slot and known desired profile before `connection initialize none`,
 then reapplies and verifies the saved profile. Without that grant it
-records that restoration was not attempted. The primary failure remains
-in either case.
+reports that the saved profile was not restored. The original failure
+remains in either case.
+
+The first evidence of mirror loss can arrive while checking a reconnected
+peer or applying the saved profile. If the apply reports device invalidation
+before any possible write, the runner can repeat the ownership checks,
+reinitialize and try the saved profile once. This requires the same grant
+and known intent. It cannot repeat a reinitialization already attempted.
+The runner limits peer retries to leave room for restoration within 64
+commands. A failed peer check stays visible even if the profile is restored.
+A repeated campaign stops on the failure and keeps its status through cleanup.
 
 The compiled A fixture holds Strap7 and Strap11 low. Its HARD reset reloads
 the simulated interface and FLD controls before the driver replays owned

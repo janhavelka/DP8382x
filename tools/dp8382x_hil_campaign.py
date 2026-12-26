@@ -26,6 +26,7 @@ DUPLEX = ("unknown", "half", "full")
 NEGOTIATION = ("unknown", "disabled", "in_progress", "complete")
 TRUST = ("UNKNOWN", "DIRTY", "VERIFIED")
 OBSERVATION_CHANGED = 6  # BusyDetail::OBSERVATION_CHANGED in Status.h
+DEVICE_INVALIDATED = 9  # ConfigDetail::DEVICE_INVALIDATED in Status.h
 TECHNOLOGIES = {1: (10, "half"), 2: (10, "full"), 4: (100, "half"), 8: (100, "full")}
 BASIC = "dp8382x_basic"
 OWNER = "dp8382x_owner"
@@ -542,6 +543,7 @@ class Campaign:
 
     def entry(self):
         first = yield from self.transport()
+        self.entry_req = first.req
         local = yield from self.read("local board")
         require(identity(local, self.expected) == identity(self.session, self.expected), local,
                 "local board and session identity disagree")
@@ -855,6 +857,14 @@ class Campaign:
         # Operator acknowledgment and host exchange each have separate bounds.
         anchor = None
         for index in range(8):
+            if cleanup and self.mirror_bits is not None:
+                # Count the nonce and this iteration's contiguous requests.
+                # Reserve 10 for guarded apply and exit, one health probe and,
+                # if granted, a failed apply, three new guards, desired and init.
+                used = self.last.req - self.entry_req + 2
+                reserve = 17 if self.declaration["reinitialize"] else 11
+                require(used + reserve < MAX_COMMANDS, self.last,
+                        "peer recovery stopped to reserve saved-profile restoration", "INCONCLUSIVE")
             row = yield from self.link(profile, policy, cleanup=cleanup, delay=0.25 if index else 0,
                                        partner=partner, retry_changed=True)
             finished = int(row.fields["time_us"])
@@ -896,25 +906,63 @@ class Campaign:
                 "link evidence must retain successful management and unchanged failures")
         yield from self.application()
 
+    def guard_restore(self):
+        """Check stopped ownership, usable transport and the idle slot before replay."""
+        yield from self.application(True)
+        yield from self.transport(True)
+        return (yield from self.slot(True))
+
+    def replay_known_intent(self, saved):
+        desired = yield from self.profile("desired", True)
+        require(self.declaration["reinitialize"] and matches(desired.fields, valid=1, stale=0) and
+                Profile.read(desired.fields) in (saved, self.spec.target), desired,
+                "cleanup debt requires an authorized reinitialize of a known current target")
+        yield from self.reset("none", True)
+
+    def apply_saved(self, saved, replayed):
+        """Allow one guarded recovery if this apply first detects invalidation."""
+        try:
+            yield from self.config(saved.apply(), True, True)
+            return
+        except AssertionFailed as error:
+            # Only an admitted, pre-write invalidation can take this path.
+            row = error.record
+            if (replayed or self.mirror_bits is None or not row or not row.op or
+                    not matches(row.fields, primary="INVALID_CONFIG", detail=DEVICE_INVALIDATED,
+                                core_status="INVALID_CONFIG", core_detail=DEVICE_INVALIDATED,
+                                cleanup="none", cleanup_owed=0, temporary=0, sdk_error=0,
+                                mutation_completed=0, mutation_possible=0)):
+                raise
+            if self.failed is None:
+                self.failed = error
+            else:
+                self.cleanup_failure = ". ".join(filter(None, (self.cleanup_failure, str(error))))
+                self.restoration = "FAIL"
+        require(self.declaration["reinitialize"], row,
+                "reinitialization not authorized, saved profile was not restored", "NOT RUN")
+        slot = yield from self.guard_restore()
+        require(slot.fields["cleanup_owed"] == "0", slot, "new cleanup debt after device invalidation")
+        yield from self.replay_known_intent(saved)
+        yield from self.config(saved.apply(), True, True)
+
     def restore(self, saved):
         self.restoration = "INCONCLUSIVE"
+        failure = self.failed.record if self.failed else None
         if self.peer_may_change:
             try:
                 yield from self.intervene(RECOVERY_ACTIONS[self.spec.fault], True)
                 yield from self.wait_link(self.spec.target, 8, "up", cleanup=True)
+                failure = None  # The fresh successful read proves initialization.
             except AssertionFailed as error:
+                failure = error.record
                 self.cleanup_failure = str(error)
                 self.restoration = error.verdict
         try:
-            yield from self.application(True)
-            yield from self.transport(True)
-            slot = yield from self.slot(True)
-            debt = slot.fields["cleanup_owed"] == "1"
-            failure = self.failed.record if self.failed else None
-            # A missed peer/policy assertion on a good sample cannot withdraw
-            # initialization. Reserve the full bounded peer recovery window.
-            failed_io = failure and failure.primary != "OK" and not link_changed(failure)
-            if self.mirror_bits is not None and not debt and (self.mirror_lost or failed_io):
+            slot = yield from self.guard_restore()
+            needs_replay = slot.fields["cleanup_owed"] == "1"
+            failed_io = (failure and failure.primary != "OK" and not link_changed(failure)
+                         and failure.cmd not in ("application.status", "cached.health"))
+            if self.mirror_bits is not None and not needs_replay and (self.mirror_lost or failed_io):
                 # The driver withdraws initialization on mirror loss. A failed
                 # live observation can expose that state without any CR3 word
                 # or cleanup obligation in the operation slot.
@@ -922,15 +970,11 @@ class Campaign:
                 if self.mirror_lost or health.fields["initialized"] == "0":
                     require(self.declaration["reinitialize"], health,
                             "reinitialization not authorized, saved profile was not restored", "NOT RUN")
-                    debt = True
-            if debt:
-                desired = yield from self.profile("desired", True)
-                require(self.declaration["reinitialize"] and matches(desired.fields, valid=1, stale=0) and
-                        Profile.read(desired.fields) in (saved, self.spec.target), desired,
-                        "cleanup debt requires an authorized reinitialize of a known current target")
-                yield from self.reset("none", True)
+                    needs_replay = True
+            if needs_replay:
+                yield from self.replay_known_intent(saved)
             if self.spec.target or self.failed:
-                yield from self.config(saved.apply(), True, True)
+                yield from self.apply_saved(saved, needs_replay)
             yield from self.config("configuration verify", False, True)
             require((yield from self.profiles(True)) == saved, self.last, "saved entry profile was not restored")
             require((yield from self.slot(True)).fields["cleanup_owed"] == "0", self.last, "cleanup debt remains")
@@ -938,6 +982,8 @@ class Campaign:
             yield from self.ready_health(True)
             if not self.cleanup_failure:
                 self.restoration = "PASS"
+            elif self.mirror_bits is not None:
+                self.cleanup_failure += ". Saved profile restored and verified"
         except AssertionFailed as error:
             self.cleanup_failure = ". ".join(filter(None, (self.cleanup_failure, str(error))))
             if self.restoration != "FAIL":

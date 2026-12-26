@@ -423,6 +423,29 @@ class CompiledSoakTests(unittest.TestCase):
                 self.assertEqual(result["cases"][1]["verdict"], "NOT RUN")
                 self.assertEqual(result, runner.verify(self.folder / (run + ".json")))
 
+    def test_saved_apply_mirror_loss_stops_repetitions_even_after_replay(self):
+        send = runner.FixtureProcess.send
+        for interrupted in (False, True):
+            lost = False
+
+            def inject(fixture, line, deadline=None):
+                nonlocal lost
+                if not lost and line == b"configuration apply an 15 asymmetric mdix 3\n":
+                    send(fixture, b"$lose-mirror\n", deadline)
+                    lost = True
+                elif lost and interrupted and line == b"connection initialize none\n":
+                    raise OSError("interrupted during recovery")
+                return send(fixture, line, deadline)
+
+            run = f"mirror-loss-{interrupted}"
+            with patch.object(runner.FixtureProcess, "send", inject):
+                code, data, _, err = self.run_case("owned-apply", run, ("--reinitialize",))
+            first, second = data["cases"]
+            self.assertEqual((code, first["verdict"], second["verdict"]), (1, "FAIL", "NOT RUN"), err)
+            self.assertEqual(first["primary"], {"code": "INVALID_CONFIG", "detail": 9})
+            self.assertEqual(first["restoration"]["verdict"], "INCONCLUSIVE" if interrupted else "PASS")
+            self.assertEqual(data, runner.verify(self.folder / (run + ".json")))
+
     def test_skipped_case_and_definite_failure_stop_later_admission(self):
         for name, run, extra, code, attempted, completed, verdict in (
                 ("int-pin", "skip", (), 2, 0, 0, "BLOCKED"),

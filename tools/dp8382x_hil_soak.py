@@ -89,9 +89,7 @@ class _MeasuredCase(Campaign):
                 step = procedure.throw(error)
             else:
                 step = procedure.send(answer)
-        self.primary_case, = super().cases()
-        if self.before_restore is not None:
-            self.primary_case["primary"] = self.before_restore
+        self.primary_case = self.procedure_result()
         if self.primary_case["verdict"] == "PASS" and (
                 not self.primary_case["restoration"]["required"] or self.restoration == "PASS"):
             try:
@@ -103,12 +101,17 @@ class _MeasuredCase(Campaign):
                 self.telemetry_error = error
         yield None
 
+    def procedure_result(self):
+        # A saved apply can be the first report of device invalidation.
+        # Preserve its failure even when recovery stops partway through.
+        row, = super().cases()
+        if self.before_restore is not None and self.failed is None:
+            row["primary"] = self.before_restore
+        return row
+
     def result(self):
         if self.primary_case is None:
-            row = super().cases()[0]
-            if self.before_restore is not None:
-                row["primary"] = self.before_restore
-            return row
+            return self.procedure_result()
         row = self.primary_case.copy()
         if row["restoration"]["required"] and row["restoration"]["verdict"] != "PASS":
             return row

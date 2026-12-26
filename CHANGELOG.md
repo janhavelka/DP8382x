@@ -48,8 +48,9 @@ published.
   names are `dp8382x_basic` and `dp8382x_owner`.
 - The [runner](docs/hil-runner.md) requires declared routing for live copper,
   checks fresh mirror evidence after resets and records authorized recovery
-  separately from the original failure. Both targets have example host
-  tests and isolated archive builds.
+  separately from the original failure. This includes mirror loss first
+  detected during peer recovery or saved-profile restoration. Both targets
+  have example host tests and isolated archive builds.
 - Portable CMake source and installed-package consumption through
   `DP8382x::DP8382x`, a two-PHY portable example, deterministic version metadata,
   and clean source archive checks. [Packaging](docs/packaging.md)

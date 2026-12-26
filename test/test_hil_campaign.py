@@ -581,6 +581,113 @@ class CompiledCampaignTests(unittest.TestCase):
                              [("unplug", outcome, False), ("replug", "acknowledged", True)])
             self.assertEqual(runner.verify(self.folder / f"unplug-replug-{outcome}.json"), data)
 
+    def test_mirror_loss_first_seen_on_cleanup_replug(self):
+        receipt = runner.intervention
+        send = runner.FixtureProcess.send
+
+        def decline(session, step, source, deadline, act):
+            return receipt(session, step, source, deadline,
+                           (lambda *_: "declined") if step.action == "unplug" else act)
+
+        def lose(fixture, line, deadline=None):
+            if line == b"$campaign-peer an-100-full\n":
+                send(fixture, b"$lose-mirror\n", deadline)
+            return send(fixture, line, deadline)
+
+        for allowed in (False, True):
+            suffix = f"-replug-loss-{allowed}"
+            with patch.object(runner, "intervention", decline), patch.object(runner.FixtureProcess, "send", lose):
+                code, data, raw = self.run_case("unplug-replug", suffix, ("--reinitialize",) if allowed else ())
+            row, = data["cases"]
+            self.assertEqual((code, row["verdict"], row["restoration"]["verdict"]), (1, "INCONCLUSIVE", "FAIL"))
+            self.assertIn("unplug: declined", row["message"])
+            self.assertIn("link read 8 did not complete cleanly", row["message"])
+            self.assertIn(b"primary=INVALID_CONFIG detail=9 ", raw)
+            self.assertEqual(data["commands"].count("connection initialize none"), int(allowed))
+            if allowed:
+                self.assertIn("Saved profile restored and verified", row["message"])
+                self.assertEqual(data["commands"][-7:-3], ["configuration apply an 15 asymmetric mdix 3",
+                                                          "configuration verify", "configuration desired",
+                                                          "configuration observed"])
+            else:
+                self.assertIn("was not restored", row["message"])
+                self.assertNotIn("configuration apply an 15 asymmetric mdix 3", data["commands"])
+            self.assertEqual(data, runner.verify(self.folder / f"unplug-replug{suffix}.json"))
+
+    def test_saved_apply_invalidation_is_recovered_at_most_once(self):
+        send = runner.FixtureProcess.send
+        saved = "configuration apply an 15 asymmetric mdix 3"
+        for allowed, repeated in ((False, False), (True, False), (True, True)):
+            losses = 0
+
+            def lose(fixture, line, deadline=None):
+                nonlocal losses
+                if line == (saved + "\n").encode() and (not losses or repeated):
+                    send(fixture, b"$lose-mirror\n", deadline)
+                    losses += 1
+                return send(fixture, line, deadline)
+
+            suffix = f"-apply-loss-{allowed}-{repeated}"
+            with patch.object(runner.FixtureProcess, "send", lose):
+                code, data, raw = self.run_case("owned-apply", suffix, ("--reinitialize",) if allowed else ())
+            row, = data["cases"]
+            self.assertEqual((code, row["verdict"], row["primary"]), (1, "FAIL", {"code": "INVALID_CONFIG", "detail": 9}))
+            self.assertEqual(row["restoration"]["verdict"], "FAIL" if repeated else "PASS" if allowed else "NOT RUN")
+            commands = data["commands"]
+            self.assertEqual(commands.count("connection initialize none"), int(allowed))
+            self.assertEqual(commands.count(saved), 1 + int(allowed))
+            if allowed:
+                at = commands.index(saved) + 1
+                self.assertEqual(commands[at:at + 6], ["application status", "cached transport", "cached operation",
+                                                       "configuration desired", "connection initialize none", saved])
+                if not repeated:
+                    # A possible write or unrelated error cannot authorize this retry.
+                    for field, value in (("mutation_possible", "1"), ("detail", "10"), ("cleanup_owed", "1")):
+                        rows = decoded(raw)
+                        failed = next(r for r in rows if r.primary == "INVALID_CONFIG")
+                        failed.fields[field] = value
+                        self.assertEqual(replay(data, rows), "INCONCLUSIVE")
+            else:
+                self.assertIn("was not restored", row["message"])
+            self.assertEqual(data, runner.verify(self.folder / f"owned-apply{suffix}.json"))
+
+    def test_long_peer_waits_leave_room_for_guarded_restoration(self):
+        send = runner.FixtureProcess.send
+        for fault in ("late-apply", "last-read"):
+            polls = 0
+            lost = False
+
+            def delay(fixture, line, deadline=None):
+                nonlocal polls, lost
+                if line == b"link read 8\n":
+                    polls += 1
+                    # Exhaust all three primary waits. Keep the cleanup peer down.
+                    up = polls == 8 or 9 <= polls <= 15 or polls == 24
+                    send(fixture, b"$campaign-peer an-100-full\n" if up else b"$campaign-peer open\n", deadline)
+                    if fault == "last-read" and polls == 24:
+                        send(fixture, b"$fail-next 1\n", deadline)
+                if fault == "late-apply" and not lost and line == b"configuration apply an 15 asymmetric mdix 3\n":
+                    send(fixture, b"$lose-mirror\n", deadline)
+                    lost = True
+                return send(fixture, line, deadline)
+
+            with patch.object(runner.FixtureProcess, "send", delay):
+                code, data, _ = self.run_case("unplug-replug", "-" + fault, ("--reinitialize",))
+            row, = data["cases"]
+            self.assertEqual((code, data["issues"], row["verdict"]), (1, [], "FAIL"), row)
+            self.assertTrue(data["complete"])
+            self.assertEqual(data["commands"][-3:], ["cached operation", "application status", "cached health"])
+            if fault == "late-apply":
+                self.assertEqual((polls, len(data["commands"])), (24, 64))
+                self.assertEqual(row["restoration"]["verdict"], "PASS")
+                self.assertEqual(row["primary"], {"code": "INVALID_CONFIG", "detail": 9})
+            else:
+                self.assertGreater(polls, 24)
+                self.assertLessEqual(len(data["commands"]), 64)
+                self.assertIn("reserve saved-profile restoration", row["message"])
+                self.assertEqual(row["primary"]["code"], "MDIO_ERROR")
+            self.assertEqual(data, runner.verify(self.folder / f"unplug-replug-{fault}.json"))
+
     def test_real_link_bookend_change_can_retry_within_the_observation_budget(self):
         send = runner.FixtureProcess.send
 
