@@ -1,5 +1,5 @@
 /// @file Dp8382xExampleConsole.h
-/// @brief Shared application-side console binding for the two ESP32-P4 examples.
+/// @brief Shared application-side console binding for the two RMII examples.
 #pragma once
 
 #include "Dp8382xCliNative.h"

@@ -1,5 +1,5 @@
 /// @file main.cpp
-/// @brief Single P4 application owner. The SDK timer collects link evidence.
+/// @brief Single RMII application owner. The SDK timer collects link evidence.
 #include "../../basic/main/BoardConfig.h"
 #ifndef DP8382X_OWNER_EXAMPLE_TEST
 #include "ExampleIdentity.h"
@@ -40,7 +40,7 @@ bool maintenanceReady{};
 bool retired{};
 uint64_t experimentalRx{}, otherRx{};
 // Local experimental EtherType. The source address is filled from the actual MAC.
-uint8_t testFrame[60] = {0x02,0,0,0,0,0x2A, 0,0,0,0,0,0, 0x88,0xB5, 'P','4'};
+uint8_t testFrame[60] = {0x02,0,0,0,0,0x2A, 0,0,0,0,0,0, 0x88,0xB5, 'D','P'};
 #ifdef CONFIG_DP8382X_ENABLE_TEST_FRAME
 static volatile bool testTrafficEnabled = true;
 #else
@@ -100,10 +100,8 @@ bool install() {
   mac = esp_eth_mac_new_esp32(&boardMac, &macConfig);
   if (!mac) return false;
   PhyConfig config{};
-  config.core.variant = Board::PHY_VARIANT;
-  config.core.requiredMode = OperatingMode::ENHANCED;
-  config.core.interface = MacInterface::RMII;
-  config.core.phyAddress = Board::PHY_ADDRESS;
+  Board::apply(config.core);
+  if (!Board::valid(config.core)) return false;
   config.core.transport.bounds = {2000, 1500, 1};
   config.notificationUs = 101000;
   config.callbackBudgetUs = 1000000;
@@ -205,6 +203,7 @@ bool runFramework() {
 LinkSettings rawProfile() {
   LinkSettings profile{};
   profile.advertisement.technologyMask = LINK_100_FULL;
+  Board::applyMirror(profile);
   return profile;
 }
 
@@ -352,7 +351,10 @@ bool attachConsole(const Cli::Identity& identity) {
   console.native.application = application;
   console.native.maintenanceAllowed = maintenanceAllowed;
   console.native.end = endOwner;
-  return console.attach(identity);
+  auto boardIdentity = identity;
+  boardIdentity.boardProfile = Board::NAME;
+  boardIdentity.portMirror = Board::MIRROR;
+  return console.attach(boardIdentity);
 }
 
 void runBoard() {
@@ -418,10 +420,10 @@ extern "C" void app_main() {
   identity.tree = EXAMPLE_GIT_TREE;
   identity.sdk = esp_get_idf_version();
   identity.target = CONFIG_IDF_TARGET;
-  identity.backend = "P4-raw-frame";
+  identity.backend = "dp8382x_owner";
   identity.clock = "RMII-50MHz-EXT";
   identity.variant = Board::PHY_VARIANT;
-  identity.interface = MacInterface::RMII;
+  identity.interface = Board::INTERFACE;
   identity.phyAddress = Board::PHY_ADDRESS;
   Cli::setConsoleIdentity(identity);
   if (!attachConsole(identity)) return;
@@ -432,9 +434,9 @@ extern "C" void app_main() {
     return;
   }
   console.print("console=%s baud=%lu", identity.console, static_cast<unsigned long>(identity.baud));
-  console.print("DP8382x %s %s %s IDF %s P4 RMII address %lu poll %lu ms",
+  console.print("DP8382x %s %s %s IDF %s target=%s board_profile=%s RMII address %lu poll %lu ms",
       ::DP8382x::VERSION_STRING, EXAMPLE_GIT_COMMIT, EXAMPLE_GIT_TREE, esp_get_idf_version(),
-      static_cast<unsigned long>(Board::PHY_ADDRESS), static_cast<unsigned long>(Board::LINK_POLL_MS));
+      CONFIG_IDF_TARGET, Board::NAME, static_cast<unsigned long>(Board::PHY_ADDRESS), static_cast<unsigned long>(Board::LINK_POLL_MS));
   if (authorisedBoard) runBoard();
   else console.print("Board gate closed. Confirm netlist, supplies, reset and clock first.");
   serve();

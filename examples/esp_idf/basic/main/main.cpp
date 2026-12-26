@@ -1,5 +1,5 @@
 /// @file main.cpp
-/// @brief One application owner for the pinned ESP32-P4 MAC, PHY and IP stack.
+/// @brief One application owner for the pinned ESP32 MAC, PHY and IP stack.
 #include "BoardConfig.h"
 #include "../../common/Dp8382xExampleConsole.h"
 #ifndef DP8382X_EXAMPLE_TEST
@@ -300,10 +300,8 @@ bool initialize() {
   if (!app.mac) { failNull("MAC new"); return false; }
 
   PhyConfig config{};
-  config.core.variant = Board::PHY_VARIANT;
-  config.core.interface = MacInterface::RMII;
-  config.core.requiredMode = OperatingMode::ENHANCED;
-  config.core.phyAddress = Board::PHY_ADDRESS;
+  Board::apply(config.core);
+  if (!Board::valid(config.core)) { fail("PHY config", ESP_ERR_INVALID_ARG); return false; }
   // Conditional application admission values, not measured wall-time promises.
   config.core.transport.bounds = {2000, 1500, CLOCK_LAG_US};
   config.notificationUs = 101000;
@@ -367,6 +365,7 @@ bool initialize() {
 
   LinkSettings settings{};
   settings.advertisement.technologyMask = LINK_100_FULL;
+  Board::applyMirror(settings);
   status = app.phy->startConfigure(settings, operationBudget(), token);
   if (status.inProgress()) status = finishOperation(token);
   if (!status.ok()) { fail("PHY configure", status); return false; }
@@ -546,7 +545,10 @@ bool attachConsole(const Identity& identity) {
   console.native.maintenanceAllowed = maintenanceAllowed;
   console.native.end = endConsole;
   console.native.application = applicationCommand;
-  return console.attach(identity);
+  auto boardIdentity = identity;
+  boardIdentity.boardProfile = Board::NAME;
+  boardIdentity.portMirror = Board::MIRROR;
+  return console.attach(boardIdentity);
 }
 
 void serviceConsoleFor(uint32_t milliseconds) {
@@ -700,8 +702,8 @@ static volatile bool boardGate =
 /// @note The application task services the shared CLI and the installed owner.
 extern "C" void app_main(void) {
   Identity identity{esp_random(), EXAMPLE_GIT_COMMIT, EXAMPLE_GIT_TREE, esp_get_idf_version(),
-                    CONFIG_IDF_TARGET, "p4-netlist-basic", "rmii-ext-50MHz", Board::PHY_VARIANT,
-                    MacInterface::RMII, Board::PHY_ADDRESS};
+                    CONFIG_IDF_TARGET, "dp8382x_basic", "rmii-ext-50MHz", Board::PHY_VARIANT,
+                    Board::INTERFACE, Board::PHY_ADDRESS};
   setConsoleIdentity(identity);
   if (identity.boot == 0) identity.boot = static_cast<uint32_t>(nowUs()) | 1U;
   if (!attachConsole(identity)) return;
@@ -713,11 +715,11 @@ extern "C" void app_main(void) {
   }
   console.print("console=%s baud=%lu", identity.console, static_cast<unsigned long>(identity.baud));
   console.print("DP8382x %s source=%s tree=%s SDK=%s target=%s "
-              "P4 RMII MDC=%d MDIO=%d REF_CLK=%d TX_EN=%d TXD0=%d TXD1=%d "
+              "board_profile=%s RMII MDC=%d MDIO=%d REF_CLK=%d TX_EN=%d TXD0=%d TXD1=%d "
               "CRS_DV=%d RXD0=%d RXD1=%d reset=%d PHY-address=%lu "
               "poll=%lu-ms DHCP; profile=100/full; peer-probe=off\n",
               ::DP8382x::VERSION_STRING, EXAMPLE_GIT_COMMIT, EXAMPLE_GIT_TREE,
-              esp_get_idf_version(), CONFIG_IDF_TARGET,
+              esp_get_idf_version(), CONFIG_IDF_TARGET, Board::NAME,
               Board::MDC, Board::MDIO, Board::REF_CLK, Board::TX_EN,
               Board::TXD0, Board::TXD1, Board::CRS_DV, Board::RXD0,
               Board::RXD1, Board::RESET_N,

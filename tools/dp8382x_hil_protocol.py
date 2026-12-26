@@ -29,7 +29,7 @@ SYNTAX_REASONS = frozenset("empty command topic arity enum number nonce token_co
 _IDENTITY_FIELDS = frozenset("nonce library firmware tree sdk target backend clock variant interface address".split())
 _CONSOLE_FIELDS = frozenset({"console", "baud"})
 _IDENTITY_REQUIRED = frozenset({"target", "backend", "variant", "interface", "address"})
-_IDENTITY_OPTIONAL = frozenset({"firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror"})
+_IDENTITY_OPTIONAL = frozenset({"firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror", "board_profile"})
 _FIELD = re.compile(rb"([a-z][a-z0-9_]*)=([A-Za-z0-9_.:-]+)")
 _COMMAND = re.compile(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)?", re.ASCII)
 _TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}", re.ASCII)
@@ -149,6 +149,10 @@ def dp83822_straps_match(sor1, sor2, interface, address, rmii_role=None, boot_me
 
 
 def _rmii_declaration(fields):
+    if "board_profile" in fields:
+        profile = _choice(fields["board_profile"], {"p4x", "s31"}, "board profile")
+        if fields["target"] != {"p4x": "esp32p4", "s31": "esp32s31"}[profile]:
+            raise ProtocolError("board profile disagrees with the target")
     if fields.get("variant") in DP83822:
         medium = fields.get("medium")
         if medium not in ("copper", "fiber"):
@@ -186,8 +190,7 @@ def _wire_identity(fields: dict[str, str]) -> None:
         required = required | {"medium"}
         if fields.get("medium") == "fiber" or "boot_medium" in fields:
             required = required | {"boot_medium", "sd_wired"}
-    if "port_mirror" in fields:
-        required = required | {"port_mirror"}
+    required = required | (fields.keys() & {"port_mirror", "board_profile"})
     _keys(fields, required)
     _rmii_declaration(fields)
     for name in ("nonce", "firmware", "sdk", "target", "backend", "clock"):
@@ -263,7 +266,7 @@ def identity(record: Record, expected: dict[str, object]) -> dict[str, object]:
     """Return verified observed identity, with explicit exact, prefix, or unverified strength."""
     validate_expected_identity(expected)
     observed = observed_identity(record)
-    for name in ("target", "backend", "variant", "interface", "address", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror"):
+    for name in ("target", "backend", "variant", "interface", "address", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror", "board_profile"):
         value = expected.get(name)
         if value is not None and observed.get(name) != value:
             raise ProtocolError(f"firmware identity mismatch: {name}")

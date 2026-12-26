@@ -41,7 +41,7 @@ from dp8382x_hil_soak import SoakCampaign
 TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,64}\Z")
 REVISION = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 TARGET_FIELDS = ("target", "backend", "variant", "interface", "address")
-OPTIONAL_FIELDS = ("firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror")
+OPTIONAL_FIELDS = ("firmware", "firmware_prefix", "tree", "sdk", "clock", "console", "baud", "rmii_role", "medium", "boot_medium", "sd_wired", "port_mirror", "board_profile")
 FEATURE_EXCHANGE_SECONDS = 2.0
 
 
@@ -899,6 +899,9 @@ def capture(args, suite, nonce, expected, declaration=None, recorded=None):
                 raise FixtureError("DP83825I fixture requires an explicit --fixture-rmii-role")
             if args.fixture_medium == "fiber":
                 argv.append("--fiber")
+            mirror = args.fixture_port_mirror or expected.get("port_mirror", "unspecified")
+            if mirror != "unspecified":
+                argv += ["--port-mirror", mirror]
             if args.fixture_boot_medium:
                 argv += ["--boot-medium", args.fixture_boot_medium]
             if args.fixture_strap_medium:
@@ -928,7 +931,8 @@ def capture(args, suite, nonce, expected, declaration=None, recorded=None):
                     grade_matches = (args.fixture_variant or "DP83826I") == expected["variant"]
                     role_matches = args.fixture_rmii_role == expected.get("rmii_role")
                     medium_matches = (args.fixture_medium or "copper") == expected.get("medium", "copper")
-                    if (grade_matches and role_matches and medium_matches and declaration["polling"] == "exclusive"
+                    mirror_matches = mirror == expected.get("port_mirror", "unspecified")
+                    if (grade_matches and role_matches and medium_matches and mirror_matches and declaration["polling"] == "exclusive"
                             and session.campaign.feature_gate() is None):
                         argv.append("--attest-features")
                         if expected["variant"] in DP83822 and spec.id == "cable-autorun":
@@ -1648,6 +1652,8 @@ def parser():
                                  help="part bound by the compiled fixture (default DP83826I); --variant checks its output")
             command.add_argument("--fixture-medium", choices=("copper", "fiber"), default="copper",
                                  help="simulated board declaration, independently checked against --medium")
+            command.add_argument("--fixture-port-mirror", choices=("normal", "mirrored"),
+                                 help="simulated copper declaration, defaults to --port-mirror")
             command.add_argument("--fixture-boot-medium", choices=("copper", "fiber"),
                                  help="board-declared boot medium for software FX selection")
             command.add_argument("--fixture-strap-medium", choices=("copper", "fiber"),
@@ -1781,6 +1787,11 @@ def main(argv=None, *, serial_factory=None):
         if args.mode == "verify-artifacts":
             data = verify(args.path)
         else:
+            if args.mode == "run-fixture" and args.fixture_port_mirror:
+                if args.fixture_medium == "fiber":
+                    raise ProtocolError("port mirror declaration requires copper")
+                if args.port_mirror is None:
+                    args.port_mirror = args.fixture_port_mirror
             expected = expectations({key: getattr(args, key) for key in TARGET_FIELDS + OPTIONAL_FIELDS
                                      if getattr(args, key) is not None}, args.suite)
             preview = args.mode == "dry-run" or getattr(args, "dry_run", False)

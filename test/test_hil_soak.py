@@ -54,6 +54,7 @@ def assert_soak_required_fields(test, name, data, raw):
 
 def arguments(name, count=2, duration_ms=4000):
     return ["--suite", "campaign", "--case", name, *EXPECTED, "--operating-mode", "enhanced",
+            "--port-mirror", "mirrored",
             "--polling", "exclusive", "--board", "compiled-soak", "--authorization", "offline-soak",
             "--firmware", REVISION, "--clock", "simulated", "--console", "host-stdio", "--baud", "0",
             "--soak-count", str(count), "--soak-duration-ms", str(duration_ms)]
@@ -388,9 +389,9 @@ class CompiledSoakTests(unittest.TestCase):
     def test_clean_expiry_after_effect_executes_only_the_guarded_restoration(self):
         original = runner.SoakBudget.step
         for case, target, restore, at_cleanup in (
-                ("owned-apply", "configuration apply an 9 symmetric auto 0",
+                ("owned-apply", "configuration apply an 9 symmetric auto 2",
                  "configuration apply an 15 asymmetric mdix 3", False),
-                ("owned-apply", "configuration apply an 9 symmetric auto 0",
+                ("owned-apply", "configuration apply an 9 symmetric auto 2",
                  "configuration apply an 15 asymmetric mdix 3", True),
                 ("irq", "irq test-start", "irq test-stop", False)):
             with self.subTest(case=case, at_cleanup=at_cleanup):

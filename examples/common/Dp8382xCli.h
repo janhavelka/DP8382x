@@ -175,6 +175,7 @@ struct Identity {
   Dp83822BootMedium bootMedium{Dp83822BootMedium::AS_WIRED}; ///< Board-declared power-on medium for software selection.
   bool signalDetectWired{false}; ///< Module SD output is physically wired to the PHY, per application.
   PortMirror portMirror{PortMirror::UNSPECIFIED}; ///< Same copper wiring declaration as Config::portMirror.
+  const char* boardProfile{nullptr}; ///< Optional wiring profile, independent of the target and backend.
 };
 
 /// @brief One fixed-memory CLI per application stream.

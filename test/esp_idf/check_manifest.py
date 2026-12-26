@@ -21,7 +21,10 @@ def check(target: str, work: Path) -> None:
     fixture = Path("test/esp_idf/adapter_link")
     project = component / fixture
     project.mkdir(parents=True)
-    for name in ("CMakeLists.txt", "sdkconfig.defaults"):
+    board = Path("examples/esp_idf/basic/main/BoardConfig.h")
+    (component / board).parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / board, component / board)
+    for name in ("CMakeLists.txt", "sdkconfig.defaults", f"sdkconfig.defaults.{target}"):
         shutil.copyfile(ROOT / fixture / name, project / name)
     shutil.copytree(ROOT / fixture / "main", project / "main")
 

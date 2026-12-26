@@ -44,7 +44,7 @@ Use `ctest --test-dir build/host -N` to list the configured tests.
 | Exact-part features | `^(e|ai|ae|p22|p25)_` selects the later-grade suites in the portable build. The feature matrix also identifies the original DP83826I procedures and shared tests. |
 | CLI, runner, and owner | `^(cli|owner|frame)_` covers compiled line processing, simulated transcripts, runner replay and failures, and finite frame handoff. See the [CLI fixture](cli/README.md) and [offline runner examples](../docs/hil-runner.md#offline-fixture-and-replay). |
 | ESP-IDF framework behavior | Follow the [pinned host guide](esp_idf/host/README.md) to run the real SDK driver and glue, the adapter, and the example code with instrumented host interfaces. |
-| Native firmware links | Build the [P4 examples](../examples/esp_idf/README.md) and the [RMII fixtures](esp_idf/adapter_link/README.md) for P4 and S31 with the board gates closed. Run both manifest checks in fresh directories. |
+| Native firmware links | Build the [examples](../examples/esp_idf/README.md) and the [RMII fixtures](esp_idf/adapter_link/README.md) for P4 and S31 with the board gates closed. Run both manifest checks in fresh directories. |
 
 For example, run `ctest --test-dir build/host -R '^cli_' --output-on-failure --no-tests=error`.
 The simulated CLI does not need a serial device. For hardware, use the
@@ -99,13 +99,14 @@ and manual dispatch. The seven jobs use Ubuntu 24.04.
 | Documentation | Reference and ledger checks, original DP83822 and DP83825I PDF tables, generated version drift, Python discovery, and strict Doxygen. |
 | Package | The archive for the tested commit, the extracted portable application, and the relocated installed consumer. |
 | ESP32-P4 firmware | Pinned ESP-IDF v6.1.1 and RISC-V GCC 15.2.0 build the board-disabled basic and owner examples, the default DP83826E fixture, four RMII fixtures and the extracted basic example. |
-| ESP32-S31 firmware | The same pinned SDK and compiler link four board-disabled RMII fixtures. |
+| ESP32-S31 firmware | The same pinned SDK and compiler link both board-disabled examples, the default DP83826E fixture, four RMII fixtures and the extracted basic example. |
 
 Each firmware job installs tools for its target only. The component manager
 must accept the original manifest and reject a copy missing that target.
 Both jobs link DP83826I, DP83825I, DP83822I and DP83822IF in separate build
-directories with their own SDKCONFIG. Check the effective target, part, chip
-name and ID (P4 18, S31 32), checksum, digest, ELF and source identity.
+directories with their own SDKCONFIG. Check the effective target, USB Serial/JTAG
+with no secondary console, P4 minimum revision 3.0, part, chip name and ID
+(P4 18, S31 32), checksum, digest, ELF and source identity.
 
 To reproduce the GCC job's CTest separation, configure and build with both
 `DP8382X_BUILD_TESTS=ON` and `DP8382X_BUILD_PINNED_IDF_TESTS=ON`. Use the
@@ -135,8 +136,8 @@ gh run view "$run_id" --repo "$repo" --attempt "$attempt" --json databaseId,atte
 Require all seven jobs to complete successfully and record their run and job URLs.
 If only failed jobs were rerun, use the producing attempt and job ID for each
 successful job. Each firmware job retains checkout BIN/ELF pairs for five
-days, seven pairs for P4 and four for S31. Download
+days, seven pairs per target. Download
 `esp32p4-images-$sha-attempt-$firmware_attempt` and
 `esp32s31-images-$sha-attempt-$firmware_attempt` from their producing attempts.
 The four common fixtures have a part suffix. Compare every file's SHA-256 with
-the producing job's log. The extracted image has a separate record in the P4 log.
+the producing job's log. Each firmware job logs the extracted image separately.

@@ -1,6 +1,7 @@
 // Native RMII link fixture. Its default boot does not operate the board.
 #include <DP8382x/esp_idf/Phy.h>
 #include "FixtureIdentity.h"
+#include "../../../../examples/esp_idf/basic/main/BoardConfig.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -29,31 +30,16 @@ Fixture fixture; // Retained through all callbacks and terminal resource state.
 
 uint64_t nowUs() { return static_cast<uint64_t>(esp_timer_get_time()); }
 
-// Both boards receive 50 MHz from the PHY. Replace the active union
-// members too, since the S31 SDK default selects RGMII and drives GPIO13.
 constexpr eth_esp32_emac_config_t fixtureEmac() {
   eth_esp32_emac_config_t config = ETH_ESP32_EMAC_DEFAULT_CONFIG();
-  config.interface = EMAC_DATA_INTERFACE_RMII;
-#if CONFIG_IDF_TARGET_ESP32P4
-  config.smi_gpio = {54, 0};
-  config.clock_config = {.rmii = {EMAC_CLK_EXT_IN, 50}};
-  config.emac_dataif_gpio = {.rmii = {49, 41, 42, 51, 52, 53}};
-#elif CONFIG_IDF_TARGET_ESP32S31
-  config.smi_gpio = {4, 10};
-  config.clock_config = {.rmii = {EMAC_CLK_EXT_IN, 13}};
-  config.emac_dataif_gpio = {.rmii = {12, 8, 9, 15, 19, 18}};
-#else
-#error "Unsupported adapter link target"
-#endif
-  return config; // Keep the SDK DMA burst length for this target.
+  Board::apply(config);
+  return config;
 }
 
-#if CONFIG_IDF_TARGET_ESP32P4
-constexpr gpio_num_t resetPad = GPIO_NUM_39;
-#else
-constexpr gpio_num_t resetPad = GPIO_NUM_5;
-#endif
+constexpr auto resetPad = static_cast<gpio_num_t>(Board::RESET_N);
 constexpr auto emacConfig = fixtureEmac();
+static_assert(Board::valid(emacConfig));
+static_assert(Board::MIRROR == PortMirror::MIRRORED);
 
 // Check the values passed to the SDK against independent board literals.
 // This runs for every target build, even with assertions disabled.
@@ -180,6 +166,7 @@ void runFixture() {
   config.core.interface = MacInterface::RMII;
   const bool fiber = config.core.variant == Variant::DP83822IF || config.core.variant == Variant::DP83822HF;
   config.core.medium = fiber ? Medium::FIBER : Medium::COPPER;
+  if (!fiber) config.core.portMirror = Board::MIRROR;
   if (isDp83822(config.core.variant)) {
     config.core.dp83822Led1Mode = 1;
     config.core.rmiiClock = RmiiClock::LEADER_25MHZ;
@@ -229,7 +216,10 @@ void runFixture() {
   if (error == ESP_OK && status.ok()) {
     LinkSettings settings{};
     if (fiber) { settings = forcedFiberSettings(Duplex::FULL); }
-    else { settings.advertisement.technologyMask = LINK_100_FULL; }
+    else {
+      settings.advertisement.technologyMask = LINK_100_FULL;
+      Board::applyMirror(settings);
+    }
     status = fixture.phy->startConfigure(settings, operationBudget(), token);
     if (status.inProgress()) status = finishOperation(token);
     showStatus(fiber ? "Configure 100/full FX" : "Configure 100/full AN", status);
@@ -280,6 +270,7 @@ void runFixture() {
     settings.forced = {LinkSpeed::MBPS_10, Duplex::HALF};
     settings.crossover.pairSelection = PairSelection::MDI;
     if (fiber) { settings = forcedFiberSettings(Duplex::HALF); }
+    else Board::applyMirror(settings);
     status = fixture.phy->startConfigure(settings, operationBudget(), token);
     if (status.inProgress()) status = finishOperation(token);
     showStatus(fiber ? "Configure forced 100/half FX" : "Configure forced 10/half", status);
@@ -314,8 +305,9 @@ void runFixture() {
 } // namespace
 
 extern "C" void app_main(void) {
-  std::printf("DP8382x adapter link fixture: SDK=%s target=%s variant=%s git=%s tree=%s\n",
-              esp_get_idf_version(), CONFIG_IDF_TARGET, DP8382X_FIXTURE_VARIANT_NAME, FIXTURE_GIT_COMMIT, FIXTURE_GIT_TREE);
+  std::printf("DP8382x adapter link fixture: SDK=%s target=%s board_profile=%s console=usb-serial-jtag variant=%s git=%s tree=%s\n",
+              esp_get_idf_version(), CONFIG_IDF_TARGET, Board::NAME,
+              DP8382X_FIXTURE_VARIANT_NAME, FIXTURE_GIT_COMMIT, FIXTURE_GIT_TREE);
   if (runBoardFixture) runFixture();
   else std::puts("Board execution disabled; linked-image evidence only; physical qualification NOT RUN.");
 }

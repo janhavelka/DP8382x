@@ -172,6 +172,8 @@ class CompiledCampaignTests(unittest.TestCase):
             args += ["--variant", "DP83822IF", "--fixture-variant", "DP83822IF", "--operating-mode", "none",
                      "--medium", "fiber", "--fixture-medium", "fiber", "--rmii-role", "leader",
                      "--fixture-rmii-role", "leader"]
+        elif "fiber" not in extra:
+            args += ["--port-mirror", "mirrored"]
         if spec.peer:
             args += ["--peer", "simulated-peer", "--cable", "simulated-cable", "--peer-profile",
                      spec.peer if peer is None else peer]
@@ -472,7 +474,7 @@ class CompiledCampaignTests(unittest.TestCase):
                 self.assertNotIn("configuration apply an 15 asymmetric mdix 3", data["commands"])
                 if suffix == "-denied":
                     self.assertEqual(data["cases"][0]["primary"]["code"], "BUSY")
-                    self.assertEqual(data["commands"].count("configuration apply an 9 symmetric auto 0"), 1)
+                    self.assertEqual(data["commands"].count("configuration apply an 9 symmetric auto 2"), 1)
         result, data, _ = self.run_case("cold-boot", "-no-boot-record", ("--power-record", ""))
         self.assertEqual((result, data["cases"][0]["verdict"]), (2, "NOT RUN"))
 
@@ -480,7 +482,7 @@ class CompiledCampaignTests(unittest.TestCase):
         send = runner.FixtureProcess.send
 
         def issue(fixture, line, deadline=None):
-            if line == b"configuration apply an 9 symmetric auto 0\n":
+            if line == b"configuration apply an 9 symmetric auto 2\n":
                 send(fixture, b"$fail-next 7\n", deadline)
             return send(fixture, line, deadline)
 
@@ -541,7 +543,7 @@ class CompiledCampaignTests(unittest.TestCase):
                 "--address", "1", "--firmware", REVISION, "--clock", "simulated", "--console", "host-stdio", "--baud", "0",
                 "--operating-mode", "enhanced", "--polling", "exclusive", "--board", "compiled-P50",
                 "--authorization", "offline-qualification", "--peer", "simulated-peer", "--cable", "simulated-cable",
-                "--peer-profile", "an-100-full", "--nonce", NONCE, "--out-dir", str(self.folder)]
+                "--peer-profile", "an-100-full", "--port-mirror", "mirrored", "--nonce", NONCE, "--out-dir", str(self.folder)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(runner.main(args + ["--run", "missing-interventions"]), 2)
             self.assertEqual(runner.main(args + ["--run", "offline-replay", "--interventions", str(receipts)]), 0)
@@ -619,7 +621,7 @@ class CompiledCampaignTests(unittest.TestCase):
 
     def test_framing_loss_during_mutation_or_cleanup_stops_serial_writes(self):
         commands = self.positives["owned-apply"][0]["commands"]
-        apply = commands.index("configuration apply an 9 symmetric auto 0")
+        apply = commands.index("configuration apply an 9 symmetric auto 2")
         restore = commands.index("configuration apply an 15 asymmetric mdix 3")
         for name, at, late, expected_restoration in (
             ("short-apply", apply, False, "NOT RUN"),

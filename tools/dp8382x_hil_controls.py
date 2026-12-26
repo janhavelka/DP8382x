@@ -140,6 +140,18 @@ def quality(arguments, **values):
                    dict(desired=1, trust=1, stale=0, valid_mask=255, fld_bound_applicable=0, **values))
 
 
+def quality_control(spec, mirror_bits):
+    """Supply the fixture-owned CR3 bits for setup, target and restored readbacks."""
+    spec = spec or CONTROLS["quality"]
+    # Older simulated campaigns seeded both swaps even without a declaration.
+    swaps = 0x0060 if mirror_bits is None else mirror_bits
+
+    def routed(setting):
+        return replace(setting, fields={**setting.fields, "cr3": setting.fields["cr3"] | swaps})
+
+    return replace(spec, baseline=routed(spec.baseline), target=routed(spec.target))
+
+
 def analog(arguments, **values):
     return Setting("controls analog " + arguments, dict(desired=1, trust=1, stale=0, valid_mask=31, **values))
 
@@ -194,9 +206,9 @@ CONTROLS = {
     "power-sleep": Control(POWER, "power status", power("normal"), power("normal", sleep=1), live="power read"),
     "power-pll": Control(POWER, "power status", power("normal"), power("down", pll=1), live="power read"),
     "quality": Control(QUALITY, "controls quality-status",
-                       quality("0x404,2,5,9 0,0,0 1,4,0,0,0 off", cr3=1124, fld_cfg1=2135,
+                       quality("0x404,2,5,9 0,0,0 1,4,0,0,0 off", cr3=0x404, fld_cfg1=2135,
                                fld_cfg2=8841, physcr=0, cr2=0, btscr=10240, config10=14744, cr1=32),
-                       quality("0x405,3,6,10 1,3,1 1,8,1,1,1 on", cr3=1125, fld_cfg1=3175,
+                       quality("0x405,3,6,10 1,3,1 1,8,1,1,1 on", cr3=0x405, fld_cfg1=3175,
                                fld_cfg2=8842, physcr=2816, cr2=4, btscr=12417, config10=31128, cr1=160)),
     "analog": Control(ANALOG, "controls analog-status",
                       analog("0x2f,0x2f,8,0x18,0 4,4,1,1 fast slow keep", vod1=11200,
@@ -340,8 +352,8 @@ def p25_control(name, role):
     if name == "quality":
         common = dict(desired=1, trust=1, stale=0, valid_mask=0xB9, fld_bound_applicable=0,
                       fld_cfg1=0, fld_cfg2=0, physcr=0, config10=0, cr1=32)
-        base = Setting("controls quality 0 0,0,0 0,0,0,0,0 keep", dict(cr3=0x60, cr2=0, btscr=0, **common))
-        target = Setting("controls quality 0x405 0,0,1 1,8,1,1,0 keep", dict(cr3=0x465, cr2=4, btscr=0x3081, **common))
+        base = Setting("controls quality 0 0,0,0 0,0,0,0,0 keep", dict(cr3=0, cr2=0, btscr=0, **common))
+        target = Setting("controls quality 0x405 0,0,1 1,8,1,1,0 keep", dict(cr3=0x405, cr2=4, btscr=0x3081, **common))
         return Control(QUALITY, "controls quality-status", base, target)
     if name == "analog":
         # Table 8-2 coarse words, 0302[15:14] for 50/25 ohm. Table 8-3
@@ -381,12 +393,12 @@ def a_control(name, mode):
                       io_cfg1=0, gpio0=8, gpio1=0, gpio2=8, gpio3=8)
         return Control(PINS, "controls pins-status", base, target, "terminal")
     if name == "quality":
-        # SNLS783A tables 8-29/33/36/45. Keep CR3[6:5] from entry MDIX.
+        # SNLS783A tables 8-29/33/36/45. The fixture supplies CR3[6:5].
         # The profiles exercise FIFO codes 0 and 3;
         # both own 10M squelch/preamble and preserve the other mode bits.
-        base = quality("0x405 0,0,0 1,4,0,0,0 off", cr3=0x0465, fld_cfg1=0x0417, fld_cfg2=0x0288,
+        base = quality("0x405 0,0,0 1,4,0,0,0 off", cr3=0x0405, fld_cfg1=0x0417, fld_cfg2=0x0288,
                        physcr=physcr & ~0x0B00, cr2=0x0102, btscr=0x2800, config10=0x3998, cr1=32)
-        target = quality("0x40d 1,3,1 1,8,1,1,1 on", cr3=0x046D, fld_cfg1=0x0417, fld_cfg2=0x0288,
+        target = quality("0x40d 1,3,1 1,8,1,1,1 on", cr3=0x040D, fld_cfg1=0x0417, fld_cfg2=0x0288,
                          physcr=physcr | 0x0B00, cr2=0x0106, btscr=0x3081, config10=0x7998, cr1=160)
         return Control(QUALITY, "controls quality-status",
                        replace(base, fields={**base.fields, "fld_bound_applicable": 1}),

@@ -701,6 +701,7 @@ private:
       _bus.words[19] |= 0x0200U;
     }
     else if (line == "$latch-link-low") _bus.linkLatchedLow = true;
+    else if (line == "$lose-mirror" && _bus.campaign) _bus.words[0x0B] ^= 0x0060U;
     else if (line == "$isolate") _bus.isolated = true;
     else if (line.substr(0, 15) == "$campaign-peer ") {
       const auto peer = campaignPartner(line.substr(15));

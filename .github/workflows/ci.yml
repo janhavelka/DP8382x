@@ -217,12 +217,9 @@ jobs:
           images="$RUNNER_TEMP/$TARGET-images"
           mkdir "$images"
           fixture='test/esp_idf/adapter_link dp8382x_adapter_link adapter_identity/FixtureIdentity.h FIXTURE'
-          entries=()
-          if [[ "$TARGET" == esp32p4 ]]; then
-            entries+=('examples/esp_idf/basic dp8382x_p4_ethernet basic_identity/ExampleIdentity.h EXAMPLE'
-                      'examples/esp_idf/owner dp8382x_p4_owner owner_identity/ExampleIdentity.h EXAMPLE'
-                      "$fixture")
-          fi
+          entries=('examples/esp_idf/basic dp8382x_basic basic_identity/ExampleIdentity.h EXAMPLE'
+                   'examples/esp_idf/owner dp8382x_owner owner_identity/ExampleIdentity.h EXAMPLE'
+                   "$fixture")
           for part in DP83826I DP83825I DP83822I DP83822IF; do
             entries+=("$fixture $part")
           done
@@ -236,6 +233,12 @@ jobs:
             fi
             python tools/package_process.py --timeout 720 idf.py -C "$project" -B "$out" --no-ccache "${options[@]}" build
             grep -Fx "CONFIG_IDF_TARGET=\"$TARGET\"" "$out/sdkconfig"
+            grep -Fx 'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y' "$out/sdkconfig"
+            grep -Fx 'CONFIG_ESP_CONSOLE_SECONDARY_NONE=y' "$out/sdkconfig"
+            if [[ "$TARGET" == esp32p4 ]]; then
+              grep -Fx 'CONFIG_ESP32P4_REV_MIN_300=y' "$out/sdkconfig"
+              grep -Fx 'CONFIG_ESP_REV_MIN_FULL=300' "$out/sdkconfig"
+            fi
             grep -Fx "#define ${prefix}_GIT_COMMIT \"$GITHUB_SHA\"" "$out/$header"
             grep -Fx "#define ${prefix}_GIT_TREE \"clean\"" "$out/$header"
             if [[ "$prefix" == EXAMPLE ]]; then
@@ -268,10 +271,8 @@ jobs:
             cp "$elf" "$images/$label.elf"
           done
           (cd "$images" && sha256sum *.bin *.elf)
-          if [[ "$TARGET" == esp32p4 ]]; then
-            python tools/package_process.py --timeout 60 --output-limit 8388608 git archive --format=tar.gz HEAD > "$RUNNER_TEMP/DP8382x.tar.gz"
-            python tools/check_package.py "$RUNNER_TEMP/DP8382x.tar.gz" --sdk --work-dir "$RUNNER_TEMP"
-          fi
+          python tools/package_process.py --timeout 60 --output-limit 8388608 git archive --format=tar.gz HEAD > "$RUNNER_TEMP/DP8382x.tar.gz"
+          python tools/check_package.py "$RUNNER_TEMP/DP8382x.tar.gz" --sdk --target "$TARGET" --work-dir "$RUNNER_TEMP"
       - name: Retain the linked target images
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

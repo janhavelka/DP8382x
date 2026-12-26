@@ -447,6 +447,7 @@ bool Processor::setup(const Platform& platform, const Identity& identity) {
       !safeString(identity.firmware) || !safeString(identity.tree) ||
       !safeString(identity.sdk) || !safeString(identity.target) ||
       !safeString(identity.backend) || !safeString(identity.clock) || !safeString(identity.console) ||
+      (identity.boardProfile && !safeString(identity.boardProfile)) ||
       !isValidPhyAddress(identity.phyAddress) ||
       (isDp83822(identity.variant) && identity.rmiiClock != RmiiClock::UNSPECIFIED &&
        (identity.interface != MacInterface::RMII ||
@@ -752,6 +753,7 @@ void Processor::identity(const Command& command, const Args& args, std::size_t, 
   if (_identity.variant == Variant::DP83825I || (isDp83822(_identity.variant) && _identity.interface == MacInterface::RMII &&
       _identity.rmiiClock != RmiiClock::UNSPECIFIED))
     reply.appendFields(" rmii_role=%s", _identity.rmiiClock == RmiiClock::LEADER_25MHZ ? "leader" : "follower");
+  if (_identity.boardProfile) reply.appendFields(" board_profile=%s", _identity.boardProfile);
   if (_identity.medium == Medium::COPPER)
     reply.appendFields(" port_mirror=%s", _identity.portMirror == PortMirror::MIRRORED ? "mirrored" :
                        _identity.portMirror == PortMirror::NORMAL ? "normal" : "unspecified");
@@ -1514,6 +1516,8 @@ void Processor::serviceJob() {
       } else if (request.action == Action::OBSERVE_LINK) {
         if (!reply.status.ok()) receipt.link.lastRefreshStatus = reply.status;
         reply.linkFields(receipt.link, request.mask);
+        if (reply.status.ok() && _identity.portMirror != PortMirror::UNSPECIFIED)
+          reply.appendFields(" cr3=%u", unsigned(receipt.link.rawCr3));
       } else if (request.action == Action::COLLECT_EVENTS) {
         if (request.mask == evidenceBit(EvidenceSource::REGISTER_12)) {
           if (reply.status.ok()) reply.fields(" register12=%u", unsigned(receipt.value));

@@ -27,7 +27,8 @@ PORT = "COM11" if os.name == "nt" else "/dev/ttyUSB11"
 
 def arguments(path, name="live", flags=("--reset-silent", "--clean-input")):
     return ["run-serial", "--suite", "passive", "--target", "esp32p4",
-            "--backend", "p4-netlist-basic", "--variant", "DP83826I", "--interface", "RMII",
+            "--backend", "dp8382x_basic", "--variant", "DP83826I", "--interface", "RMII",
+            "--board-profile", "p4x", "--port-mirror", "mirrored",
             "--address", "1", "--firmware", REVISION, "--console", "uart0", "--baud", "115200",
             "--port", PORT, "--board", "host-test-board", "--authorization", "SIM-49",
             *flags, "--out-dir", str(path), "--run", name, "--session-timeout", "2",
@@ -38,13 +39,14 @@ def arguments(path, name="live", flags=("--reset-silent", "--clean-input")):
 def device_identity(raw):
     """Project the compiled host identity onto the simulated serial declaration."""
     return (raw.replace(b"target=host ", b"target=esp32p4 ")
-            .replace(b"backend=sim-mdio ", b"backend=p4-netlist-basic ")
+            .replace(b"backend=sim-mdio ", b"backend=dp8382x_basic board_profile=p4x ")
             .replace(b"console=host-stdio baud=0", b"console=uart0 baud=115200"))
 
 
 def responses():
     rows = passive()
-    rows[0] = device_identity(rows[0].replace(b"firmware=unknown", b"firmware=" + REVISION.encode("ascii")))
+    rows[0] = device_identity(rows[0].replace(b"firmware=unknown", b"firmware=" + REVISION.encode("ascii"))
+                              .replace(b"address=1 ", b"address=1 port_mirror=mirrored "))
     return rows
 
 
@@ -192,6 +194,41 @@ class SerialTests(unittest.TestCase):
         factory.assert_not_called()
         self.assertEqual(path.read_bytes(), b"another run")
         self.assertFalse(path.with_suffix(".json").exists())
+
+    def test_live_copper_requires_a_known_fixture_mirror_before_open(self):
+        factory = Mock(side_effect=AssertionError("port accessed"))
+        args = arguments(self.path)
+        i = args.index("--port-mirror")
+        del args[i:i + 2]
+        for extra in ([], ["--port-mirror", "unspecified"]):
+            status, _, error = invoke(args + extra, factory)
+            self.assertEqual(status, 2)
+            self.assertIn("--port-mirror", error)
+        # A fiber plan admits no mirror declaration.
+        i = args.index("--board-profile")
+        del args[i:i + 2]
+        status, _, error = invoke(args + ["--variant", "DP83822IF", "--medium", "fiber", "--dry-run"], factory)
+        self.assertEqual(status, 0, error)
+        factory.assert_not_called()
+        self.assertFalse(list(self.path.iterdir()))
+
+    def test_live_mirror_conflicts_end_at_the_handshake(self):
+        for name, declaration in (("normal", b" port_mirror=normal"), ("missing", b""),
+                                  ("unknown", b" port_mirror=unspecified")):
+            class Mismatch(Port):
+                def __init__(self, **options):
+                    super().__init__(**options)
+                    self.rows[0] = self.rows[0].replace(b" port_mirror=mirrored", declaration)
+
+            with self.subTest(name=name):
+                status, error, data, _ = self.run_port(
+                    Mismatch, name, ("--suite", "campaign", "--case", "hard", "--clock", "simulated",
+                                     "--operating-mode", "enhanced", "--polling", "exclusive"))
+                self.assertEqual(status, 2)
+                self.assertIn("identity mismatch: port_mirror", error)
+                self.assertEqual(self.backend.lines, [f"session {NONCE}\n".encode()])
+                self.assertEqual(self.backend.closes, 1)
+                self.assertEqual(data, runner.verify(self.path / f"{name}.json"))
 
     def test_preopen_provisional_and_fragmented_pass_replay(self):
         path = self.path / "live.json"
@@ -550,7 +587,8 @@ class SerialTests(unittest.TestCase):
 
         # The bridge waits for a real child and delivers its replies in 23-byte
         # fragments. Give both the child and the serial workers time to run.
-        with FixtureProcess([str(FIXTURE), "--identity", REVISION], 12, 65536, lambda _: None) as fixture:
+        with FixtureProcess([str(FIXTURE), "--identity", REVISION, "--port-mirror", "mirrored"],
+                            12, 65536, lambda _: None) as fixture:
             class Bridge(Port):
                 def write(self, line):
                     self.lines.append(line)

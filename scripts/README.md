@@ -52,16 +52,18 @@ ESP-IDF tag v6.1.1 (commit `051e4c4e`). It uses the side-by-side installation in
 changes no user or machine setting, so PlatformIO's own ESP-IDF 5.5 in `C:\pio`
 stays untouched. The script refuses to run if the checkout is not at the pinned
 commit. All arguments go to `idf.py`. Use the
-[ESP32-P4 example commands](../examples/esp_idf/README.md) to build the basic
-or owner application with its own short build path and SDK configuration file.
+[example commands](../examples/esp_idf/README.md) to build the basic
+or owner application for ESP32-P4 or ESP32-S31. Give each application and
+target its own short build path and SDK configuration file.
 
 Follow the [RMII fixture commands](../test/esp_idf/adapter_link/README.md)
 for ESP32-P4 and ESP32-S31 with the board guard closed. Give each target and
 part its own short build path and `SDKCONFIG`. Git identity refreshes on every
 build. Both [hosted firmware jobs](../test/README.md#hosted-ci) check manifest
-admission and retain target-specific BIN/ELF artifacts. P4 keeps both examples,
-the default DP83826E and the archive check. Both jobs link DP83826I, DP83825I,
-DP83822I and DP83822IF. The component's `idf_component.yml` pins ESP-IDF
+admission and retain target-specific BIN/ELF artifacts. Each job links both
+examples and the DP83826E, DP83826I, DP83825I, DP83822I and DP83822IF fixtures.
+Each also checks the basic example from the Git archive on its own target.
+The component's `idf_component.yml` pins ESP-IDF
 6.1.1 and lists both targets. Its component release version comes from `library.json`
 through the generator above. Ordinary portable consumers do not load the
 component or these SDK tools.

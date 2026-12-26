@@ -38,6 +38,8 @@ def fixture_args(folder, case, name):
     if optical:
         args += ["--medium", "fiber", "--fixture-medium", "fiber", "--fixture-variant", "DP83822IF",
                  "--rmii-role", "leader", "--fixture-rmii-role", "leader"]
+    else:
+        args += ["--port-mirror", "mirrored"]
     peer = all_cases()[case].peer
     if peer:
         args += ["--peer", "simulated-peer", "--cable", "simulated-cable", "--peer-profile", peer]
@@ -325,7 +327,7 @@ class Interruptions(InterruptionFixture):
 
     def test_capture_overflow_stops_at_exact_prefix(self):
         tape, _, good = self.compile_tape("owned-apply")
-        target = good["commands"].index("configuration apply an 9 symmetric auto 0")
+        target = good["commands"].index("configuration apply an 9 symmetric auto 2")
         # Inject excess bytes into the real pipe-drain accounting while a possibly
         # mutating request is in flight. Use the configured combined stream limit.
         send = runner.FixtureProcess.send
@@ -355,7 +357,7 @@ class Interruptions(InterruptionFixture):
         send = runner.FixtureProcess.send
 
         def failed(fixture, line, deadline=None):
-            if line == b"configuration apply an 9 symmetric auto 0\n":
+            if line == b"configuration apply an 9 symmetric auto 2\n":
                 send(fixture, b"$fail-next 7\n", deadline)
             return send(fixture, line, deadline)
 
@@ -410,11 +412,11 @@ class Interruptions(InterruptionFixture):
         commands = reference["commands"]
         traces = [entry for entry in tape if not entry.line.startswith(b"$")]
         for fault, target in (
-                ("short", "configuration apply an 9 symmetric auto 0"),
+                ("short", "configuration apply an 9 symmetric auto 2"),
                 ("unknown", "configuration apply an 15 asymmetric mdix 3"),
-                ("reboot", "configuration apply an 9 symmetric auto 0"),
+                ("reboot", "configuration apply an 9 symmetric auto 2"),
                 ("incomplete", "configuration apply an 15 asymmetric mdix 3"),
-                ("cancel", "configuration apply an 9 symmetric auto 0"),
+                ("cancel", "configuration apply an 9 symmetric auto 2"),
         ):
             with self.subTest(fault=fault):
                 at = commands.index(target)

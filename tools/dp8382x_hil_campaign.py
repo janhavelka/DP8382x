@@ -27,8 +27,10 @@ NEGOTIATION = ("unknown", "disabled", "in_progress", "complete")
 TRUST = ("UNKNOWN", "DIRTY", "VERIFIED")
 OBSERVATION_CHANGED = 6  # BusyDetail::OBSERVATION_CHANGED in Status.h
 TECHNOLOGIES = {1: (10, "half"), 2: (10, "full"), 4: (100, "half"), 8: (100, "full")}
-BASIC = "p4-netlist-basic"
-OWNER = "P4-raw-frame"
+BASIC = "dp8382x_basic"
+OWNER = "dp8382x_owner"
+MIRROR_MASK = 0x0060  # CR3 pair and polarity swap.
+SWAP_FLAGS = 0x1A  # CLI coupled swap (2) or either DP83822 independent swap (8, 16).
 
 
 @dataclass(frozen=True)
@@ -316,11 +318,23 @@ class Campaign:
 
     def __init__(self, declaration, expected):
         self.spec = validate_declaration(declaration)
+        self.mirror_bits = {"normal": 0, "mirrored": MIRROR_MASK}.get(expected.get("port_mirror"))
+        self.mirror_lost = False
+        if self.mirror_bits is not None and self.spec.target:
+            # Keep the shared case and saved entry intact. All apply, readback
+            # and interrupted-restore paths consume the same effective target.
+            target = self.spec.target
+            flags = (target.flags & ~SWAP_FLAGS) | (2 if self.mirror_bits else 0)
+            self.spec = replace(self.spec, target=replace(target, flags=flags))
         self.feature = feature_modules().get(self.spec.id, (None, None))[1]
         self.baseline = getattr(self.feature, "BASELINES", {}).get(self.spec.id, ())
         self.declaration = declaration
         self.expected = expected
         self.backend = expected["backend"]
+        if "port_mirror" not in expected:
+            # Old recordings retain their original wire identities. Serial
+            # admission now requires an explicit copper routing declaration.
+            self.backend = {"p4-netlist-basic": BASIC, "P4-raw-frame": OWNER}.get(self.backend, self.backend)
         self.p22 = expected["variant"] in DP83822
         self.fx = expected.get("medium") == "fiber"
         self.p22_profile = next((name for name in P22_PROFILES if name in declaration), None)
@@ -347,6 +361,8 @@ class Campaign:
             self.part_control = self.feature.p22_control(self.spec.id)
         elif self.p22:
             self.baseline = ()
+        if self.spec.id == "quality" and not self.p22:
+            self.part_control = self.feature.quality_control(self.part_control, self.mirror_bits)
         if self.part_control:
             self.baseline = (self.part_control.baseline.command,)
         self.primary_record = None
@@ -660,6 +676,9 @@ class Campaign:
                 expected_readback == Profile.read(observed.fields) and
                 candidate.replayable(robust_optional=self.p25 or self.p22, p22=self.p22), observed,
                 "complete, equal and VERIFIED desired and observed profiles required", unavailable)
+        if self.mirror_bits is not None:
+            require(candidate.flags & SWAP_FLAGS == (2 if self.mirror_bits else 0), observed,
+                    "profile swaps disagree with the fixture port mirror", unavailable)
         return candidate
 
     def config(self, text, changed, cleanup=False):
@@ -757,7 +776,7 @@ class Campaign:
                     row, "inconsistent link sample supplied usable evidence")
             return row
         require(clean(row), row, f"{verb} {policy} did not complete cleanly")
-        exact_fields(payload(row), LINK)
+        exact_fields(payload(row), LINK if self.mirror_bits is None else {**LINK, "cr3": WORD})
         at = int(f["observed_us"])
         current = int(f["bmsr_current"])
         envelope_time = int(f["time_us"])
@@ -767,6 +786,9 @@ class Campaign:
                 (f["resolved"] == "1" or matches(f, speed_mbps=0, duplex="unknown")) and
                 (f["pause_valid"] == "1" or matches(f, pause_rx=0, pause_tx=0)), row, "live link is stale or incoherent")
         self.last_observed = at
+        if self.mirror_bits is not None and int(f["cr3"]) & MIRROR_MASK != self.mirror_bits:
+            self.mirror_lost = True
+            raise AssertionFailed("live CR3 pair or polarity swap disagrees with the fixture", row)
         if profile.mode == "an":
             local = int(f["anar"])
             # SNLS638C table 7-7 requires the local remote-fault bit to be zero.
@@ -887,11 +909,21 @@ class Campaign:
             yield from self.application(True)
             yield from self.transport(True)
             slot = yield from self.slot(True)
-            if slot.fields["cleanup_owed"] == "1":
+            debt = slot.fields["cleanup_owed"] == "1"
+            if self.failed and self.mirror_bits is not None and not debt:
+                # The driver withdraws initialization on mirror loss. A failed
+                # live observation can expose that state without any CR3 word
+                # or cleanup obligation in the operation slot.
+                health = yield from self.read("cached health", cleanup=True)
+                if self.mirror_lost or health.fields["initialized"] == "0":
+                    require(self.declaration["reinitialize"], health,
+                            "reinitialization not authorized, saved profile was not restored", "NOT RUN")
+                    debt = True
+            if debt:
                 desired = yield from self.profile("desired", True)
                 require(self.declaration["reinitialize"] and matches(desired.fields, valid=1, stale=0) and
                         Profile.read(desired.fields) in (saved, self.spec.target), desired,
-                        "cleanup debt requires an authorized reinitialize of a known current target")
+                        "cleanup requires an authorized reinitialize of a known current target")
                 yield from self.reset("none", True)
             if self.spec.target or self.failed:
                 yield from self.config(saved.apply(), True, True)
@@ -959,6 +991,10 @@ class Campaign:
                 elif spec.reset:
                     self.may_change = True
                     yield from self.reset(spec.reset)
+                    if self.mirror_bits is not None:
+                        # The reset terminal explicitly invalidates the cached
+                        # link. Request a new sample without restricting modes.
+                        yield from self.link(saved, 15)
                 else:
                     self.may_change = True
                     yield from self.config(spec.target.apply(), True)

@@ -118,6 +118,8 @@ def fixture_identifier(value):
 
 def serial_settings(args, expected):
     """Validate the declared local fixture and limits without importing pySerial."""
+    if expected.get("medium") != "fiber" and expected.get("port_mirror") not in ("normal", "mirrored"):
+        raise SerialError("live copper runs require --port-mirror normal or mirrored from the fixture record")
     if not valid_port(args.port, os.name):
         raise SerialError("use an explicit local COM port or local /dev tty path for this OS")
     if not all(map(fixture_identifier, (args.board, args.authorization))):

@@ -45,7 +45,8 @@ with `esp_eth`, `esp_timer`, FreeRTOS and private `esp_event` dependencies.
 scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-package -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-package/sdkconfig build
 ```
 
-Start with an empty build directory. The basic example keeps the board
+Start with an empty build directory. Use `IDF_TARGET=esp32s31` and a separate
+output directory and `SDKCONFIG` for S31. The basic example keeps the board
 disabled with the shipped defaults. An application supplies the MAC, board
 wiring, clock and PHY declaration. See [software admission](variants.md#software-admission)
 for exact profiles and the [ESP-IDF guide](esp-idf.md) for board requirements
@@ -97,11 +98,12 @@ tests, wire-protocol decoding and runner artifact verdicts. If discovery omits
 a suite or an individual method, the checker names the missing tests and exits
 with an error.
 
-On Windows, link the archive's board-disabled ESP32-P4 example using the same
-checker and the pinned side-by-side SDK. Choose an existing short work parent.
+On Windows, link the archive's board-disabled `dp8382x_basic` for ESP32-P4
+and ESP32-S31 using the same checker and the pinned side-by-side SDK.
+Choose an existing short work parent.
 
 ```powershell
-python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build
+python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir C:\esp\build\dp-ac
 ```
 
 If activation reports that esp-clangd has no installed versions, the checker
@@ -110,7 +112,7 @@ SHA-256 before extracting a private copy in the caller's temporary directory.
 Use a temporary directory outside `C:\esp` for the tool because the launcher
 removes that prefix from its process `PATH`. Choose a directory where the shell
 can execute the extracted tool. For a checkout outside `C:\esp`, run the
-following in a new PowerShell session. The P4 build still uses the short work
+following in a new PowerShell session. Both builds still use the short work
 directory under `C:\esp`.
 
 ```powershell
@@ -119,7 +121,7 @@ $pkgTemp = (New-Item -ItemType Directory -Force build/package-tool-temp).FullNam
 $env:TMPDIR = $pkgTemp
 $env:TEMP = $pkgTemp
 $env:TMP = $pkgTemp
-python tools/check_package.py build/DP8382x.tar.gz --sdk --windows-clangd-archive $clangd --work-dir C:\esp\build
+python tools/check_package.py build/DP8382x.tar.gz --sdk --windows-clangd-archive $clangd --work-dir C:\esp\build\dp-ac
 ```
 
 On Linux, set `IDF_PATH` to the absolute path of the installed ESP-IDF v6.1.1
@@ -130,23 +132,28 @@ checkout, activate it in the build shell and use an external work directory.
 python tools/check_package.py build/DP8382x.tar.gz --sdk --work-dir /tmp
 ```
 
-Windows invokes the exported `scripts\idf.cmd`. Linux invokes the selected
+By default `--sdk` builds both targets. Supply `--target esp32p4` or
+`--target esp32s31` to check just one, as each hosted firmware job does.
+The targets have separate, newly created build directories and each writes its
+own `sdkconfig` there. Windows invokes the exported `scripts\idf.cmd`. Linux invokes the selected
 checkout's `tools/idf.py` with its activated virtual environment's Python.
 Before running either launcher, the checker verifies the checkout root and
 full SDK commit. The tracked SDK files must match that commit, including the
 revisions and tracked files of initialized submodules. Untracked files are
 outside this comparison. The basic example configures with the component manager disabled.
-The checker verifies the SDK checkout, target, extracted project, configuration
-file and build directory in the generated project description. The component
+The checker verifies the SDK checkout, target, extracted project name and path,
+configuration file and build directory in the generated project description.
+It checks the target in `sdkconfig` independently, along with USB Serial/JTAG
+as the only console, the closed board gate and P4 minimum revision 3.0. The component
 list must include the extracted library and basic application's main component.
 Every other component must come from the pinned SDK. The compilation database
 must include every library source, the example's main, CLI and shared pump,
-and exactly the UART0 or USB Serial/JTAG backend selected by `sdkconfig`.
+and only the selected USB Serial/JTAG backend.
 Each entry must compile an archived source, an SDK source or a generated build
 source from a working directory inside the temporary build. The checker prints
 the project and component paths before removing that tree.
-For the default unsigned build, it checks the P4
-image header, the basic application's descriptor, the declared segment lengths
+For the default unsigned build, it checks the image header including chip ID
+(P4 18, S31 32), the basic application's descriptor, the declared segment lengths
 and the ROM checksum over their payloads. It verifies the SHA-256 trailer over
 the image through the checksum byte. The descriptor must contain the SHA-256 of the
 linked 32-bit RISC-V executable. The receipt records the closed board gate,

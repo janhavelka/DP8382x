@@ -58,6 +58,17 @@ def session(**fields):
 
 
 class DecoderTests(unittest.TestCase):
+    def test_board_profile_is_separate_from_target_and_backend(self):
+        for target, profile in (("esp32p4", "p4x"), ("esp32s31", "s31")):
+            for backend in ("dp8382x_basic", "dp8382x_owner"):
+                declaration = dict(target=target, backend=backend, board_profile=profile)
+                expected = {**EXPECT, **declaration}
+                self.assertEqual(identity(session(**declaration), expected)["board_profile"], profile)
+                with self.assertRaisesRegex(ProtocolError, "board_profile"):
+                    identity(session(target=target, backend=backend), expected)
+        with self.assertRaisesRegex(ProtocolError, "board profile"):
+            session(target="esp32p4", board_profile="s31")
+
     def test_p22_rmii_clock_role_requires_matching_wiring_and_identity(self):
         board = {**EXPECT, "variant": "DP83822IF", "medium": "copper"}
         old = session(variant="DP83822IF", medium="copper")

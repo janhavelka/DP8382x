@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -315,20 +316,20 @@ class PackageChildTests(unittest.TestCase):
     def test_sdk_images_require_both_basic_application_outputs(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            binary = output / "dp8382x_p4_ethernet.bin"
-            elf = output / "dp8382x_p4_ethernet.elf"
+            binary = output / "dp8382x_basic.bin"
+            elf = output / "dp8382x_basic.elf"
             (output / "bootloader.bin").write_bytes(b"other image")
             for contents in (None, b""):
                 if contents is not None:
                     binary.write_bytes(contents)
                 with self.subTest(contents=contents), self.assertRaisesRegex(ValueError, "missing or empty"):
-                    package.check_sdk_images(output)
+                    package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
             binary.write_bytes(b"x")
             with self.assertRaises(FileNotFoundError):
-                package.check_sdk_images(output)
+                package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
             elf.write_bytes(b"\x7fELF")
             with self.assertRaisesRegex(ValueError, "RISC-V executable ELF"):
-                package.check_sdk_images(output)
+                package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
 
     def test_sdk_image_descriptor_and_trailer_bind_the_basic_elf(self):
         # Literal ELF32 identity and P4 image fields exercise the package
@@ -344,7 +345,7 @@ class PackageChildTests(unittest.TestCase):
         image[24:28] = (0x40090020).to_bytes(4, "little")  # First DROM segment of p69b-basic.
         image[28:32] = (69980).to_bytes(4, "little")
         image[32:36] = bytes.fromhex("32 54 cd ab")
-        image[80:112] = b"dp8382x_p4_ethernet".ljust(32, b"\0")
+        image[80:112] = b"dp8382x_basic".ljust(32, b"\0")
         image[176:208] = elf_hash.digest()
         checksum = 0xef
         for value in image[32:32 + 69980]:
@@ -353,12 +354,24 @@ class PackageChildTests(unittest.TestCase):
         packed = image + hashlib.sha256(image).digest()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
-            binary = output / "dp8382x_p4_ethernet.bin"
-            executable = output / "dp8382x_p4_ethernet.elf"
+            binary = output / "dp8382x_basic.bin"
+            executable = output / "dp8382x_basic.elf"
             executable.write_bytes(elf)
             binary.write_bytes(packed)
-            self.assertEqual(package.check_sdk_images(output),
+            self.assertEqual(package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic"),
                              (len(packed), hashlib.sha256(packed).hexdigest(), elf_hash.hexdigest()))
+            with self.assertRaisesRegex(ValueError, "esp32s31 application image header"):
+                package.check_sdk_images(output, "esp32s31", 32, "dp8382x_basic")
+            # A different chip ID in the header changes the trailer but leaves the
+            # segment checksum unchanged. Both files are individually valid.
+            s31 = bytearray(image)
+            s31[12] = 32
+            s31.extend(hashlib.sha256(s31).digest())
+            binary.write_bytes(s31)
+            self.assertEqual(package.check_sdk_images(output, "esp32s31", 32, "dp8382x_basic"),
+                             (len(s31), hashlib.sha256(s31).hexdigest(), elf_hash.hexdigest()))
+            with self.assertRaisesRegex(ValueError, "esp32p4 application image header"):
+                package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
             # A second segment contributes just its four data bytes to XOR.
             second_header = 32 + 69980
             two_segments = image[:second_header] + bytes.fromhex(
@@ -366,7 +379,8 @@ class PackageChildTests(unittest.TestCase):
             two_segments[1] = 2
             two_segments.extend(bytes(7) + bytes([checksum ^ 0x55]))
             binary.write_bytes(two_segments + hashlib.sha256(two_segments).digest())
-            self.assertEqual(package.check_sdk_images(output)[0], len(two_segments) + 32)
+            self.assertEqual(package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")[0],
+                             len(two_segments) + 32)
             for offset, error in (
                 (-1, "segment checksum"), (second_header + 8, "segment checksum"),
                 (second_header + 4, "segment length"), (second_header + 7, "segment length"),
@@ -375,7 +389,7 @@ class PackageChildTests(unittest.TestCase):
                 damaged[offset] ^= 1
                 with self.subTest(rehashed_offset=offset), self.assertRaisesRegex(ValueError, error):
                     binary.write_bytes(damaged + hashlib.sha256(damaged).digest())
-                    package.check_sdk_images(output)
+                    package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
             for name, payload, error in (
                 ("one byte", b"x", "header or first segment"),
                 ("short descriptor", image[:207], "header or first segment"),
@@ -384,7 +398,7 @@ class PackageChildTests(unittest.TestCase):
             ):
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, error):
                     binary.write_bytes(payload)
-                    package.check_sdk_images(output)
+                    package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
             for offset, error in (
                 (0, "header or first segment"), (12, "header or first segment"),
                 (23, "header or first segment"), (31, "header or first segment"),
@@ -395,13 +409,13 @@ class PackageChildTests(unittest.TestCase):
                 damaged[offset] ^= 1
                 with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, error):
                     binary.write_bytes(damaged)
-                    package.check_sdk_images(output)
+                    package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
             binary.write_bytes(packed)
             for contents, error in ((elf[:-1], "ELF SHA-256"), (elf + b"x", "ELF SHA-256"),
                                     (elf[:18] + b"\x3e" + elf[19:], "RISC-V executable ELF")):
                 executable.write_bytes(contents)
                 with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
-                    package.check_sdk_images(output)
+                    package.check_sdk_images(output, "esp32p4", 18, "dp8382x_basic")
 
     def test_sdk_description_must_identify_the_selected_sdk_and_extracted_project(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -410,25 +424,50 @@ class PackageChildTests(unittest.TestCase):
             root = work / "export"
             output = root / "p4-build"
             project = root / "examples/esp_idf/basic"
-            metadata = dict(target="esp32p4", idf_path=str(sdk), build_dir=str(output),
-                            project_path=str(project), config_file=str(project / "sdkconfig"),
+            metadata = dict(target="esp32p4", project_name="dp8382x_basic", idf_path=str(sdk),
+                            build_dir=str(output),
+                            project_path=str(project), config_file=str(output / "sdkconfig"),
                             build_component_paths=[str(project / "main"), str(sdk / "components/esp_eth"),
                                                    str(root), ""])
-            package.check_sdk_project(metadata, root, output, sdk)
+            expected = root, output, sdk, "esp32p4", "dp8382x_basic"
+            package.check_sdk_project(metadata, *expected)
+            with self.assertRaisesRegex(ValueError, "target"):
+                package.check_sdk_project({**metadata, "target": "esp32s31"}, *expected)
+            with self.assertRaisesRegex(ValueError, "config_file"):
+                package.check_sdk_project({**metadata, "config_file": str(project / "sdkconfig")}, *expected)
             for key in metadata:
                 for value in (None, "relative", str(work / "other")):
                     with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, key):
-                        package.check_sdk_project({**metadata, key: value}, root, output, sdk)
+                        package.check_sdk_project({**metadata, key: value}, *expected)
             for paths in ([], [str(work / "other")], [str(project)], [root.name], [None]):
                 with self.subTest(paths=paths), self.assertRaisesRegex(ValueError, "build_component_paths"):
-                    package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output, sdk)
+                    package.check_sdk_project({**metadata, "build_component_paths": paths}, *expected)
             valid = metadata["build_component_paths"][:-1]
             for extra in (str(package.ROOT), str(work / "sibling"), str(sdk / "../foreign"),
                           "relative", None, ""):
                 paths = [extra, *valid]
                 with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "build_component_paths"):
-                    package.check_sdk_project({**metadata, "build_component_paths": paths}, root, output, sdk)
-            package.check_sdk_project({**metadata, "build_component_paths": valid}, root, output, sdk)
+                    package.check_sdk_project({**metadata, "build_component_paths": paths}, *expected)
+            package.check_sdk_project({**metadata, "build_component_paths": valid}, *expected)
+
+    def test_sdk_config_requires_the_selected_board(self):
+        usb = ["CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y", "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y",
+               "# CONFIG_DP8382X_BOARD_READY is not set"]
+        p4 = ['CONFIG_IDF_TARGET="esp32p4"', "CONFIG_IDF_TARGET_ESP32P4=y",
+              "CONFIG_ESP32P4_REV_MIN_300=y", "CONFIG_ESP_REV_MIN_FULL=300", *usb]
+        s31 = ['CONFIG_IDF_TARGET="esp32s31"', "CONFIG_IDF_TARGET_ESP32S31=y", *usb]
+        for target, config, other in (("esp32p4", p4, s31), ("esp32s31", s31, p4)):
+            package.check_sdk_config(config, target)
+            for wrong in (other, [other[0], *config[1:]], [*config, other[1]], [*config, other[0]]):
+                with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "target"):
+                    package.check_sdk_config(wrong, target)
+            for line in config:
+                with self.subTest(missing=line), self.assertRaises(ValueError):
+                    package.check_sdk_config([item for item in config if item != line], target)
+            for extra in ("CONFIG_DP8382X_BOARD_READY=y", "CONFIG_ESP_CONSOLE_UART_DEFAULT=y",
+                          "CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y"):
+                with self.subTest(extra=extra), self.assertRaises(ValueError):
+                    package.check_sdk_config([*config, extra], target)
 
     def test_sdk_compile_database_requires_isolated_sources_and_build_directories(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -508,13 +547,13 @@ class PackageChildTests(unittest.TestCase):
             def child(label, *args, **kwargs):
                 if label == "Git rev-parse":
                     return f"{sdk}\n{package.SDK_REVISION}\n".encode()
-                if label in ("pinned ESP-IDF activation", "extracted ESP32-P4 link"):
+                if label in ("pinned ESP-IDF activation", "extracted esp32p4 link"):
                     bindir, original_path = env["PATH"].split(os.pathsep)
                     self.assertEqual(original_path, "isolated-tools")
                     self.assertTrue(Path(bindir).is_dir())
                     self.assertFalse(Path(bindir).is_relative_to(base / "esp"))
                     self.assertEqual(env["TMP"], str(package_work))
-                if label == "extracted ESP32-P4 link":
+                if label == "extracted esp32p4 link":
                     raise ValueError("fixture build failure")
                 return b""
 
@@ -527,6 +566,56 @@ class PackageChildTests(unittest.TestCase):
             unpack.assert_called_once()
             self.assertEqual(unpack.call_args.args[0], archive)
             self.assertFalse(unpack.call_args.args[1].exists())
+
+    def test_sdk_builds_have_private_directories_and_target_specific_expectations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            sdk, root = base / "idf", base / "export"
+            root.mkdir()
+            launcher = "windows_sdk_launcher" if os.name == "nt" else "posix_sdk_launcher"
+            expected = {"esp32p4": 18, "esp32s31": 32}
+
+            def child(label, command, *args, **kwargs):
+                if label == "Git rev-parse":
+                    return f"{sdk}\n{package.SDK_REVISION}\n".encode()
+                if command[-1] != "build":
+                    return b""
+                output = Path(command[command.index("-B") + 1])
+                target = output.name
+                self.assertIn(target, expected)
+                self.assertEqual(output.parent, base)
+                self.assertEqual(list(output.iterdir()), [])
+                self.assertIn(f"IDF_TARGET={target}", command)
+                config = output / "sdkconfig"
+                self.assertIn(f"SDKCONFIG={config.as_posix()}", command)
+                self.assertIn("DP8382X_OFFLINE_PACKAGE_CHECK=ON", command)
+                project = root / "examples/esp_idf/basic"
+                metadata = dict(target=target, project_name="dp8382x_basic", idf_path=str(sdk),
+                                build_dir=str(output), project_path=str(project), config_file=str(config),
+                                build_component_paths=[str(project / "main"), str(root)])
+                (output / "project_description.json").write_text(json.dumps(metadata), encoding="utf-8")
+                (output / "basic_identity").mkdir()
+                (output / "basic_identity/ExampleIdentity.h").write_text(
+                    '#pragma once\n#define EXAMPLE_GIT_COMMIT "unknown"\n#define EXAMPLE_GIT_TREE "unknown"\n',
+                    encoding="utf-8")
+                config.write_text(
+                    f'CONFIG_IDF_TARGET="{target}"\nCONFIG_IDF_TARGET_{target.upper()}=y\n'
+                    'CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y\nCONFIG_ESP_CONSOLE_SECONDARY_NONE=y\n'
+                    '# CONFIG_DP8382X_BOARD_READY is not set\n' +
+                    ('CONFIG_ESP32P4_REV_MIN_300=y\nCONFIG_ESP_REV_MIN_FULL=300\n' if target == "esp32p4" else ""),
+                    encoding="utf-8")
+                (output / "compile_commands.json").write_text("[]", encoding="utf-8")
+                return b""
+
+            with (patch.object(package, launcher, return_value=(sdk, ["idf"], {})),
+                  patch.object(package, "run_command", side_effect=child),
+                  patch.object(package, "check_sdk_compile_units", return_value=1) as units,
+                  patch.object(package, "check_sdk_images", return_value=(1, "bin", "elf")) as images,
+                  redirect_stdout(io.StringIO())):
+                package.sdk_consumer(root, {})
+            self.assertEqual(units.call_count, 2)
+            self.assertEqual([call.args for call in images.call_args_list], [
+                (base / target, target, chip, "dp8382x_basic") for target, chip in expected.items()])
 
     def test_posix_sdk_launcher_requires_activation_and_uses_its_own_driver(self):
         with tempfile.TemporaryDirectory() as directory:

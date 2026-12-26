@@ -35,6 +35,9 @@ BLOCK = tarfile.BLOCKSIZE
 ZERO_BLOCK = bytes(BLOCK)
 SDK_REVISION = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
 SDK_CHECKOUT = Path("C:/esp/v6.1.1/esp-idf")
+# ESP-IDF v6.1.1 bootloader_support/include/esp_app_format.h, esp_chip_id_t.
+SDK_CHIP_IDS = {"esp32p4": 18, "esp32s31": 32}
+SDK_PROJECT = "dp8382x_basic"
 # Win64 esp-clangd archive in tools/tools.json at SDK_REVISION.
 CLANGD_ARCHIVE_SIZE = 14144936
 CLANGD_ARCHIVE_SHA256 = "1a91c04bb570e0740eede529b20c98c2dd0be6750eb7d91a7226e19f3d88d490"
@@ -376,14 +379,17 @@ def portable_consumers(root: Path, work: Path) -> None:
     print("relocated find_package consumer: build and run PASS")
 
 
-def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path) -> None:
-    """Match the SDK-generated project description to the extracted P4 build."""
+def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path,
+                      target: str, project: str) -> None:
+    """Match the SDK-generated project description to this extracted build."""
     expected = {
         "idf_path": sdk, "project_path": root / "examples/esp_idf/basic",
-        "build_dir": output, "config_file": root / "examples/esp_idf/basic/sdkconfig",
+        "build_dir": output, "config_file": output / "sdkconfig",
     }
-    if not isinstance(description, dict) or description.get("target") != "esp32p4":
-        raise ValueError("configured SDK target differs from esp32p4")
+    if not isinstance(description, dict) or description.get("target") != target:
+        raise ValueError(f"configured SDK target differs from {target}")
+    if description.get("project_name") != project:
+        raise ValueError(f"configured SDK project_name differs from {project}")
     for key, path in expected.items():
         value = description.get(key)
         if not isinstance(value, str) or not Path(value).is_absolute() or Path(value).resolve() != path:
@@ -402,6 +408,27 @@ def check_sdk_project(description: dict, root: Path, output: Path, sdk: Path) ->
         components.add(component)
     if not {root, expected["project_path"] / "main"} <= components:
         raise ValueError("SDK build_component_paths omits the extracted component or basic application")
+
+
+def check_sdk_config(config: list[str], target: str) -> None:
+    """Check the generated settings separately from SDK project metadata."""
+    targets = [line for line in config if line.startswith("CONFIG_IDF_TARGET=")]
+    selected = [line for line in config if re.fullmatch(r"CONFIG_IDF_TARGET_ESP[0-9A-Z]+=y", line)]
+    if targets != [f'CONFIG_IDF_TARGET="{target}"'] or selected != [f"CONFIG_IDF_TARGET_{target.upper()}=y"]:
+        raise ValueError(f"sdkconfig target differs from {target}")
+    if ("# CONFIG_DP8382X_BOARD_READY is not set" not in config
+            or "CONFIG_DP8382X_BOARD_READY=y" in config):
+        raise ValueError(f"extracted {target} example did not keep its board gate closed")
+    if ("CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y" not in config
+            or "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y" not in config
+            or any(line in config for line in (
+                "CONFIG_ESP_CONSOLE_UART_DEFAULT=y", "CONFIG_ESP_CONSOLE_UART_CUSTOM=y",
+                "CONFIG_ESP_CONSOLE_USB_CDC=y", "CONFIG_ESP_CONSOLE_NONE=y",
+                "CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y"))):
+        raise ValueError(f"extracted {target} example requires USB Serial/JTAG as its only console")
+    if target == "esp32p4" and ("CONFIG_ESP32P4_REV_MIN_300=y" not in config
+                                or "CONFIG_ESP_REV_MIN_FULL=300" not in config):
+        raise ValueError("extracted esp32p4 example must support revision 3.0")
 
 
 def check_sdk_compile_units(database: list, files: dict[str, bytes], root: Path, output: Path, sdk: Path,
@@ -497,12 +524,12 @@ def windows_clangd_bin(archive: Path, work: Path, env: dict[str, str]) -> Path:
     return directory / "esp-clangd/bin"
 
 
-def check_sdk_images(output: Path) -> tuple[int, str, str]:
-    """Validate the unsigned P4 image and return BIN size, BIN SHA-256 and ELF SHA-256."""
-    binary = output / "dp8382x_p4_ethernet.bin"
+def check_sdk_images(output: Path, target: str, chip_id: int, project: str) -> tuple[int, str, str]:
+    """Validate the unsigned target image and return BIN size, BIN SHA-256 and ELF SHA-256."""
+    binary = output / f"{project}.bin"
     if not binary.is_file() or (size := binary.stat().st_size) == 0:
-        raise ValueError(f"missing or empty ESP32-P4 application image: {binary.name}")
-    with (output / "dp8382x_p4_ethernet.elf").open("rb") as elf:
+        raise ValueError(f"missing or empty {target} application image: {binary.name}")
+    with (output / f"{project}.elf").open("rb") as elf:
         header = elf.read(52)
         # ELF32, little-endian, current version, ET_EXEC, EM_RISCV.
         if (len(header) != 52 or header[:7] != b"\x7fELF\x01\x01\x01"
@@ -519,12 +546,12 @@ def check_sdk_images(output: Path) -> tuple[int, str, str]:
         desc = image.read(256)
         first_length = int.from_bytes(header[28:32], "little")
         if (len(desc) != 256 or header[0] != 0xe9 or not 1 <= header[1] <= 16
-                or header[12:14] != b"\x12\x00" or header[23] != 1
+                or int.from_bytes(header[12:14], "little") != chip_id or header[23] != 1
                 or not len(desc) <= first_length <= size - len(header) - 32):
-            raise ValueError("invalid ESP32-P4 application image header or first segment")
+            raise ValueError(f"invalid {target} application image header or first segment")
         if (int.from_bytes(desc[:4], "little") != 0xabcd5432
-                or desc[48:80].partition(b"\0")[0] != b"dp8382x_p4_ethernet"):
-            raise ValueError("image descriptor does not identify the basic application")
+                or desc[48:80].partition(b"\0")[0] != project.encode("ascii")):
+            raise ValueError(f"image descriptor does not identify {project}")
         if desc[144:176] != elf_digest.digest():
             raise ValueError("application image and ELF SHA-256 differ")
 
@@ -538,15 +565,15 @@ def check_sdk_images(output: Path) -> tuple[int, str, str]:
             if segment:
                 segment_header = image.read(8)
                 if len(segment_header) != 8:
-                    raise ValueError("truncated ESP32-P4 segment header")
+                    raise ValueError(f"truncated {target} segment header")
                 image_digest.update(segment_header)
                 remaining = int.from_bytes(segment_header[4:], "little")
             if remaining % 4 or remaining > size - image.tell() - 33:
-                raise ValueError("invalid ESP32-P4 segment length")
+                raise ValueError(f"invalid {target} segment length")
             while remaining:
                 block = image.read(min(65536, remaining))
                 if not block:
-                    raise ValueError("truncated ESP32-P4 segment payload")
+                    raise ValueError(f"truncated {target} segment payload")
                 image_digest.update(block)
                 checksum = reduce(xor, block, checksum)
                 remaining -= len(block)
@@ -555,20 +582,21 @@ def check_sdk_images(output: Path) -> tuple[int, str, str]:
         padding_size = 16 - image.tell() % 16
         padding = image.read(padding_size)
         if len(padding) != padding_size:
-            raise ValueError("truncated ESP32-P4 image checksum")
+            raise ValueError(f"truncated {target} image checksum")
         image_digest.update(padding)
         trailer = image.read(image_digest.digest_size + 1)
         if trailer != image_digest.digest():
-            raise ValueError("invalid ESP32-P4 application image SHA-256 trailer")
+            raise ValueError(f"invalid {target} application image SHA-256 trailer")
         if padding[-1] != checksum:
-            raise ValueError("invalid ESP32-P4 segment checksum")
+            raise ValueError(f"invalid {target} segment checksum")
         # The whole-file digest in the CI receipt also covers the verified trailer.
         image_digest.update(trailer)
     return size, image_digest.hexdigest(), elf_digest.hexdigest()
 
 
-def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | None = None) -> None:
-    """Verify SDK provenance before linking and validate the extracted P4 build."""
+def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | None = None,
+                 target: str | None = None) -> None:
+    """Verify SDK provenance once, then build each requested target separately."""
     git_executable = shutil.which("git")
     if not git_executable:
         raise ValueError("the pinned SDK check requires Git")
@@ -592,7 +620,6 @@ def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | Non
         git_executable, "--no-optional-locks", "-C", str(sdk), "diff", "--exit-code",
         "--name-status", "--ignore-submodules=untracked", "HEAD", "--",
     ], root, env, timeout=30)
-    build = "p4-build"
     with ExitStack() as cleanup:
         if clangd_archive is not None:
             # The Windows launcher drops PATH entries under C:\esp, including
@@ -601,27 +628,35 @@ def sdk_consumer(root: Path, files: dict[str, bytes], clangd_archive: Path | Non
             clangd = windows_clangd_bin(clangd_archive, Path(temporary).resolve(), env)
             env["PATH"] = str(clangd) + os.pathsep + env["PATH"]
         run_command("pinned ESP-IDF activation", command + ["--version"], root, env, timeout=45)
-        run_command("extracted ESP32-P4 link", command + [
-            "-C", "examples/esp_idf/basic", "-B", build, "--no-ccache",
-            "-D", "IDF_TARGET=esp32p4", "-D", "DP8382X_OFFLINE_PACKAGE_CHECK=ON", "build",
-        ], root, env, timeout=600)
-    output = root / build
+        for name in (SDK_CHIP_IDS if target is None else (target,)):
+            sdk_build(root, files, sdk, command, env, name, SDK_CHIP_IDS[name], SDK_PROJECT)
+
+
+def sdk_build(root: Path, files: dict[str, bytes], sdk: Path, command: list[str], env: dict[str, str],
+              target: str, chip_id: int, project: str) -> None:
+    """Link basic in a fresh directory and verify its generated inputs and outputs."""
+    output = root.parent / target
+    output.mkdir()
+    sdkconfig = output / "sdkconfig"
+    run_command(f"extracted {target} link", command + [
+        "-C", "examples/esp_idf/basic", "-B", output.as_posix(), "--no-ccache",
+        "-D", f"IDF_TARGET={target}", "-D", f"SDKCONFIG={sdkconfig.as_posix()}",
+        "-D", "DP8382X_OFFLINE_PACKAGE_CHECK=ON", "build",
+    ], root, env, timeout=600)
     description = json.loads((output / "project_description.json").read_text(encoding="utf-8"))
-    check_sdk_project(description, root, output, sdk)
+    check_sdk_project(description, root, output, sdk, target, project)
     identity = output / "basic_identity/ExampleIdentity.h"
     check_unknown_identity(identity)
-    sdkconfig = root / "examples/esp_idf/basic/sdkconfig"
     config = sdkconfig.read_text(encoding="utf-8").splitlines()
-    if "# CONFIG_DP8382X_BOARD_READY is not set" not in config:
-        raise ValueError("extracted ESP32-P4 example did not keep its board gate closed")
+    check_sdk_config(config, target)
     database = json.loads((output / "compile_commands.json").read_text(encoding="utf-8"))
     component_units = check_sdk_compile_units(database, files, root, output, sdk, config)
-    binary_size, binary_hash, elf_hash = check_sdk_images(output)
+    binary_size, binary_hash, elf_hash = check_sdk_images(output, target, chip_id, project)
     print(f"extracted project: {description['project_path']}")
     print(f"extracted component: {root}")
-    print(f"extracted ESP32-P4 link: PASS, SDK {revision}, {component_units} component units, "
-          f"CONFIG_DP8382X_BOARD_READY disabled, build exit 0, "
-          f"Git identity unknown / unknown, dp8382x_p4_ethernet.bin {binary_size} bytes, "
+    print(f"extracted {target} link: PASS, SDK {SDK_REVISION}, {component_units} component units, "
+          f"chip ID {chip_id}, USB Serial/JTAG only, CONFIG_DP8382X_BOARD_READY disabled, build exit 0, "
+          f"Git identity unknown / unknown, {project}.bin {binary_size} bytes, "
           f"BIN SHA256 {binary_hash}, ELF SHA256 {elf_hash}")
 
 
@@ -630,12 +665,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--consumers", action="store_true", help="build and run both portable consumers")
-    parser.add_argument("--sdk", action="store_true", help="link the extracted native ESP32-P4 example")
+    parser.add_argument("--sdk", action="store_true", help="link the extracted basic example for both targets")
+    parser.add_argument("--target", choices=SDK_CHIP_IDS, help="limit --sdk to one target")
     parser.add_argument("--windows-clangd-archive", type=Path, metavar="TAR.XZ",
                         help="use the pinned Win64 esp-clangd download for isolated SDK activation")
     parser.add_argument("--work-dir", type=Path, default=ROOT / "build",
                         help="existing parent for the private temporary tree (keep short for ESP-IDF)")
     args = parser.parse_args()
+    if args.target is not None and not args.sdk:
+        parser.error("--target requires --sdk")
     if args.windows_clangd_archive is not None and (not args.sdk or os.name != "nt"):
         parser.error("--windows-clangd-archive requires --sdk on Windows")
     try:
@@ -655,7 +693,7 @@ def main() -> int:
                 if args.consumers:
                     portable_consumers(root, work)
                 if args.sdk:
-                    sdk_consumer(root, files, args.windows_clangd_archive)
+                    sdk_consumer(root, files, args.windows_clangd_archive, args.target)
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.exit(1, f"package check failed: {error}\n")
     return 0
