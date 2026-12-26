@@ -140,7 +140,7 @@ endfunction()
 function(add_board_examples chip suffix)
   string(TOUPPER "${chip}" chip_upper)
   set(example_source "${host}/example.cpp")
-  set(example_defines CONFIG_ETH_USE_ESP32_EMAC=1 CONFIG_IDF_TARGET_${chip_upper}=1
+  set(example_defines CONFIG_ETH_USE_ESP32_EMAC=1 CONFIG_IDF_TARGET_${chip_upper}=1 CONFIG_IDF_TARGET="${chip}"
       CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=1 CONFIG_ESP_CONSOLE_SECONDARY_NONE=1)
   set(example_includes
       "${sdk}/components/esp_driver_gpio/include"

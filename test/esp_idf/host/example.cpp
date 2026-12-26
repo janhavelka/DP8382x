@@ -961,6 +961,7 @@ struct ConsoleSink {
 void attachTestConsole() {
     Identity identity;
     identity.boot = 47;
+    identity.target = CONFIG_IDF_TARGET;
     identity.variant = Board::PHY_VARIANT;
     identity.backend = "dp8382x_basic";
     identity.console = Board::CONSOLE;
@@ -1044,7 +1045,11 @@ void cliNetwork() {
     ConsoleSink sink;
     auto before = mac->frames.size();
     sink.command("session network\n");
-    assert(sink.output.find("backend=dp8382x_basic") != std::string::npos);
+#if CONFIG_IDF_TARGET_ESP32P4
+    assert(sink.output.find("target=esp32p4 backend=dp8382x_basic ") != std::string::npos);
+#else
+    assert(sink.output.find("target=esp32s31 backend=dp8382x_basic ") != std::string::npos);
+#endif
     assert(sink.output.find("console=usb-serial-jtag baud=0") != std::string::npos);
     assert(sink.output.find(std::string("board_profile=") + Board::NAME + " port_mirror=mirrored") != std::string::npos);
     sink.command("cached settings\n");

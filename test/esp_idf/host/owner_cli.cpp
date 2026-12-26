@@ -75,6 +75,7 @@ void integration() {
     Host::reset();
     Cli::Identity identity;
     identity.boot = 47;
+    identity.target = CONFIG_IDF_TARGET;
     identity.variant = Board::PHY_VARIANT;
     identity.backend = "dp8382x_owner";
     identity.console = Board::CONSOLE;
@@ -89,7 +90,11 @@ void integration() {
     Transcript transcript;
     transcript.tick();
     transcript.command("session owner\n", "cmd=session", "OK");
-    assert(transcript.bytes.find("backend=dp8382x_owner") != std::string::npos);
+#if CONFIG_IDF_TARGET_ESP32P4
+    assert(transcript.bytes.find("target=esp32p4 backend=dp8382x_owner ") != std::string::npos);
+#else
+    assert(transcript.bytes.find("target=esp32s31 backend=dp8382x_owner ") != std::string::npos);
+#endif
     assert(transcript.bytes.find("console=usb-serial-jtag baud=0") != std::string::npos);
     assert(transcript.bytes.find(std::string("board_profile=") + Board::NAME + " port_mirror=mirrored") != std::string::npos);
     assert(owner.snapshot().phase == OwnerPhase::READY);

@@ -50,6 +50,8 @@ a modified `driver/gpio.h` and invalid console configurations. The
 `board_config` and `first_mirror` cases
 on each target verify literal pin assignments, reject conflicting fields
 and trace CR3 through the first configuration and its verified readback.
+The basic and owner CLI tests check the session target, backend, board
+profile, USB console and mirrored port together for each target.
 The owner CLI and each console backend have separate executables.
 `ctest --test-dir build/pinned-idf -R "^native_(uart|usb)_" --output-on-failure --no-tests=error`
 runs the shared pump with simulated task, logging and driver calls. Both
