@@ -13,7 +13,7 @@ order and excludes prompts 81–83, accepted before the migration.
 | [82](82-esp32-s31-rmii.md) | The adapter supports ESP32-S31 over RMII and links there | 81 | Done |
 | [83](83-port-mirror.md) | The driver enforces a board's port mirror and detects its loss | Nothing | Done |
 | [84](84-usb-console.md) | The example console also runs on USB Serial/JTAG | 81 | Done |
-| [85](85-board-profiles.md) | Both examples, the link fixture and the test runner fit the current P4X and S31 boards | 82, 83, 84 | Open |
+| [85](85-board-profiles.md) | Both examples, the link fixture and the test runner fit the current P4X and S31 boards | 82, 83, 84 | Done |
 | [86](86-consumer-handoff.md) | Consumers get a source list, open hardware cases and a commit to pin | 81, 82, 83, 84, 85 | Open |
 
 The [SDK update](https://github.com/janhavelka/DP8382x/actions/runs/51825465900),
