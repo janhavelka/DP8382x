@@ -22,6 +22,7 @@ struct Faults {
     esp_err_t eventLoopCreate{ESP_OK};
     esp_err_t eventLoopDelete{ESP_OK};
     bool nullNetif{false};
+    uint16_t seedCr3{0};
     bool nullMac{false};
     esp_err_t gpioLevel{ESP_OK};
     esp_err_t resetRelease{ESP_OK};
@@ -74,15 +75,18 @@ esp_eth_mac_t* esp_eth_mac_new_esp32(const eth_esp32_emac_config_t*, const eth_m
     Host::state().calls.emplace_back("mac.new");
     if (faults.nullMac) return nullptr;
     mac = std::make_unique<Host::InstrumentedMac>();
+    mac->registers[0x0B] = faults.seedCr3;
     if (faults.macErrorOperation) mac->errors[faults.macErrorOperation] = faults.macError;
     return &mac->native;
 }
-esp_err_t gpio_set_level(gpio_num_t, uint32_t level) {
+esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level) {
+    assert(pin == Board::RESET_N);
     Host::state().calls.emplace_back("gpio.level");
     if (level == 1 && faults.resetRelease != ESP_OK) return faults.resetRelease;
     return faults.gpioLevel;
 }
-esp_err_t gpio_set_direction(gpio_num_t, gpio_mode_t) {
+esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t) {
+    assert(pin == Board::RESET_N);
     Host::state().calls.emplace_back("gpio.direction");
     return faults.gpioDirection;
 }
@@ -91,16 +95,52 @@ esp_err_t gpio_set_direction(gpio_num_t, gpio_mode_t) {
 namespace {
 void boardConfig() {
     eth_esp32_emac_config_t config = ETH_ESP32_EMAC_DEFAULT_CONFIG();
+    assert(!Board::valid(config));
+    // Poison even the matching SDK defaults, particularly P4 clock input 50.
+    config.interface = EMAC_DATA_INTERFACE_MII;
+    config.smi_gpio = {-1, -1};
+    config.clock_config = {.rmii = {EMAC_CLK_OUT, -1}};
+    config.emac_dataif_gpio = {.rmii = {-1, -1, -1, -1, -1, -1}};
     Board::apply(config);
     assert(Board::valid(config));
-    assert(config.smi_gpio.mdc_num == 40 && config.smi_gpio.mdio_num == 39);
-    assert(config.clock_config.rmii.clock_mode == EMAC_CLK_EXT_IN);
-    assert(config.clock_config.rmii.clock_gpio == 44);
+    assert(config.interface == EMAC_DATA_INTERFACE_RMII && config.clock_config.rmii.clock_mode == EMAC_CLK_EXT_IN);
+    const auto& data = config.emac_dataif_gpio.rmii;
+#if CONFIG_IDF_TARGET_ESP32P4
+    static_assert(!Board::FITTED_REVISION_CONFIRMED);
+    assert(std::string_view(Board::NAME) == "p4x");
+    assert(config.smi_gpio.mdc_num == 54 && config.smi_gpio.mdio_num == 0);
+    assert(config.clock_config.rmii.clock_gpio == 50 && config.dma_burst_len == ETH_DMA_BURST_LEN_32);
+    assert(data.tx_en_num == 49 && data.txd0_num == 41 && data.txd1_num == 42);
+    assert(data.crs_dv_num == 51 && data.rxd0_num == 52 && data.rxd1_num == 53);
+    assert(Board::RESET_N == 39 && Board::PHY_INT_N == 48);
+    auto obsolete = config;
+    obsolete.smi_gpio = {40, 39};
+    obsolete.clock_config.rmii.clock_gpio = 44;
+    assert(!Board::valid(obsolete, 54, 48));
+#else
+    assert(std::string_view(Board::NAME) == "s31");
+    assert(config.smi_gpio.mdc_num == 4 && config.smi_gpio.mdio_num == 10);
+    assert(config.clock_config.rmii.clock_gpio == 13 && config.dma_burst_len == ETH_DMA_BURST_LEN_16);
+    assert(data.tx_en_num == 12 && data.txd0_num == 8 && data.txd1_num == 9);
+    assert(data.crs_dv_num == 15 && data.rxd0_num == 19 && data.rxd1_num == 18);
+    assert(Board::RESET_N == 5 && Board::PHY_INT_N == 1);
+    auto obsolete = config;
+    obsolete.smi_gpio.mdc_num = 11; // Would drive card detect and PHY_INT_N.
+    assert(!Board::valid(obsolete, 1, 4));
+    auto mixed = config;
+    mixed.clock_config.rmii.clock_gpio = 43; // Legal SDK set 2 input.
+    assert(!Board::valid(mixed));
+#endif
+    assert(!Board::valid(config, Board::MDIO));
+    assert(!Board::valid(config, Board::RESET_N, Board::RESET_N));
+    assert(!Board::valid(config, -1) && !Board::valid(config, Board::RESET_N, -1));
     const auto rejects = [&](auto change) {
         auto wrong = config;
         change(wrong);
         assert(!Board::valid(wrong));
     };
+    rejects([](auto& c) { std::swap(c.emac_dataif_gpio.rmii.rxd0_num, c.emac_dataif_gpio.rmii.rxd1_num); });
+    rejects([](auto& c) { c.smi_gpio.mdio_num = c.smi_gpio.mdc_num; });
     rejects([](auto& c) { c.smi_gpio.mdc_num = -1; });
     rejects([](auto& c) { c.smi_gpio.mdio_num = -1; });
     rejects([](auto& c) { c.interface = EMAC_DATA_INTERFACE_MII; });
@@ -112,6 +152,51 @@ void boardConfig() {
     rejects([](auto& c) { c.emac_dataif_gpio.rmii.crs_dv_num = -1; });
     rejects([](auto& c) { c.emac_dataif_gpio.rmii.rxd0_num = -1; });
     rejects([](auto& c) { c.emac_dataif_gpio.rmii.rxd1_num = -1; });
+
+    Config phy{};
+    phy.variant = Variant::DP83826E;
+    phy.requiredMode = OperatingMode::BASIC;
+    phy.medium = Medium::FIBER;
+    phy.interface = MacInterface::MII;
+    phy.phyAddress = 1;
+    phy.portMirror = PortMirror::NORMAL;
+    Board::apply(phy);
+    assert(Board::valid(phy) && phy.variant == Variant::DP83826I && phy.requiredMode == OperatingMode::ENHANCED);
+    assert(phy.medium == Medium::COPPER && phy.interface == MacInterface::RMII);
+    assert(phy.phyAddress == 0 && phy.portMirror == PortMirror::MIRRORED);
+    const auto rejectPhy = [&](auto field, auto value) {
+        auto wrong = phy;
+        wrong.*field = value;
+        assert(!Board::valid(wrong));
+    };
+    rejectPhy(&Config::variant, Variant::DP83826E);
+    rejectPhy(&Config::requiredMode, OperatingMode::BASIC);
+    rejectPhy(&Config::medium, Medium::FIBER);
+    rejectPhy(&Config::interface, MacInterface::MII);
+    rejectPhy(&Config::phyAddress, 1);
+    rejectPhy(&Config::portMirror, PortMirror::NORMAL);
+    rejectPhy(&Config::portMirror, PortMirror::UNSPECIFIED);
+}
+
+void firstMirror() {
+    Host::reset();
+    faults.seedCr3 = 0xA50D;
+    assert(initialize());
+    bool wrote = false, verified = false;
+    for (const auto& frame : mac->frames) {
+        if (frame.reg != 0x0B) continue;
+        assert(frame.address == 0);
+        if (frame.write) {
+            assert(!wrote && frame.value == 0xA56D);
+            wrote = true;
+        } else if (wrote) {
+            assert(frame.value == 0xA56D);
+            verified = true;
+        } else assert(frame.value == 0xA50D);
+    }
+    SettingsSnapshot settings;
+    assert(wrote && verified && app.phy->settingsSnapshot(settings).ok());
+    assert(settings.trust == ConfigurationTrust::VERIFIED && settings.cr3Valid && settings.rawCr3 == 0xA56D);
 }
 void gateClosed() {
     Host::reset();
@@ -428,6 +513,7 @@ OperationToken runningConfigure() {
     OperationToken token{};
     LinkSettings settings{};
     settings.advertisement.technologyMask = LINK_100_FULL;
+    Board::applyMirror(settings);
     const Status status = app.phy->startConfigure(settings, operationBudget(), token);
     assert(status.inProgress());
     return token;
@@ -567,7 +653,7 @@ unsigned callCount(const char* name) {
 void lostEventRetry() {
     Host::reset();
     assert(initialize());
-    // One CONNECTED post fails after the P4 MAC accepted UP; the owner's
+    // One CONNECTED post fails after the MAC accepted UP; the owner's
     // event-only retry must deliver it once, without replaying MAC UP.
     linkUpWhileRunning();
     Host::state().eventErrorId = ETHERNET_EVENT_CONNECTED;
@@ -876,9 +962,9 @@ void attachTestConsole() {
     Identity identity;
     identity.boot = 47;
     identity.variant = Board::PHY_VARIANT;
-    identity.backend = "p4-basic-host";
-    identity.console = "uart0";
-    identity.baud = 115200U;
+    identity.backend = "dp8382x_basic";
+    identity.console = Board::CONSOLE;
+    identity.baud = 0;
     assert(attachConsole(identity));
     assert(Host::state().calls.empty());
     assert(initialize());
@@ -958,7 +1044,9 @@ void cliNetwork() {
     ConsoleSink sink;
     auto before = mac->frames.size();
     sink.command("session network\n");
-    assert(sink.output.find("console=uart0 baud=115200") != std::string::npos);
+    assert(sink.output.find("backend=dp8382x_basic") != std::string::npos);
+    assert(sink.output.find("console=usb-serial-jtag baud=0") != std::string::npos);
+    assert(sink.output.find(std::string("board_profile=") + Board::NAME + " port_mirror=mirrored") != std::string::npos);
     sink.command("cached settings\n");
     sink.terminal("cmd=cached.settings", "OK");
     sink.command("registers bmcr 0x1000 0\n");
@@ -969,6 +1057,9 @@ void cliNetwork() {
     assert(app.cliMaintenance && !app.traffic && app.manualControl);
 
     sink.command("configuration apply forced 10 half mdi 1\n");
+    sink.terminal("cmd=configuration.apply", "INVALID_CONFIG");
+    assert(mac->frames.size() == before);
+    sink.command("configuration apply forced 10 half mdi 3\n");
     sink.terminal("cmd=configuration.apply", "OK");
     SdkStateSnapshot sdk;
     assert(app.phy->sdkStateSnapshot(sdk).ok() && sdk.reconciled && sdk.cacheValid);
@@ -983,7 +1074,7 @@ void cliNetwork() {
     assert(!app.traffic && mac->frames.size() == before + 2);
     sink.command("connection initialize none\n");
     sink.terminal("cmd=connection.initialize", "OK");
-    sink.command("configuration apply an 8 none auto 1\n");
+    sink.command("configuration apply an 8 none auto 3\n");
     sink.terminal("cmd=configuration.apply", "OK");
     assert(app.phy->sdkStateSnapshot(sdk).ok() && sdk.reconciled && sdk.cachedAutoNegotiation);
     sink.command("application start\n");
@@ -1103,6 +1194,7 @@ int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const std::string suite = argv[1];
     if (suite == "board_config") boardConfig();
+    else if (suite == "first_mirror") firstMirror();
     else if (suite == "gate_closed") gateClosed();
     else if (suite == "shared_loop") sharedLoop();
     else if (suite == "cleanup_failure") cleanupFailure();

@@ -17,6 +17,9 @@
 #endif
 
 namespace Board {
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+constexpr char CONSOLE[] = "usb-serial-jtag";
+#endif
 // PHY_INT_N is PWRDN at reset. Reserve it for input only and leave it untouched.
 #if CONFIG_IDF_TARGET_ESP32P4
 constexpr char NAME[] = "p4x";

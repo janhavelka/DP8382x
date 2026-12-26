@@ -29,6 +29,19 @@ def main():
     if b"The SDK host fixtures require active assertions" not in messages:
         raise SystemExit(f"Missing SDK host assertion diagnostic: {messages!r}")
 
+    # Exercise board policy with the actual application preprocessor inputs.
+    # Neither a closed board gate nor conflicting enabled symbols may let
+    # UART logging or a second console through.
+    for flags in (("-UCONFIG_ESP_CONSOLE_USB_SERIAL_JTAG", "-DCONFIG_ESP_CONSOLE_UART_DEFAULT=1"),
+                  ("-UCONFIG_ESP_CONSOLE_SECONDARY_NONE",),
+                  ("-DCONFIG_ESP_CONSOLE_UART=1",),
+                  ("-DCONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=1",)):
+        invalid = command + ["--supervised", *(f"--option={flag}" for flag in flags)]
+        messages = run_command("invalid board console", invalid, Path.cwd(),
+                               timeout=10, output_limit=65536, expected_exit=1, stderr_only=True)
+        if b"Board profiles require primary USB Serial/JTAG and no secondary console" not in messages:
+            raise SystemExit(f"Missing board console diagnostic for {flags}: {messages!r}")
+
     # Git reads the original commit and blobs. The compiler and working-file
     # hasher see only independent copies of the selected SDK inputs.
     git_dir = command_text("SDK Git directory", ["git", "-C", str(sdk), "rev-parse",

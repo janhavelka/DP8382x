@@ -28,18 +28,18 @@ retains a DP83826E declaration through the same BASIC/ENHANCED identity and
 configuration paths used by DP83826I. The adapter link fixture defaults to E and accepts a build-time A declaration.
 AI/AE use the same factory, serialized feature dispatch and board owner.
 On an accepted revision-4 device the native CLI can run the A procedures
-under their individual maintenance and board grants. The stock P4 examples
+under their individual maintenance and board grants. The stock examples
 supply no feature attestation. Dedicated pin 30/29 grants and the MII CRS
 release are required for the corresponding alternate outputs.
 If an A link poll observes an active BMCR reset, the owner records the loss
 of configuration trust, withdraws any published UP and requires stop. The
 previous link sample stays cached as stale until initialization and refresh.
-Both P4 applications declare DP83826I. [Identity policy](identity.md)
+Both applications declare DP83826I. [Identity policy](identity.md)
 
-## P4 ordinary Ethernet application
+## Ordinary Ethernet application
 
 The [basic example](../examples/esp_idf/basic/README.md) is a complete native
-ESP32-P4 image with explicit board RMII pins, PHY address 0 as a declared strap
+ESP32-P4 or ESP32-S31 image with explicit board RMII pins, PHY address 0 as a declared strap
 input, application-owned reset/readiness, one `Phy` owner, `esp_netif` DHCP,
 bounded callback facts and a finite stop/start cycle. Build it with:
 
@@ -47,10 +47,12 @@ bounded callback facts and a finite stop/start cycle. Build it with:
 scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p40 -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-p40/sdkconfig build
 ```
 
-The board gate defaults to `DP8382X_BOARD_READY=n`. Both examples use an
-older P4 pin map. Keep them disabled on
-the current P4X board, where GPIO39 is reset and GPIO54 is MDC. Confirm
-supply and reset conditions independently before any board operation.
+The board gate defaults to `DP8382X_BOARD_READY=n`. Both examples
+select a [P4X or S31 profile](board-profiles.md), including mirrored
+copper and primary USB Serial/JTAG. Use a separate output directory
+and `SDKCONFIG` for `IDF_TARGET=esp32s31`. Confirm the fitted revision,
+supplies, straps, reset and clocks before enabling either board.
+S31 uses a locally administered Ethernet MAC address by default.
 The example README describes the fixture gate. Physical link, DHCP and
 peer operation remain unmeasured.
 The example's Git/dirty identity is refreshed in its build directory; an
@@ -119,11 +121,11 @@ the pin changes.
 
 ## Pinned EMAC decisions by target
 
-The RMII link builds cover DP83826I, DP83825I and DP83822I on copper and
+The RMII link builds cover DP83826E, DP83826I, DP83825I and DP83822I on copper and
 DP83822IF on 100BASE-FX. Both targets take the 50 MHz clock from the PHY.
 RMII timing and levels, clock margin, sustained traffic and MAC behavior
-when PHY reset stops that clock remain unmeasured on both. The examples
-still build only for P4. [Fixture inputs](../test/esp_idf/adapter_link/README.md)
+when PHY reset stops that clock remain unmeasured on both. Both examples
+use these target-specific RMII profiles. [Fixture inputs](../test/esp_idf/adapter_link/README.md)
 
 | Decision for ESP-IDF v6.1.1 at `051e4c4e` | ESP32-P4 | ESP32-S31 |
 | --- | --- | --- |
@@ -187,7 +189,7 @@ stopped native owner and shares the core collector with framework polling.
 Watch copies cached link evidence. The application provides a release hook for
 CLI end and independent external disposition for abandon. The release hook owns
 SDK stop and fencing and preserves storage still reachable by callbacks. Both
-P4 examples run the processor on the application task. The UART0 or USB Serial/JTAG pump and the
+examples run the processor on the application task. The USB Serial/JTAG pump and the
 ESP log V1 hook exchange bounded bytes or lines, independently of SDK and PHY
 gates. [Console service](cli.md#console-service)
 
@@ -870,11 +872,10 @@ The compiler-derived selected dependency closure is recorded in
 [sdk-files.json](../test/esp_idf/host/sdk-files.json). Configuration and builds
 run [verify_sdk.py](../test/esp_idf/host/verify_sdk.py), checking the SDK revision,
 canonical Git blob contents and the exact set of selected source/header files.
-The [basic example manifest](../test/esp_idf/host/example-sdk-files.json)
-pins the 37 SDK headers selected when the host test compiles the P4 basic
-application. Twelve are specific to this closure relative to the driver
-manifest. The `example_sdk_header_drift` test changes a disposable copy of
-the GPIO header and requires the verifier to identify that path.
+The [P4](../test/esp_idf/host/example-sdk-files.json) and
+[S31](../test/esp_idf/host/example_s31-sdk-files.json) example manifests
+pin 37 headers each. The two drift tests check a clean copy, introduce
+an undeclared dependency and change the GPIO header in an isolated tree.
 Only Windows CRLF checkout normalization is accepted. Fakes model the pinned
 unarmed timer-stop INVALID_STATE and scheduled RX pause before application entry.
 Raw and netif/glue handoffs are separate cases. These tests prove modeled
@@ -890,7 +891,7 @@ under the same gate that protects framework observations. The synchronous
 callback receives cached link, settings and health, the running MAC's agreement
 with the observed link, and the current esp_timer time. Gate contention returns
 BUSY before the callback. Rendering can use the application's passive snapshot.
-The P4 raw owner submits at most one frame under the
+The raw owner submits at most one frame under the
 [pinned EMAC conditions](#pinned-emac-decisions-by-target) that also apply to S31. It keeps the SDK buffer borrow,
 session check and MAC publication synchronized. The
 [frame lifetime table](ethercat-integration.md#frame-ownership-on-the-pinned-p4-driver)

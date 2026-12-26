@@ -1,6 +1,6 @@
-# ESP32-P4 ordinary Ethernet example
+# Ordinary Ethernet on ESP32-P4X and ESP32-S31
 
-This is a native ESP-IDF v6.1.1 application using the real ESP32-P4 MAC, the
+This is a native ESP-IDF v6.1.1 application using the target EMAC, the
 DP8382x native PHY owner and `esp_netif` DHCP. It starts with a 100/full-only
 advertisement, reports the resolved link separately from DHCP, and makes one
 explicit stop/start cycle. The default cycle runs for 10 seconds, stops for
@@ -11,23 +11,16 @@ input, FieldCore service or Internet connection.
 
 ## Board gate and wiring
 
-The saved `ESP32P4X-EasyEDA-PCB` netlist at revision
-`ee16c0ed32356cd87e8efec2d6fd5aa5988d2096`,
-`current/2026-11-04g-i2c-finish/final/erc-and-netlist.json`, agrees with the
-2026-10-27 allocation table: MDC 40, MDIO 39, 50 MHz RMII REF_CLK input 44,
-TX_EN 49, TXD0 41, TXD1 42, CRS_DV 51, RXD0 52, RXD1 53 and RESET_N 54.
-P4 IO_MUX restricts these data/clock pads. The PHY receives a 25 MHz oscillator;
-the selected PHY address **0 is an expected strap value**, not a readback.
-`BoardConfig.h` sets every relevant SDK field and validates them at startup.
-The `1000 ms` link poll is application policy, not a PHY timing guarantee.
+The [shared board profile](../../../docs/board-profiles.md) selects the
+RMII pins and external 50 MHz input, reset, DP83826I in ENHANCED mode,
+address 0 and mirrored routing. `BoardConfig.h` explicitly replaces the
+SDK pin and clock defaults and validates the mapping. The first copper
+configuration sets and verifies CR3 mask `0x0060`. Keep both swaps in
+maintenance profiles too. The 1000 ms poll is application policy.
 
-**The board gate is closed.** The November 16 netlist differs from the
-example on REF_CLK, MDC, MDIO and RESET_N, and uses mirrored MDI pairs.
-Match the image to the assembled revision before enabling it. The saved netlist's
-`3V3` net shows only L1.2 and L3.1, with no demonstrated supply source for the
-PHY input. Resolve and measure that rail, then recheck the final board netlist,
-address straps, 25/50 MHz clocks, R21/C24 reset pulse, all power rails and the
-PHY's electrical limits. The 1 ms requested reset assertion does not prove the
+**The board gate is closed.** Confirm the fitted chip revision, actual
+power path and rails, strap levels, address, mirror, 25/50 MHz clocks and
+R21/C24 reset waveform. The 1 ms requested reset assertion does not prove the
 actual RC waveform. The native owner budgets 1 ms for each GPIO callback
 by default, separately from the required low pulse. Qualify both on the board.
 `Phy::prepareBoard` enforces the 2 ms post-release and
@@ -47,28 +40,14 @@ board owner may use `menuconfig` to enable the gate in a local ignored
 
 ## Build and gated physical use
 
-Keep default UART0 images off P4X even with the board gate closed.
-GPIO37 and GPIO38 carry I2C there. See [USB builds](../README.md#console-selection).
-Build the default image from the repository root on Windows.
+Use the [build commands](../README.md) with a fresh configuration for
+each target. Confirm `dp8382x_basic`, the selected board and USB Serial/JTAG.
+On S31 the default Ethernet MAC address is locally administered. Check
+its uniqueness and confirm that the attached netif uses the same address.
 
-```bat
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig build
-```
-
-For future physical use, keep the same build directory and `SDKCONFIG` for
-configuration, rebuild and deployment. Use the commands below only for an
-authorized UART0 fixture after resolving the board gate. P4X requires the
-separate USB build.
-
-```bat
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig menuconfig
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig build
-scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-p47-basic -D SDKCONFIG=C:/esp/build/dp8382x-p47-basic/sdkconfig -p <PORT> flash monitor
-```
-
-The final command is an instruction for a future qualified fixture, not a run
-performed by this stage. Confirm the supply, reset, clocks and netlist before
-enabling the gate. Connect a local DHCP-capable peer/switch and record PHY
+Only after independent [hardware admission](../../../docs/hardware-validation.md)
+and authorization for the identified unit should a board owner enable
+Ethernet and deploy an image. Connect a local DHCP-capable peer/switch and record PHY
 identity, negotiated profile, assigned IP and a separately requested local-peer
 probe. This application does not probe a peer on its own; `reachability` prints
 `not-requested`. For an explicitly requested fixture check, a peer on the same
@@ -79,8 +58,7 @@ A valid 10/half link does not satisfy this application's 100/full policy.
 
 ## Shared CLI
 
-Use the [console selection guide](../README.md#console-selection) for UART0
-or USB Serial/JTAG. Check the effective configuration and boot identity.
+Use the [console selection guide](../README.md#console-selection) for USB Serial/JTAG. Check the effective configuration and boot identity.
 A dedicated pump handles bytes and the ESP log V1 hook queues ordinary lines.
 The host fixture compiles the shared processor with its own byte transport. [CLI guide](../../../docs/cli.md)
 
@@ -130,7 +108,7 @@ I/O) and acts on its obligations:
   its next service step, records the current observation cause and withholds
   restart. A busy snapshot or delayed owner task can delay that step. The
   100 ms is a requested interval during the demo.
-- `eventLost` (the P4 MAC accepted a link change but its event was not
+- `eventLost` (the MAC accepted a link change but its event was not
   delivered): the owner calls the event-only `retryLinkEvent`, which never
   replays MAC UP. The application retains the latest direct retry return
   and prints it at shutdown. After the tenth retry it checks the journal
@@ -212,5 +190,5 @@ The stock image leaves the feature attestation hook unset. The
 [diagnostic and control fixture cases](../../../docs/hardware-validation.md#feature-fixtures)
 require case-specific application grants, qualified wiring, a known typed
 restore path and independent measurements. First-board INT remains blocked
-pending wiring proof. Preserve the installed, stopped owner and the exact
+pending measurement and an approved interrupt procedure. Preserve the installed, stopped owner and the exact
 console, clock and management route during any authorized fixture work.

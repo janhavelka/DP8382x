@@ -22,7 +22,7 @@ firmware and board declarations as described in the [session handshake](#session
 Then send `help`, `help configuration`, `application status` and `cached link`
 one at a time. The development checkout includes a
 [host fixture](../test/cli/README.md) for trying the same grammar offline.
-The host fixture returns `UNSUPPORTED` for the P4-specific application status.
+The host fixture returns `UNSUPPORTED` for the native application status.
 
 Use case-sensitive `<group> <verb> [args]` for grouped commands. The general
 commands and listed aliases are single tokens. Spaces and tabs separate
@@ -109,7 +109,7 @@ Enums match their complete tokens. Missing or extra arguments reject.
 
 ### Application commands
 
-The P4 network application supports `status`, `stop` and `start`. The
+The basic network application supports `status`, `stop` and `start`. The
 raw-frame owner also supports `admit`, `release` and `send`. Unavailable
 application routes, including all of them in the host fixture, return
 `UNSUPPORTED`. These commands share the PHY owner's service loop. An
@@ -225,8 +225,11 @@ is replaced when the next terminal operation result is delivered.
 An `allowed-modes` value is a nonzero 1–15 bit mask with the same mode bits as
 the AN profile. It checks a resolved current link against caller policy and
 does not change settings or application readiness. On copper, a live link
-command uses the core's 8-frame plus 2-frame consistency check with a shared 2 s
-deadline. The first BMSR word is historical latch-low evidence. The second
+command uses the core's 8-frame plus 3-frame consistency check with a shared 2 s
+deadline. For a declared normal or mirrored port, successful `link read`
+and `link partner` replies include `cr3`, the raw decimal word from
+this observation. Compare only bits 6 and 5 for routing. The first
+BMSR word is historical latch-low evidence. The second
 and final BMSR/PHYSTS reads establish current consistency. Partner evidence
 comes from the same acquisition, and is usable only for a qualified AN base
 page. Forced and incomplete negotiation withhold unproved mode or pause data.
@@ -362,10 +365,10 @@ contiguous span of at most 256 bytes to the nonblocking writer. The writer
 returns the length of its accepted prefix, including zero for backpressure.
 The queue retains all remaining bytes. No controller lock spans output work.
 
-Both P4 examples use ESP-IDF log V1, one primary console and no secondary
-output. The default is UART0 at 115200 baud, 8 data bits, no parity and one
-stop bit. [USB Serial/JTAG](../examples/esp_idf/README.md#console-selection)
-has no wire baud rate. The pump task reads up to 128 bytes and offers up to
+Both board profiles require ESP-IDF log V1, primary
+[USB Serial/JTAG](../examples/esp_idf/README.md#console-selection) and
+no secondary output. USB has no wire baud rate. The UART0 transport is
+exercised separately in host tests. The pump task reads up to 128 bytes and offers up to
 256 output bytes per turn, then delays one tick. Only this task calls the
 driver. It shares a 512-byte input ring and a 2048-byte processor-output
 ring with the owner. A zero or short write leaves the unsent suffix queued.
@@ -544,10 +547,10 @@ write/operation receipt. They never invent successful ordinary read output.
 | Command | Additional fields in a successful record |
 | --- | --- |
 | `help` | None. The human help remains optional output. |
-| `session`, `version`, `local board` | `nonce library firmware tree sdk target backend clock variant interface address console baud`. Non-session commands use `nonce=none`. The address is 0–31, and the interface is MII or RMII. `baud` is the UART rate where applicable. Zero denotes an unavailable or inapplicable rate. Copper sessions add `port_mirror`, the board declaration `unspecified`, `normal` or `mirrored`. |
+| `session`, `version`, `local board` | `nonce library firmware tree sdk target backend clock variant interface address console baud`. Non-session commands use `nonce=none`. The address is 0–31, and the interface is MII or RMII. `baud` is the UART rate where applicable. Zero denotes an unavailable or inapplicable rate. Board builds add `board_profile` (`p4x` or `s31`) independently of `target` and `backend` (`dp8382x_basic` or `dp8382x_owner`). Copper sessions add `port_mirror`, the board declaration `unspecified`, `normal` or `mirrored`. |
 | `local color`, `local quiet` | The setting's name with value 0 or 1. |
-| `local console` | `queued dropped_human stalled_writes`. The first is processor queue bytes, the other two are saturating uint32 counts. The P4 builds add `input_queued output_queued lines_queued input_dropped input_gaps lines_dropped lines_truncated uart_stalls output_backpressure`. The first three are queue depths in bytes, bytes and lines. The other values are uint32 totals modulo 2³². `input_dropped` counts discarded bytes or one for a gap of unknown size. `uart_stalls` retains its schema-1 name for zero-progress pump writes on either transport. `output_backpressure` counts short or refused writes from processor to pump. |
-| `application status` | The P4 network view uses `installed traffic maintenance retired shutdown carrier ip events`. The raw owner view reports its phase, generation, readiness, restart and maintenance state, frame accounting and retained SDK errors. |
+| `local console` | `queued dropped_human stalled_writes`. The first is processor queue bytes, the other two are saturating uint32 counts. The native builds add `input_queued output_queued lines_queued input_dropped input_gaps lines_dropped lines_truncated uart_stalls output_backpressure`. The first three are queue depths in bytes, bytes and lines. The other values are uint32 totals modulo 2³². `input_dropped` counts discarded bytes or one for a gap of unknown size. `uart_stalls` retains its schema-1 name for zero-progress pump writes on either transport. `output_backpressure` counts short or refused writes from processor to pump. |
+| `application status` | The basic network view uses `installed traffic maintenance retired shutdown carrier ip events`. The raw owner view reports its phase, generation, readiness, restart and maintenance state, frame accounting and retained SDK errors. |
 | `application send` | `queued=1 generation` on raw-frame queue acceptance. Later SDK and frame outcomes remain in `application status`. |
 | `capabilities` | `valid modes interfaces copper fiber gigabit`. Masks are the portable `LINK_*` and `INTERFACE_*` values and zero if invalid. |
 | `cached health` | `health initialized successes failures consecutive last_error last_detail last_ok_valid last_ok_us last_error_valid last_error_us`. Health names are UNINIT, READY, DEGRADED and OFFLINE. Counts are uint32. |

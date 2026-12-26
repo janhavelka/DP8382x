@@ -28,7 +28,7 @@ reset strap resampling. [Register ledger](registers/dp83826i.json) · [Device be
 The native adapter accepts MII and RMII on ESP32-P4 and ESP32-S31.
 S31 support covers RMII links for DP83826I, DP83825I, DP83822I and DP83822IF
 (FX). S31 MII has no linked or tested image. Hardware remains unmeasured.
-The first board target is DP83826IRHBR. AI is rated −40 to +85 °C,
+The [P4X and S31 profiles](board-profiles.md) specify DP83826IRHBR. AI is rated −40 to +85 °C,
 and AE −40 to +105 °C. Each grade needs its own physical qualification.
 The feature matrix records the available procedures, source gates and physical
 cases. The development checkout includes the original TI PDFs.

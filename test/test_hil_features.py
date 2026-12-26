@@ -382,6 +382,22 @@ class Dp83826GradeTests(FeatureFixture):
 
 
 class CompiledFeatureTests(FeatureFixture):
+    def test_quality_preserves_fixture_routing_in_setup_target_and_cleanup(self):
+        for grade, base, target in (("DP83826I", 0x404, 0x405), ("DP83826AI", 0x405, 0x40D),
+                                    ("DP83825I", 0, 0x405)):
+            for route, mask in (("normal", 0), ("mirrored", 0x60)):
+                with self.subTest(grade=grade, route=route):
+                    args = ("--fixture-variant", grade, "--variant", grade, "--fixture-port-mirror", route)
+                    if grade == "DP83825I":
+                        args += ("--operating-mode", "none", "--interface", "RMII",
+                                 "--fixture-rmii-role", "leader", "--rmii-role", "leader")
+                    code, data, raw = self.run_case("quality", f"-{grade}-{route}", args)
+                    self.assertEqual((code, data["cases"][0]["restoration"]["verdict"]), (0, "PASS"), data["cases"])
+                    self.assertEqual(data["expectations"]["port_mirror"], route)
+                    words = [int(r.fields["cr3"]) for r in decoded(raw)
+                             if r.cmd == "controls.quality" and "cr3" in r.fields]
+                    self.assertEqual(words, [base | mask, target | mask, base | mask])
+
     def test_setup_token_accepts_delayed_delivery(self):
         code, data, raw = self.run_case("irq", "-late-setup")
         self.assertEqual(code, 0, data["issues"])

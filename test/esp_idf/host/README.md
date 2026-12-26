@@ -2,7 +2,7 @@
 
 These tests compile the unmodified `esp_eth.c` and `esp_eth_netif_glue.c` from
 ESP-IDF v6.1.1 at `051e4c4eb20346e043cdd47bc388fde75ff8af63`, along with the native
-adapter, portable core, and selected code from the ESP32-P4 examples. Use GNU or
+adapter, portable core, and selected code from the ESP32-P4 and ESP32-S31 examples. Use GNU or
 Clang with C17 and C++17 support, Git, Python, CMake, and Ninja. From the repository
 root, supply the path to the exact SDK checkout:
 
@@ -21,7 +21,7 @@ list the registrations. All fixture assertions stay active in Release.
 | --- | --- |
 | `^pinned_driver_` | SDK installation, raw ioctl entry, start/stop events, timer behavior, and raw and netif/glue RX lifetime. |
 | `^(native_|[a-z0-9]+_native_)` | Adapter admission and reconciliation, failure and deadline handling, owned MAC publication, concurrency boundaries, variant routes, and shared CLI commands. Timing cases include 100, 333 and 1,000 Hz host configurations. |
-| `^(example_|owner_cli_integration$)` | Basic example resource acquisition, partial netif attach, lifecycle cleanup, output and argument contracts, and the raw owner CLI. |
+| `^(example_|owner_cli(_s31)?_integration$)` | Basic example resource acquisition, partial netif attach, lifecycle cleanup, output and argument contracts, and the raw owner CLI. |
 
 For the installed-resource lifetime gate, run both dispatcher paths:
 
@@ -40,10 +40,17 @@ models the window described by the [native RX lifetime gate](../../../docs/esp-i
 files against their pinned Git blobs, allowing Windows CRLF expansion. CMake
 verifies [the driver and adapter dependency manifest](sdk-files.json) at 100,
 333 and 1,000 Hz during configuration and builds. The
-[basic example manifest](example-sdk-files.json) covers the SDK headers selected
-by `host/example.cpp`, including system include paths. The `example_sdk_header_drift`
-case checks a clean SDK copy, an added undeclared dependency, and a modified
-`driver/gpio.h`. The owner CLI and each console backend have separate executables.
+[P4 manifest](example-sdk-files.json) and [S31 manifest](example_s31-sdk-files.json)
+record the target-specific dependencies of `host/example.cpp`. Each scan
+includes system paths. The shared driver and fake boundary still use P4
+headers. The example translation units and owner CLI use the selected
+SoC and GPIO headers. Run `example_sdk_header_drift` and
+`example_s31_sdk_header_drift` for clean copies, undeclared dependencies,
+a modified `driver/gpio.h` and invalid console configurations. The
+`board_config` and `first_mirror` cases
+on each target verify literal pin assignments, reject conflicting fields
+and trace CR3 through the first configuration and its verified readback.
+The owner CLI and each console backend have separate executables.
 `ctest --test-dir build/pinned-idf -R "^native_(uart|usb)_" --output-on-failure --no-tests=error`
 runs the shared pump with simulated task, logging and driver calls. Both
 transports cover startup rollback, input loss, strict parsing, stalled TX,

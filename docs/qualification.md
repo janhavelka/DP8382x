@@ -26,6 +26,13 @@ and chip revision match the identified assembly. For USB Serial/JTAG, verify
 reset-silent attachment, stalled output and input recovery across physical
 reconnection on the actual host and board. [Console limits](cli.md#console-service)
 
+The [P4X and S31 wiring records](board-profiles.md) support address 0,
+ENHANCED mode and both swaps by design. The P4X fitted stepping is still
+unconfirmed. Record it before enabling Ethernet, even with minimum v3.0
+selected. Verify the as-built R21/C24 reset pulse, both supplies, 25/50 MHz
+clocks, strap levels and CR3 after reset. Leave PHY_INT_N undriven.
+Check the locally administered Ethernet MAC address on S31.
+
 The first identified fixture must match the as-built ESP32-P4 and
 DP83826IRHBR assembly to the intended
 firmware, pin map, clocks, straps, reset, console, peer, and exact authorized

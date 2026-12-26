@@ -464,7 +464,7 @@ class PackageChildTests(unittest.TestCase):
             for line in config:
                 with self.subTest(missing=line), self.assertRaises(ValueError):
                     package.check_sdk_config([item for item in config if item != line], target)
-            for extra in ("CONFIG_DP8382X_BOARD_READY=y", "CONFIG_ESP_CONSOLE_UART_DEFAULT=y",
+            for extra in ("CONFIG_DP8382X_BOARD_READY=y", "CONFIG_ESP_CONSOLE_UART=y", "CONFIG_ESP_CONSOLE_UART_DEFAULT=y",
                           "CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y"):
                 with self.subTest(extra=extra), self.assertRaises(ValueError):
                     package.check_sdk_config([*config, extra], target)

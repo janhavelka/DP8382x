@@ -198,6 +198,72 @@ class CompiledCampaignTests(unittest.TestCase):
         result, data, _ = self.run_case("observe", "-basic", ("--operating-mode", "basic", "--interface", "MII"))
         self.assertEqual((result, data["verdict"]), (0, "PASS"))
 
+    def test_normal_routes_never_inherit_the_mirrored_case_or_entry(self):
+        for case, command in (("owned-apply", "configuration apply an 9 symmetric auto 0"),
+                              ("forced-100-half", "configuration apply forced 100 half auto 1")):
+            code, data, raw = self.run_case(case, "-normal", ("--port-mirror", "normal"))
+            self.assertEqual((code, replay(data, decoded(raw))), (0, "PASS"), data["cases"])
+            self.assertIn(command, data["commands"])
+            self.assertIn("configuration apply an 15 asymmetric mdix 1", data["commands"])
+            self.assertEqual(CASES[case].target.apply(), command)
+            mirrored = self.positives[case][0]["commands"]
+            self.assertIn(command[:-1] + str(int(command[-1]) | 2), mirrored)
+            self.assertIn("configuration apply an 15 asymmetric mdix 3", mirrored)
+
+    def test_fresh_mirror_after_each_reset_and_mask_only(self):
+        for case in ("hard", "pcs", "restart"):
+            for route, bits in (("normal", 0), ("mirrored", 0x0060)):
+                with self.subTest(case=case, route=route):
+                    if bits:
+                        data, raw = self.positives[case]
+                    else:
+                        code, data, raw = self.run_case(case, "-normal", ("--port-mirror", route))
+                        self.assertEqual(code, 0, data["cases"])
+                    commands = data["commands"]
+                    reset = next(cmd for cmd in commands if cmd.startswith("recovery "))
+                    self.assertEqual(commands[commands.index(reset) + 1], "link read 15")
+                    for flip in (0x20, 0x40, 0x60, 0xFF9F):
+                        rows = decoded(raw)
+                        link = next(row for row in rows if row.cmd == "link.read")
+                        self.assertEqual(int(link.fields["cr3"]) & 0x60, bits)
+                        link.fields["cr3"] = str(int(link.fields["cr3"]) ^ flip)
+                        self.assertEqual(replay(data, rows) == "PASS", flip == 0xFF9F)
+
+    def test_mirror_loss_without_cleanup_debt_preserves_the_original_failure(self):
+        send = runner.FixtureProcess.send
+
+        def lose(fixture, line, deadline=None):
+            if line == b"link read 15\n":
+                send(fixture, b"$lose-mirror\n", deadline)
+            return send(fixture, line, deadline)
+
+        with patch.object(runner.FixtureProcess, "send", lose):
+            for case in ("hard", "pcs", "restart"):
+                for allowed in (False, True):
+                    suffix = f"-loss-{allowed}"
+                    with self.subTest(case=case, allowed=allowed):
+                        code, data, raw = self.run_case(case, suffix, ("--reinitialize",) if allowed else ())
+                        row, = data["cases"]
+                        self.assertEqual((code, row["verdict"]), (1, "FAIL"), row)
+                        self.assertEqual(row["primary"], {"code": "INVALID_CONFIG", "detail": 9})
+                        self.assertEqual(row["restoration"]["verdict"], "PASS" if allowed else "NOT RUN", row)
+                        self.assertEqual(runner.verify(self.folder / (case + suffix + ".json")), data)
+                        rows = decoded(raw)
+                        loss = next(i for i, record in enumerate(rows) if record.cmd == "link.read")
+                        self.assertEqual(next(r.fields["cleanup_owed"] for r in rows[loss:]
+                                              if r.cmd == "cached.operation"), "0")
+                        self.assertEqual(next(r.fields["initialized"] for r in rows[loss:]
+                                              if r.cmd == "cached.health"), "0")
+                        cleanup = data["commands"][data["commands"].index("link read 15") + 1:]
+                        if allowed:
+                            start = cleanup.index("connection initialize none")
+                            self.assertEqual(cleanup[start:start + 5], [
+                                "connection initialize none", "configuration apply an 15 asymmetric mdix 3",
+                                "configuration verify", "configuration desired", "configuration observed"])
+                        else:
+                            self.assertIn("was not restored", row["message"])
+                            self.assertFalse(any(c.startswith(("connection ", "configuration apply")) for c in cleanup))
+
     def test_retained_verify_can_be_delivered_after_deadline(self):
         data, raw = self.positives["owned-apply"]
         rows = decoded(raw)

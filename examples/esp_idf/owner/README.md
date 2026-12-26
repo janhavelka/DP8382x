@@ -1,4 +1,4 @@
-# ESP32-P4 application admission and raw frames
+# Application admission and raw frames on ESP32-P4X and ESP32-S31
 
 This ESP-IDF application has one owner task and uses the framework timer for
 link observations. It starts with a 100BASE-TX full-duplex advertisement.
@@ -6,28 +6,23 @@ A quiet cable, negotiation in progress or a policy mismatch leaves the
 application waiting. The shared CLI reports management health, configuration
 trust, observed link, session phase, generation and pending result.
 
-Build from the repository root with the pinned ESP-IDF v6.1.1 wrapper.
+Use the [build commands](../README.md) with a fresh configuration for
+each target. Confirm `dp8382x_owner`, the selected board and USB Serial/JTAG.
+The owner shares the [board profiles](../../../docs/board-profiles.md)
+and closed gate with the [ordinary Ethernet example](../basic/README.md).
+The first AN configuration sets and verifies both CR3 swaps. Keep both
+swaps on any forced copper maintenance profile too. Confirm the fitted
+silicon, PHY supplies, ENHANCED straps, address 0, reset and 25/50 MHz
+clocks before admission. On S31 verify uniqueness of the default locally
+administered Ethernet MAC address.
+[First physical run](../../../docs/hardware-validation.md#first-physical-run)
 
-Keep default UART0 images off P4X even with the board gate closed.
-GPIO37 and GPIO38 carry I2C there. See [USB builds](../README.md#console-selection).
-
-```bat
-scripts\idf.cmd -C examples/esp_idf/owner -B C:\esp\build\dp8382x-p47-owner -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-p47-owner/sdkconfig build
-```
-
-The image starts with the same closed board gate as the [ordinary Ethernet
-example](../basic/README.md). Confirm the PHY supply path, address 0, reset,
-straps and PHY-provided 50 MHz RMII REF_CLK on the actual board before enabling
-the menuconfig board option. The owner reuses the basic example's older GPIO
-mapping. Check the assembled board and image against the
-[first-run pin and mirror requirements](../../../docs/hardware-validation.md#first-physical-run).
 With the gate off, the selected console provides identity, help
 and local status while PHY GPIO, MAC and MDIO stay inactive.
 
 ## Shared CLI
 
-Use the [console selection guide](../README.md#console-selection) for UART0
-or USB Serial/JTAG. Check the effective configuration and boot identity.
+Use the [console selection guide](../README.md#console-selection) for USB Serial/JTAG. Check the effective configuration and boot identity.
 A dedicated pump handles bytes and the ESP log V1 hook queues ordinary lines.
 The application owner serializes commands, all PHY access and frame service. [CLI guide](../../../docs/cli.md)
 

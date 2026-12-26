@@ -48,13 +48,13 @@ static_assert(emacConfig.clock_config.rmii.clock_mode == EMAC_CLK_EXT_IN);
 constexpr auto dataPads = emacConfig.emac_dataif_gpio.rmii;
 #if CONFIG_IDF_TARGET_ESP32P4
 static_assert(emacConfig.smi_gpio.mdc_num == 54 && emacConfig.smi_gpio.mdio_num == 0);
-static_assert(resetPad == 39 && emacConfig.clock_config.rmii.clock_gpio == 50);
+static_assert(Board::PHY_INT_N == 48 && resetPad == 39 && emacConfig.clock_config.rmii.clock_gpio == 50);
 static_assert(dataPads.tx_en_num == 49 && dataPads.txd0_num == 41 && dataPads.txd1_num == 42);
 static_assert(dataPads.crs_dv_num == 51 && dataPads.rxd0_num == 52 && dataPads.rxd1_num == 53);
 static_assert(emacConfig.dma_burst_len == ETH_DMA_BURST_LEN_32);
 #else
 static_assert(emacConfig.smi_gpio.mdc_num == 4 && emacConfig.smi_gpio.mdio_num == 10);
-static_assert(resetPad == 5 && emacConfig.clock_config.rmii.clock_gpio == 13);
+static_assert(Board::PHY_INT_N == 1 && resetPad == 5 && emacConfig.clock_config.rmii.clock_gpio == 13);
 static_assert(dataPads.tx_en_num == 12 && dataPads.txd0_num == 8 && dataPads.txd1_num == 9);
 static_assert(dataPads.crs_dv_num == 15 && dataPads.rxd0_num == 19 && dataPads.rxd1_num == 18);
 static_assert(emacConfig.dma_burst_len == ETH_DMA_BURST_LEN_16);
@@ -305,8 +305,8 @@ void runFixture() {
 } // namespace
 
 extern "C" void app_main(void) {
-  std::printf("DP8382x adapter link fixture: SDK=%s target=%s board_profile=%s console=usb-serial-jtag variant=%s git=%s tree=%s\n",
-              esp_get_idf_version(), CONFIG_IDF_TARGET, Board::NAME,
+  std::printf("DP8382x adapter link fixture: SDK=%s target=%s board_profile=%s console=%s variant=%s git=%s tree=%s\n",
+              esp_get_idf_version(), CONFIG_IDF_TARGET, Board::NAME, Board::CONSOLE,
               DP8382X_FIXTURE_VARIANT_NAME, FIXTURE_GIT_COMMIT, FIXTURE_GIT_TREE);
   if (runBoardFixture) runFixture();
   else std::puts("Board execution disabled; linked-image evidence only; physical qualification NOT RUN.");

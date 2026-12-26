@@ -82,11 +82,30 @@ specify the [RMII clock role](#dp83825i-feature-campaigns). For DP83822I,
 H, IF and HF specify the [copper medium](#dp83822-simulated-copper) or, on
 IF/HF with MII or RMII, the [fiber medium](#dp83822if-and-dp83822hf-simulated-optical-refresh).
 
-Use `--port-mirror unspecified|normal|mirrored` to bind the copper routing that the
-firmware declares. A mismatch fails the session. Transcripts recorded before firmware
-reported `port_mirror` stay valid without the option and fail with it. The campaign
-target profiles still clear both mirror bits, so firmware that declares a mirrored
-board refuses them.
+Live copper requires `--port-mirror normal` or `--port-mirror mirrored`
+from the fixture record. A missing or unspecified value stops before opening
+the port. A missing or contradictory firmware declaration stops at the
+session handshake, before maintenance. Omit the option for fiber.
+Earlier recordings without this field retain their original replay rules.
+For an offline fixture, `--fixture-port-mirror` selects simulated wiring.
+It defaults to the expected routing and can be set independently for
+negative tests.
+
+The runner applies the declared swaps to the case target, its readback
+and the quality case CR3 words. It saves the complete verified entry
+profile unchanged. For example, `owned-apply` on mirrored copper sends
+`configuration apply an 9 symmetric auto 2`. On normal copper the flags
+are 0. Forced profiles also retain robust crossover, giving 3 or 1.
+
+After `pcs`, `hard` and `restart`, require `link_valid=0` in the reset
+receipt and take a fresh `link read 15`. Compare `cr3 & 0x0060` against
+`0x0060` for mirrored or zero for normal. Cached link data cannot prove
+replay. A lost mirror withdraws initialization even when `cleanup_owed=0`.
+With `--reinitialize`, the runner checks the stopped owner, transport,
+slot and known desired profile before `connection initialize none`,
+then reapplies and verifies the saved profile. Without that grant it
+records that restoration was not attempted. The primary failure remains
+in either case.
 
 The compiled A fixture holds Strap7 and Strap11 low. Its HARD reset reloads
 the simulated interface and FLD controls before the driver replays owned
@@ -175,7 +194,7 @@ $opts = @(
   '--variant', 'DP83826I', '--interface', 'RMII', '--address', '1',
   '--clock', 'simulated', '--console', 'host-stdio', '--baud', '0',
   '--firmware-prefix', 'abcdef0', '--operating-mode', 'enhanced', '--polling', 'exclusive',
-  '--board', 'compiled-fixture', '--authorization', 'offline-simulation',
+  '--port-mirror', 'mirrored', '--board', 'compiled-fixture', '--authorization', 'offline-simulation',
   '--peer', 'simulated-peer', '--peer-profile', 'an-10-half', '--cable', 'simulated-cable'
 )
 python -S tools/dp8382x_hil_runner.py dry-run @opts
@@ -291,26 +310,29 @@ boot wiring, including drivers that assert or glitch DTR/RTS as they acquire
 the handle. An image that reports `usb-serial-jtag` uses `--baud 0`, which
 declares that baud does not apply on the wire. The driver receives a nominal
 115200. Native USB control lines have their own reset behavior and require
-separate open/close evidence. Both [P4 examples](../examples/esp_idf/README.md#console-selection)
-support either console. For USB replace the UART arguments below with
-`--console usb-serial-jtag --baud 0`. Keep UART0 images off P4X because
+separate open/close evidence. Both [board profiles](board-profiles.md) require USB
+Serial/JTAG and no secondary console. Keep UART0 images off P4X because
 GPIO37 and GPIO38 carry I2C even with the PHY disabled. USB host frames can
 continue with no reader. After a gap or reconnect, requalify clean input
 and start a new session. Queued bytes may belong to the previous one.
 [Console limits](cli.md#console-service)
 
-For an authorized P4 basic image, set `$FixturePort`, `$BoardId`,
+For an authorized P4X basic image, set `$FixturePort`, `$BoardId`,
 `$AuthorizationId` and `$FirmwareRevision` from the fixture record. Confirm the
 firmware's address, bus interface and console values before running.
 For the first cold boot, use the case-specific options and preserve request 1
 on the new boot. The passive example below is a separate session.
+For S31 use `--target esp32s31 --board-profile s31`. Select
+`--backend dp8382x_owner` for the raw owner on either board.
+The physical `--board` identifier remains specific to the assembly.
 [Cold-boot admission and observations](hardware-validation.md#first-physical-run)
 
 ```powershell
 $serialPlan = @(
-  'run-serial', '--suite', 'passive', '--target', 'esp32p4', '--backend', 'p4-netlist-basic',
+  'run-serial', '--suite', 'passive', '--target', 'esp32p4', '--backend', 'dp8382x_basic',
+  '--board-profile', 'p4x', '--port-mirror', 'mirrored',
   '--variant', 'DP83826I', '--interface', 'RMII', '--address', '0',
-  '--console', 'uart0', '--baud', '115200', '--firmware', $FirmwareRevision,
+  '--console', 'usb-serial-jtag', '--baud', '0', '--firmware', $FirmwareRevision,
   '--port', $FixturePort, '--board', $BoardId, '--authorization', $AuthorizationId,
   '--reset-silent', '--clean-input', '--out-dir', 'build/evidence', '--run', 'p4-passive-01'
 )

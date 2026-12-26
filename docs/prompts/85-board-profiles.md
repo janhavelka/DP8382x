@@ -5,7 +5,7 @@ ESP32-S31 boards with correct pins, console and port mirror.
 
 **Needs** prompts 82, 83 and 84. Follow the [queue and verification rules](README.md#run-the-queue).
 
-Read the [board notes](../esp32p4-board.md), the
+Read the [board notes](../board-profiles.md), the
 [basic](../../examples/esp_idf/basic/README.md) and
 [owner](../../examples/esp_idf/owner/README.md) guides,
 [hardware validation](../hardware-validation.md) and the

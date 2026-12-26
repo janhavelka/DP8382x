@@ -76,17 +76,22 @@ void integration() {
     Cli::Identity identity;
     identity.boot = 47;
     identity.variant = Board::PHY_VARIANT;
-    identity.backend = "p4-raw-host";
-    identity.console = "uart0";
-    identity.baud = 115200;
+    identity.backend = "dp8382x_owner";
+    identity.console = Board::CONSOLE;
+    identity.baud = 0;
     assert(attachConsole(identity));
     assert(Host::state().calls.empty());
     testTrafficEnabled = true; // The fake MAC provides the opt-in image's source address.
     runBoard();
     assert(driver && phy && fixtureMac && Host::isLive(driver));
+    assert((fixtureMac->registers[0x0B] & 0x0060) == 0x0060);
     Host::tickTimers();
     Transcript transcript;
     transcript.tick();
+    transcript.command("session owner\n", "cmd=session", "OK");
+    assert(transcript.bytes.find("backend=dp8382x_owner") != std::string::npos);
+    assert(transcript.bytes.find("console=usb-serial-jtag baud=0") != std::string::npos);
+    assert(transcript.bytes.find(std::string("board_profile=") + Board::NAME + " port_mirror=mirrored") != std::string::npos);
     assert(owner.snapshot().phase == OwnerPhase::READY);
 
     auto before = fixtureMac->frames.size();
@@ -122,7 +127,7 @@ void integration() {
     transcript.expect("cmd=recovery.reset", "CANCELLED");
     assert(maintenanceReady && fixtureMac->frames.size() == before);
 
-    transcript.command("configuration apply an 8 none auto 1\n", "cmd=configuration.apply", "OK");
+    transcript.command("configuration apply an 8 none auto 3\n", "cmd=configuration.apply", "OK");
     transcript.command("application start\n", "cmd=application.start", "OK");
     assert(owner.snapshot().phase == OwnerPhase::WAITING && !maintenanceReady);
     transcript.command("application stop\n", "cmd=application.stop", "OK");

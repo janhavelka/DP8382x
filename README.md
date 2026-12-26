@@ -5,7 +5,7 @@
 DP8382x is a portable C++17 driver for selected Texas Instruments 10/100
 Ethernet PHYs. The core uses application-supplied MDIO and clock callbacks.
 The native adapter integrates the same driver with ESP-IDF 6.1.1 on
-ESP32-P4 and ESP32-S31. S31 support covers linked RMII fixtures.
+ESP32-P4 and ESP32-S31. S31 support is limited to RMII software and link checks.
 
 The library is **unreleased**. Host tests, CMake consumers, and native
 firmware links verify the supported software paths. Physical qualification is
@@ -53,17 +53,15 @@ Start with an empty build directory to use the shipped board-disabled settings.
 scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-basic/sdkconfig build
 ```
 
-For ESP32-S31, build the [RMII adapter fixture](docs/esp-idf.md#reproducible-build-and-verification-layers)
-in the development checkout. Timing, levels, clock margin, sustained traffic
-and MAC behavior during loss of the PHY clock remain unmeasured.
+For S31 use `IDF_TARGET=esp32s31` with its own empty build directory
+and `SDKCONFIG`. The [examples](examples/esp_idf/README.md) select the
+[P4X or S31 profile](docs/board-profiles.md) with mirrored DP83826I
+copper and primary USB Serial/JTAG. Keep both board gates closed until
+the assembly, supplies, clocks, reset, straps and chip revision are verified.
 
-The P4 basic example demonstrates ordinary Ethernet and DHCP. The owner example
-demonstrates bounded raw frame handoff for applications that supply their own
-protocol stack, including EtherCAT. Both examples use an older P4 pin map. Keep
-the board gates closed. Keep default UART0 images off P4X even with those
-gates closed because the pins carry I2C. Both examples can also build for
-[USB Serial/JTAG](examples/esp_idf/README.md#console-selection). For bench use, match the firmware to the verified pin map, straps, reset, and clocks
-before enabling the board configuration. Reusable native teardown remains gated
+`dp8382x_basic` demonstrates ordinary Ethernet and DHCP. `dp8382x_owner`
+provides bounded raw frame handoff for an application with its own
+protocol stack, including EtherCAT. Reusable native teardown remains gated
 on RX task quiescence. [Native examples](examples/esp_idf/README.md) · [Adapter guide](docs/esp-idf.md) · [Board bring-up](docs/hardware-validation.md#first-physical-run)
 
 ## Integration and documentation

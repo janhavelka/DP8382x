@@ -2,7 +2,7 @@
 
 The framework-independent C++17 core serves portable applications and the
 native ESP-IDF adapter for ESP32-P4 and ESP32-S31. S31 support covers
-linked RMII fixtures with physical operation still unmeasured.
+the RMII examples and link fixtures. Physical operation is unmeasured.
 The [variant guide](variants.md) lists the admitted board declarations, interfaces and media. The
 [feature matrix](feature-coverage.md) describes the procedures implemented for
 each part and their evidence limits.

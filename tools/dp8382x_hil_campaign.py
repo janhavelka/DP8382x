@@ -910,7 +910,11 @@ class Campaign:
             yield from self.transport(True)
             slot = yield from self.slot(True)
             debt = slot.fields["cleanup_owed"] == "1"
-            if self.failed and self.mirror_bits is not None and not debt:
+            failure = self.failed.record if self.failed else None
+            # A missed peer/policy assertion on a good sample cannot withdraw
+            # initialization. Reserve the full bounded peer recovery window.
+            failed_io = failure and failure.primary != "OK" and not link_changed(failure)
+            if self.mirror_bits is not None and not debt and (self.mirror_lost or failed_io):
                 # The driver withdraws initialization on mirror loss. A failed
                 # live observation can expose that state without any CR3 word
                 # or cleanup obligation in the operation slot.
@@ -923,7 +927,7 @@ class Campaign:
                 desired = yield from self.profile("desired", True)
                 require(self.declaration["reinitialize"] and matches(desired.fields, valid=1, stale=0) and
                         Profile.read(desired.fields) in (saved, self.spec.target), desired,
-                        "cleanup requires an authorized reinitialize of a known current target")
+                        "cleanup debt requires an authorized reinitialize of a known current target")
                 yield from self.reset("none", True)
             if self.spec.target or self.failed:
                 yield from self.config(saved.apply(), True, True)

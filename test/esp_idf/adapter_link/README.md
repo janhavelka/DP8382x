@@ -19,11 +19,11 @@ and component manager lock in that directory.
 ```powershell
 foreach ($target in 'esp32p4','esp32s31') {
     foreach ($part in 'DP83826I','DP83825I','DP83822I','DP83822IF') {
-        $out = "C:/esp/build/$target-$part"
+        $out = "C:/esp/build/dp-ac/$target-$part"
         .\scripts\idf.cmd -C test/esp_idf/adapter_link -B $out -D IDF_TARGET=$target -D SDKCONFIG=$out/sdkconfig -D DP8382X_FIXTURE_VARIANT=$part build
         if ($LASTEXITCODE) { throw "$target $part build failed" }
     }
-    python -B test/esp_idf/check_manifest.py $target "C:/esp/build/manifest-$target"
+    python -B test/esp_idf/check_manifest.py $target "C:/esp/build/dp-ac/manifest-$target"
     if ($LASTEXITCODE) { throw "$target manifest check failed" }
 }
 ```
@@ -86,7 +86,7 @@ active-low power-down input at reset.
 
 - `ESP32P4X-EasyEDA-PCB` at `e870da7e5bf4a18f8c7c09a67b913bf07f84fbdb`
   supplies `docs/ethernet-mcu.md` and `docs/firmware-pin-rules.md`.
-- `ESP32S31-EasyEDA-PCB` at `458c67adc7786eecb3a5c4e3257c9ecda1add938`
+- `ESP32S31-EasyEDA-PCB` at `97c00af753d2da6439a9cb97728dc793e9eab324`
   supplies `docs/pin-plan.csv`, `docs/pin-plan.md` and `docs/firmware-notes.md`.
   Use RMII set 1. GPIO13–19 switch together. Leave GPIO14, 16 and 17 free.
   The SDK default selects RGMII, drives GPIO13 and uses management pins 5/6.
@@ -94,8 +94,11 @@ active-low power-down input at reset.
 Compile-time assertions in [main.cpp](main/main.cpp) check the actual MAC
 configuration and reset pad against board literals, including clock direction
 and the SDK's default DMA bursts of 32 on P4 and 16 on S31. Both boards fit
-a mirrored DP83826I. The fixture only borrows their pins. It keeps its own
-test declarations and does not yet apply the board mirror or console profile.
+a mirrored DP83826I. The [shared profile](../../../docs/board-profiles.md) supplies
+pins, external clock input, USB Serial/JTAG with no secondary console
+and both swaps for negotiated and forced copper. FX leaves the mirror
+unspecified. The fixture keeps its own part, mode, medium, strap and clock
+declarations. P4 defaults to minimum v3.0. Confirm the fitted revision.
 Keep it disabled. RMII timing and levels, clock margin, sustained traffic and
 MAC behavior when PHY reset interrupts REF_CLK are unmeasured.
 

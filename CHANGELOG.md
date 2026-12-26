@@ -42,9 +42,14 @@ published.
 - Native ESP-IDF 6.1.1 adapter for ESP32-P4 and ESP32-S31 with RMII fixture
   links on both. Use `PhyConfig::pinnedEspMac` to attest the SDK EMAC's link
   and MDIO guarantees. RGMII stays disabled. Physical checks remain open.
-  P4 includes basic Ethernet/DHCP and raw frame ownership examples
-  with a shared maintenance console selectable between UART0 and USB
-  Serial/JTAG. Keep UART0 images off P4X. [ESP-IDF examples](examples/esp_idf/README.md)
+  Both targets use [P4X and S31 profiles](docs/board-profiles.md) in
+  the basic DHCP and raw frame examples and the link fixture. USB Serial/JTAG
+  is the only board console. P4 builds accept v3.0. Project and backend
+  names are `dp8382x_basic` and `dp8382x_owner`.
+- The [runner](docs/hil-runner.md) requires declared routing for live copper,
+  checks fresh mirror evidence after resets and records authorized recovery
+  separately from the original failure. Both targets have example host
+  tests and isolated archive builds.
 - Portable CMake source and installed-package consumption through
   `DP8382x::DP8382x`, a two-PHY portable example, deterministic version metadata,
   and clean source archive checks. [Packaging](docs/packaging.md)

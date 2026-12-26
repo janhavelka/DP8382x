@@ -6,6 +6,14 @@ admitted route to executing tests and open source or fixture requirements.
 The caller selects destinations for terminal feature evidence when it takes
 the operation result. [Operation contract](api-contracts.md#operation-acceptance-scenarios-and-examples)
 
+The [P4X and S31 examples](board-profiles.md) have independent host
+checks for the RMII mapping (`example_board_config`, `example_s31_board_config`)
+and first CR3 read, write and verification (`example_first_mirror`,
+`example_s31_first_mirror`). `cli_hil_campaign` covers fresh mirror checks
+after reset and authorized or denied recovery. `cli_hil_features` checks
+quality controls on both normal and mirrored copper. Physical cases remain
+in [hardware validation](hardware-validation.md).
+
 ## Reading the evidence
 
 - **Implemented.** Typed procedures own programming, readback and partial

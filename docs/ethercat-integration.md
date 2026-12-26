@@ -1,4 +1,4 @@
-# Application ownership on ESP32-P4
+# Application ownership on ESP32-P4 and ESP32-S31
 
 The application requests autonegotiation advertising only 100BASE-TX full
 duplex. The framework timer collects link observations. An application task
@@ -24,7 +24,7 @@ quiescence and the SDK RX-task lifetime have different consequences. The
 installed MAC, driver, PHY and callback context stay alive under the existing
 `native_rx_quiescence` restriction.
 
-The P4 examples expect RMII with the PHY supplying REF_CLK. Confirm the
+Both examples expect RMII with the PHY supplying REF_CLK. Confirm the
 clock direction and frequency on the identified assembly during the
 [instrumented cold boot](hardware-validation.md#first-physical-run). SNLA344C discusses an
 EtherCAT slave controller. SNLA494 and SNLA495 address C2000 slave-controller

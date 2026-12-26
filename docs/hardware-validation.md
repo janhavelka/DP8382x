@@ -2,16 +2,13 @@
 
 ## First physical run
 
-**BLOCKED, 5 December 2026.** The intended first DUT is the ESP32-P4 with
-DP83826IRHBR in ENHANCED RMII mode at expected address 0. No identified
-assembled unit, measured supply, qualified console or permission for an
-exact bench action is recorded. In the 16 November saved netlist U1 has
-REF_CLK/MDC/MDIO/RESET_N on GPIO50/54/0/39. Both examples select
-44/40/39/54. The net named `3V3` ends at L1.2 and L3.1. U5 also has mirrored
-MDI pairs. Match the fitted board revision, rail source, magnetics and pin
-map to an independently checked image. Establish how the board owner applies
-and verifies the two swap bits across reset. Keep the example board gate
-closed pending those checks. [Board snapshot](esp32p4-board.md)
+**BLOCKED.** Both [board profiles](board-profiles.md) specify DP83826IRHBR
+in ENHANCED RMII mode at address 0 with mirrored copper. The first intended
+DUT is P4X. Its fitted silicon revision is unconfirmed. Keep both gates
+closed until the assembly, rail source and measurements, RESET_N waveform,
+clock stability, straps, USB console and exact bench authorization are
+established. Check identity against the matching schematic and image.
+Verify CR3 bits 6 and 5 after first configuration and every reset.
 
 The first case after admission is **one cold boot**. Use the existing serial
 plan with `--suite campaign --case cold-boot --operating-mode enhanced
@@ -21,7 +18,7 @@ action under `--power-record` and supply the cookie with `--previous-boot`.
 In the linked serial plan replace the passive suite and run name. Set
 `--clock rmii-ext-50MHz` for the basic image and supply `--sdk` and `--tree`
 from its build. Pass the full firmware Git revision to `--firmware`. Verify
-the selected console, UART0 baud or USB Serial/JTAG baud 0, and the fitted address. Record
+USB Serial/JTAG with baud 0, board profile and fitted address. Record
 the image digest, runner revision, board and cable IDs, peer port and its
 independently read settings. Qualify exclusive, reset-silent attachment
 at a clean input line before the power trial. Reserve
@@ -61,12 +58,11 @@ mutation preserve the primary outcome, possible effects, cleanup allowance
 and independently verified return to the entry profile, peer and owner state.
 The [case table](#case-table) gives the implemented runner selectors.
 Compare each target profile with the required wiring before running it.
-The stock copper AN and forced-mode targets in the case table clear both
-mirror bits, including the profiles applied during cable and peer faults.
-Use those targets on compatible wiring. On a mirrored assembly, preserve
-the board-specific mirror settings in every target and verify them after reset.
-Firmware that declares a [mirrored board](forced-settings.md#port-mirror-declaration)
-refuses the stock targets with `PORT_MIRROR`.
+For copper supply `--port-mirror normal` or `--port-mirror mirrored`
+from the fixture record. The runner binds the firmware declaration before
+maintenance and uses it for AN, forced modes and cable or peer faults.
+Use `--port-mirror mirrored` on both boards. Check the [recovery rules](hil-runner.md#suite-selection)
+before granting reinitialization.
 
 | Case and scope | Required comparison and disposition |
 | --- | --- |
@@ -145,7 +141,7 @@ The original DP83826I and DP83826E use the same revision-1 BASIC and
 ENHANCED IDs. Record the ordering grade from the fitted part or assembly
 record and require the same declaration in the console handshake. Each
 grade needs its own identified fixture for physical qualification. The
-two ESP32-P4 examples declare the intended I. [Device declarations](variants.md#software-admission)
+two RMII examples declare the intended I. [Device declarations](variants.md#software-admission)
 
 ## Common fixture and owner admission
 
@@ -155,8 +151,8 @@ authorization. Verify supplies, magnetics, differential pairs, RESET_N,
 MDC/MDIO and straps against the board schematic and the
 [initialization waits](initialization.md#board-readiness-and-ownership).
 Supply an unmodified mandatory VOD initialization profile for the VOD cases.
-Qualify console open/close and exclusive attachment separately. The saved
-P4 netlist's PHY supply and the board's reset/clock/strap checks remain open.
+Qualify console open/close and exclusive attachment separately. Both boards
+still require supply, reset, clock and strap measurements.
 
 Use `--suite campaign --case ID` with `--operating-mode basic|enhanced`,
 `--polling exclusive|concurrent`, `--board`, `--authorization`, verified build
@@ -183,8 +179,11 @@ remain eligible without INT wiring.
 ## Case table
 
 Every row starts with the correlated session and the common cached checks
-below. `A N P` denotes `configuration apply an N P auto 0`. `F S D`
-denotes `configuration apply forced S D auto 1`, with robust crossover.
+below. `A N P` denotes `configuration apply an N P auto flags` with flags
+0 for normal or 2 for mirrored. `F S D` denotes `configuration apply forced
+S D auto flags` with robust crossover, flags 1 for normal or 3 for mirrored.
+For `pcs`, `hard` and `restart` take a new `link read 15` after replay and
+compare only `cr3 & 0x0060` with the declared routing.
 The table gives measured/asserted outcomes separately from the required
 fixture declaration. Every mutating row independently verifies and restores
 the entry profile using the procedure below.
@@ -194,7 +193,7 @@ the entry profile using the procedure below.
 | `observe` | Declared board, exclusive stopped owner, qualified console | Bracket the cached group, perform `registers write c22 24 65536`, require exact range rejection and replay the whole cached group. Require equal state and unchanged, unsaturated frame totals. |
 | `fiber-refresh` | Declared IF/HF MII or RMII optical profile and exclusive maintenance owner | Record profile and tracking state, issue one admitted restart with a bounded wait, retain both BMSR words, then verify restoration. Q14 requires the module and independent endpoint measurements. |
 | `cold-boot` | Authorized power and boot record, known prior boot cookie and qualified console after board waits | Declare `--power-record` and `--previous-boot`. Require a distinct boot, first request, ready initialized health, accepted identity and equal VERIFIED desired/observed profile. If the application is already stopped and in maintenance, exclusive mode adds `registers read mmd 31 0x030E`. A running application requires concurrent mode, which uses cached evidence. Supply separate instrument records for rails, clock, RESET_N and POR timing. |
-| `int-pin` | Wired INT_N and identified edge instrument | First board has no verified INT_N wiring. Record BLOCKED. Physical pin stimulus and instrument procedures belong to diagnostic qualification. |
+| `int-pin` | Wired INT_N and identified edge instrument | GPIO48 on P4X and GPIO1 on S31 are input only. Physical edge capture remains BLOCKED. Physical pin stimulus and instrument procedures belong to diagnostic qualification. |
 | `owned-apply` | Stopped board with an owned, verified profile | `A 9 symmetric`; verify and read back all target profile fields, then reapply and verify the saved profile. |
 | `pcs` | Same as owned-apply | `recovery reset pcs`; require requested/effective PCS, required/accepted/complete reset and replay, then verify the unchanged entry profile. |
 | `hard` | Same as owned-apply, board qualified for the reset route | `recovery reset hard`; require requested/effective HARD and its own acceptance, completion and replay, then verify the saved profile. |
@@ -258,7 +257,10 @@ The case retains the peer failure. If operation framing or owner continuity
 is lost, retain the available evidence and stop issuing restoration commands.
 An incomplete restoration stays unproved. Under the separate finite cleanup
 allowance a known reusable owner may reapply the saved entry profile,
-verify it and read it back. Cleanup debt requires the separately authorized
+verify it and read it back. A lost mirror can leave the PHY uninitialized
+with no cleanup debt. In that case preserve the failure and report no
+restoration unless reinitialization is authorized. Both that recovery
+and cleanup debt require the separately authorized
 `--reinitialize` option and a current desired profile matching the saved or
 selected target. The cleanup route is `connection initialize none`, followed
 by explicit saved-profile apply, verify, and readback. Check the final
@@ -433,7 +435,7 @@ IF/HF optical trial requires its own identified optics, SD polarity,
 supported MAC-side interface and peer capture on loss and return.
 [Optical fixture gates](#dp83822if-and-hf-optical-fixtures)
 
-The P4 examples supply RMII software images. RGMII needs another suitable
+The examples supply RMII software images. RGMII needs another suitable
 MAC fixture. Packet delivery and visible LEDs establish no fixed delay,
 electrical compliance or EtherCAT cycle/servo bound. Any deterministic
 latency claim needs a defined traffic profile, endpoints, calibrated common
@@ -449,7 +451,7 @@ owner and exclusive polling. DP83822 uses revision 0 with the declared copper
 interface and RMII role where applicable. It checks a clean slot
 and matches independently observed link settings to the owned entry profile
 before stimulus. The compiled fixture supplies explicit maintenance and
-feature grants. A stock P4 image has no such grants for these cases, and the
+feature grants. A stock example image has no such grants for these cases, and the
 serial campaign returns BLOCKED before stimulus. A board name, option or
 operator response supplies provenance only.
 

@@ -422,7 +422,7 @@ def check_sdk_config(config: list[str], target: str) -> None:
     if ("CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y" not in config
             or "CONFIG_ESP_CONSOLE_SECONDARY_NONE=y" not in config
             or any(line in config for line in (
-                "CONFIG_ESP_CONSOLE_UART_DEFAULT=y", "CONFIG_ESP_CONSOLE_UART_CUSTOM=y",
+                "CONFIG_ESP_CONSOLE_UART=y", "CONFIG_ESP_CONSOLE_UART_DEFAULT=y", "CONFIG_ESP_CONSOLE_UART_CUSTOM=y",
                 "CONFIG_ESP_CONSOLE_USB_CDC=y", "CONFIG_ESP_CONSOLE_NONE=y",
                 "CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y"))):
         raise ValueError(f"extracted {target} example requires USB Serial/JTAG as its only console")

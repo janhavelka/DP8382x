@@ -62,6 +62,7 @@ also work with CR, LF or CRLF.
 
 | Control | Effect |
 | --- | --- |
+| `$lose-mirror` | In campaign mode, toggles CR3 bits 6 and 5 before the next simulated observation. |
 | `$latch-link-low` | Makes the next BMSR read return historical link-low evidence. |
 | `$inject-events` | Sets simulated MISR1/MISR2 high-byte events. The collector consumes them. |
 | `$inject-wake` | Latches the synthetic WoL indication for read and W0C tests. |
@@ -115,7 +116,7 @@ real native stop obligation that can refuse a poll, and assert zero MDIO
 frames when typed reads lack accepted identity.
 
 The `cli_native_console_*` tests use the same bounded console queues as the
-P4 applications. They exercise an ordered input gap, partial and withheld
+RMII applications. They exercise an ordered input gap, partial and withheld
 sink writes, concurrent task logs between drains, and retained terminal
 delivery during restoration. A host sink stands in for the UART.
 
