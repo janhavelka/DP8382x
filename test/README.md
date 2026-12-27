@@ -123,6 +123,31 @@ The compiled-log checker requires each registered fixture-dependent method to
 emit a passing verdict and verifies the final unittest count. The workflow
 records the full commands, tool versions, timeouts and output limits.
 
+### Windows offline fixture checks
+
+For a timing investigation, use a console interpreter and run the compiled
+selection above with `-j 1` and no concurrent builds. Save its complete UTF-8
+log separately from ordinary CTest output. Keep fresh artifact directories,
+the fixture hash, platform and tool versions, exit status and timestamps for
+each attempt. On Windows nine of the ten simulation suites use `RUN_SERIAL`.
+Changing to the CI setting of `-j 2` still respects that property.
+
+The [December 25 and 26 audit](../docs/functional-audit-2026-12-25.md)
+recorded intermittent failures. On December 27 the ten simulated suites
+passed together on the `bd0015b` Release fixture with Windows 11 build 26300,
+GCC 15.1, MinGW Makefiles and CPython 3.11.7. This covered serial deadlines
+and transcript prefixes, short and late apply, short restore, DP83822H
+EEE, LPI and wake pattern, cable diagnostics, stalled close and all three
+interruption suites. The earlier cause remains unresolved. The two suites
+without a December 26 verdict still have no result for that run.
+
+If a failure recurs, retain the first differing command, expected and actual
+verdict or transcript prefix and the time of each available event. Distinguish
+the simulated device response, worker dispatch and return, evidence publication,
+close and the outer process timeout. Preserve the primary and cleanup results.
+
+### Hosted results
+
 For a synchronized `main` checkpoint, look up the push run by exact commit.
 Use its run ID and attempt for the job listing.
 

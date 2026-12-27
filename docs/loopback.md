@@ -99,6 +99,20 @@ explicitly admitted reset, not a promise to preserve every register image.
 The common final restoration steps restore/verify saved ordinary BISCR controls
 and PHYSCR FIFO. A HARD exit also restores saved BMCR extras, including isolation
 that straps may reload, while keeping commands and software power-down neutral.
+The last ordinary BMCR read checks both loopback clear (`0x4000`) and the
+persistent profile (`0x3100`), including when BIST owns the stop. The latter
+is the driver's stable register image. Bit 12 enables AN. Bits 13 and 8
+select speed and duplex when AN is disabled. They do not report the resolved
+AN mode (SNLS647I table 8-19, SNLS783A table 8-20). A temporary PCS input
+speed cannot replace the persistent speed. HARD retains the combined
+`0x7D80` check. Active reset invalidates the device separately.
+
+If this last sample contradicts an earlier pass, the profile stays dirty
+and link evidence stale. With clean transport the stop returns
+`CONFIG_MISMATCH`. The caller must take the result and budget another
+owning stop or admitted HARD initialization. The first result keeps the
+mismatch even if a transport or deadline error took precedence.
+
 Saved active BIST/loopback is never admitted, so old traffic is not replayed.
 CR1/PHYCR routing, mirror, duplex extension, speed and AN intent are restored
 through their existing profile owner. The barrier clears only after the complete

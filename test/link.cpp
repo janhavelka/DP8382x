@@ -960,6 +960,150 @@ void independentSettings() {
   }
 }
 
+// SNLS647I table 8-81 and SNLS783A table 8-82. Only bits 15:6 are termination.
+enum class VodWrite { ACK_LOST, READ_LOST, CANCELLED, NO_EFFECT, VERIFIED };
+
+OperationToken changeTermination(Driver& driver, Controller& bus, VodWrite cut) {
+  initialize(driver, bus);
+  configure(driver, bus, mirrorProfile(false, false, false));
+  up(bus);
+  LinkSnapshot link;
+  CHECK(refresh(driver, bus, link).ok() && link.valid && !link.stale && link.linkUp);
+  bus.sampling = false;
+  AnalogSettings analog;
+  analog.maintenanceAdmitted = analog.macStopped = analog.fixtureAdmitted = true;
+  analog.terminationOwned = analog.terminationOverrideAdmitted = true;
+  analog.mdiTermination = 5;
+  OperationToken token;
+  CHECK(driver.startConfigureAnalog(analog, operationBudget(), token).inProgress());
+  CHECK(driver.pollOperation(token).inProgress()); // BMCR and PHYSCR
+  CHECK(driver.pollOperation(token).inProgress()); // VOD snapshot
+  CHECK(bus.vod == 0x4A40 && !driver.linkSnapshot().stale);
+  const auto start = bus.frames;
+  if (cut == VodWrite::NO_EFFECT || cut == VodWrite::ACK_LOST) {
+    bus.failFrame = static_cast<int>(start + 3);
+    bus.effectFree = cut == VodWrite::NO_EFFECT;
+  }
+  const auto status = driver.pollOperation(token);
+  CHECK(bus.frames == start + 4 && bus.trace[start + 3] == 14 && bus.writing[start + 3]);
+  CHECK(bus.selector == 0x401F && bus.address == 0x030E && bus.written[start + 3] == 0x5A40);
+  CHECK(bus.vod == (bus.effectFree ? 0x4A40 : 0x5A40));
+  CHECK(driver.linkSnapshot().stale);
+  if (cut == VodWrite::CANCELLED) {
+    CHECK(status.inProgress() && driver.cancel(token).ok() && bus.frames == start + 4);
+  } else if (cut == VodWrite::READ_LOST || cut == VodWrite::VERIFIED) {
+    if (cut == VodWrite::READ_LOST) bus.failFrame = static_cast<int>(start + 7);
+    CHECK(status.inProgress() && drain(driver, bus, token).is(cut == VodWrite::VERIFIED ? Err::OK : Err::MDIO_TIMEOUT));
+    CHECK(bus.frames == start + 8 && bus.trace[start + 7] == 14 && !bus.writing[start + 7]);
+    CHECK(bus.selector == 0x401F && bus.address == 0x030E);
+  } else {
+    CHECK(status.is(Err::MDIO_TIMEOUT));
+  }
+  CHECK(driver.operationSnapshot().state == OperationState::RESULT_PENDING);
+  return token;
+}
+
+void interruptedVod() {
+  enum Observation { RAW, LATE, RELEASE, LOST, OLD, REQUESTED, PENDING, VERIFY_BAD, VERIFY_GOOD };
+  for (const auto cut : {VodWrite::ACK_LOST, VodWrite::READ_LOST, VodWrite::CANCELLED}) {
+    for (const auto observation : {RAW, LATE, RELEASE, LOST, OLD, REQUESTED, PENDING, VERIFY_BAD, VERIFY_GOOD}) {
+      Controller bus; Driver driver;
+      const auto token = changeTermination(driver, bus, cut);
+      const auto failure = cut == VodWrite::CANCELLED ? Err::CANCELLED : Err::MDIO_TIMEOUT;
+      OperationResult original;
+      AnalogSnapshot frozen;
+      OperationResultOutputs outputs;
+      outputs.analog = &frozen;
+      LinkSnapshot link;
+      if (observation != PENDING) CHECK(driver.takeResult(token, original, outputs).ok());
+      CHECK(driver.operationSnapshot().cleanupOwed && !driver.operationSnapshot().temporaryMayBeActive);
+      CHECK(driver.analogSnapshot().trust == ConfigurationTrust::DIRTY);
+      CHECK(driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+      CHECK(refresh(driver, bus, link).ok() && !link.stale && link.linkUp);
+      bus.sampling = false;
+      OperationToken next;
+      bus.vod = 0x8400;
+      if (observation == VERIFY_BAD || observation == VERIFY_GOOD) {
+        const bool match = observation == VERIFY_GOOD;
+        if (match) bus.vod = 0x5A7F;
+        CHECK(driver.startVerify(operationBudget(), next).inProgress());
+        CHECK(drain(driver, bus, next).is(match ? Err::OK : Err::CONFIG_MISMATCH));
+        OperationResult verified;
+        CHECK(driver.takeResult(next, verified).ok() && verified.cleanupOwed && !verified.mutationAttempted);
+        CHECK(driver.operationSnapshot().cleanupOwed && driver.isInitialized() == match);
+        const auto& m = verified.mismatch;
+        CHECK(m.valid == !match);
+        if (!match) {
+          CHECK(m.mmd && m.devad == 31 && m.registerAddress == 0x030E);
+          CHECK(m.mask == 0xFFC0 && m.expected == 0x5A40 && m.observed == 0x8400);
+        }
+        continue;
+      }
+
+      if (observation == OLD) bus.vod = 0x4A7F;
+      if (observation == REQUESTED) bus.vod = 0x5A7F;
+      if (observation == LOST) bus.failFrame = static_cast<int>(bus.frames + 3);
+      if (observation == RELEASE) bus.releaseFailCall = static_cast<int>(bus.calls);
+      if (observation == LATE) bus.lateCall = static_cast<int>(bus.calls);
+      const auto before = driver.settingsSnapshot();
+      uint16_t word = 0xBEEF;
+      const auto status = driver.readMmd(31, 0x030E, word, {500000, 4});
+      CHECK(status.is(observation == LATE ? Err::OPERATION_TIMEOUT : observation == RELEASE ? Err::MDIO_ERROR :
+                      observation == LOST ? Err::MDIO_TIMEOUT : Err::OK));
+      CHECK(word == (status.ok() ? bus.vod : 0xBEEF));
+      if (observation == PENDING) CHECK(driver.takeResult(token, original, outputs).ok());
+      CHECK(original.status.is(failure) && original.cleanupOwed && !original.persistentRestored);
+      CHECK(original.mutationAttempted && original.mutationPossible && !original.mismatch.valid);
+      CHECK(original.mutationCompleted == (cut != VodWrite::ACK_LOST));
+      CHECK(frozen.lastStatus.is(failure) && frozen.raw[2] == 0x4A40 && frozen.trust == ConfigurationTrust::DIRTY);
+      const auto s = driver.settingsSnapshot();
+      const auto a = driver.analogSnapshot();
+      CHECK(s.desiredValid && s.desired.mode == LinkMode::AUTONEGOTIATED && s.desired.advertisement.technologyMask == 15);
+      CHECK(a.desiredValid && a.desired.terminationOwned && a.desired.mdiTermination == 5);
+      CHECK(a.trust == ConfigurationTrust::DIRTY && a.observedStale && a.lastStatus.is(failure));
+      CHECK(driver.operationSnapshot().cleanupOwed);
+      if (observation == LOST) CHECK(s.vodValid == before.vodValid && s.rawVod == before.rawVod);
+      else CHECK(s.vodValid && s.rawVod == bus.vod && (a.validMask & 4U) && a.raw[2] == bus.vod);
+      if (observation == LOST || observation == OLD || observation == REQUESTED) {
+        CHECK(driver.isInitialized() && s.trust == ConfigurationTrust::VERIFIED && !driver.linkSnapshot().stale);
+        CHECK(driver.startConfigure(s.desired, operationBudget(), next).is(Err::BUSY));
+        continue;
+      }
+      CHECK(!driver.isInitialized() && s.trust == ConfigurationTrust::DIRTY && s.observedStale && driver.linkSnapshot().stale);
+      if (observation != RAW || driver.isInitialized()) continue;
+      const auto start = bus.frames;
+      CHECK(driver.startVerify(operationBudget(), next).is(Err::NOT_INITIALIZED));
+      CHECK(refresh(driver, bus, link).is(Err::NOT_INITIALIZED) && bus.frames == start);
+      reinitialize(driver, bus);
+      unsigned count = 0;
+      for (auto i = start; i + 3 < bus.frames; ++i) {
+        if (bus.trace[i] == 13 && bus.written[i] == 31 && bus.written[i+1] == 0x030E &&
+            bus.written[i+2] == 0x401F && bus.trace[i+3] == 14 && bus.writing[i+3]) {
+          CHECK(bus.written[i+3] == (count == 0 ? 0x4A40 : 0x5A40));
+          ++count;
+        }
+      }
+      CHECK(count == 2 && bus.vod == 0x5A40 && driver.analogSnapshot().trust == ConfigurationTrust::VERIFIED);
+      CHECK(!driver.operationSnapshot().cleanupOwed && refresh(driver, bus, link).ok() && !link.stale);
+      CHECK(original.status.is(failure) && original.cleanupOwed && !original.persistentRestored);
+    }
+  }
+  // Only the proved value is plausible if the target never took effect or
+  // the complete pass succeeded. Changing reserved bits does not disprove it.
+  for (const auto cut : {VodWrite::NO_EFFECT, VodWrite::VERIFIED}) {
+    Controller bus; Driver driver;
+    const auto token = changeTermination(driver, bus, cut);
+    OperationResult result;
+    CHECK(driver.takeResult(token, result).ok() && !result.cleanupOwed);
+    CHECK(result.mutationPossible == (cut == VodWrite::VERIFIED));
+    uint16_t word = 0;
+    bus.vod |= 0x003FU;
+    CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && driver.isInitialized());
+    bus.vod ^= 0x1000U;
+    CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && !driver.isInitialized());
+  }
+}
+
 void mirrorAdmission() {
   enum : uint8_t { ACCEPTED, COMBINATION, MIRROR };
   // Columns: no swap, pair only, polarity only, both. DP83822 alone has independent swaps.
@@ -1375,7 +1519,8 @@ int main(int argc, char** argv) {
     {"budgets", budgets}, {"clocks", clocks}, {"ownership", ownership}, {"p22_link", p22Link},
     {"mirror_admission", mirrorAdmission}, {"mirror_order", mirrorOrder}, {"mirror_loss", mirrorLoss},
     {"mirror_batches", mirrorBatches}, {"mirror_recovery", mirrorRecovery},
-    {"mirror_operation", mirrorDuringOperation}, {"independent_settings", independentSettings}
+    {"mirror_operation", mirrorDuringOperation}, {"independent_settings", independentSettings},
+    {"interrupted_vod", interruptedVod}
   };
   return test::runVariantSuites(argc, argv, suites);
 }

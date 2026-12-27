@@ -639,7 +639,7 @@ Status DP8382x::bind(const Config& config) noexcept {
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
   _mirrorProved = false;
-  _vodProved = false;
+  _vodProof = VodProof::NONE;
   if (config.medium == Medium::FIBER) {
     _settings.desired = forcedFiberSettings(Duplex::FULL);
     _settings.desiredValid = true;
@@ -713,7 +713,7 @@ Status DP8382x::end() noexcept {
   _p22RestartUncertain = _p22RestartAccepted = _p22KeepSavedMux = false;
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
-  _vodProved = false;
+  _vodProof = VodProof::NONE;
   _fiberRefresh = {};
   _link = {};
   _configuring = false;
@@ -1125,7 +1125,7 @@ ConfigurationMismatch DP8382x::_clockRoleMismatch() const noexcept {
 
 void DP8382x::_invalidateEvidence() noexcept {
   _mirrorProved = false;
-  _vodProved = false;
+  _vodProof = VodProof::NONE;
   if (_sfd.desiredValid) { _sfd.trust = ConfigurationTrust::DIRTY; }
   _sfdRestartVerified = false;
   _p22Cable.fresh=false;
@@ -1573,16 +1573,18 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       }
       if (address == 0x030EU && (_analogWorking || !_polling) &&
           (_part->map == detail::RegisterMap::DP83826 || _part->map == detail::RegisterMap::DP83826A)) {
-        // SNLS647I table 8-81 and SNLS783A table 8-82. Compare against
-        // the applied termination, even if a new override awaits its write.
-        // Verify-only passes and the readback after an owned write check
-        // the intended override. A failed readback cannot become a baseline.
+        // SNLS647I table 8-81 and SNLS783A table 8-82. The owner's
+        // readback requires the target. An independent sample after an
+        // interrupted write can disprove both candidates but prove neither.
         const bool verifyOverride = _analogWorking && _analog.desired.terminationOwned &&
             (_analogVerifyOnly || (_analogStep == AnalogStep::VERIFY && _analogRow == 2U));
-        const auto expected = verifyOverride ? _analogVod3() : _provedVod;
-        if ((verifyOverride || _vodProved) && (receipt.value & 0xFFC0U) != expected) {
+        const auto bits = receipt.value & 0xFFC0U;
+        const bool pending = _vodProof == VodProof::OVERRIDE_PENDING;
+        const auto expected = verifyOverride || pending ? _analogVod3() : _provedVod;
+        const bool previousPossible = !verifyOverride && pending && bits == _provedVod;
+        if ((verifyOverride || _vodProof != VodProof::NONE) && bits != expected && !previousPossible) {
           independentMismatch = true;
-          _vodProved = false;
+          _vodProof = VodProof::NONE;
           _initialized = false;
           _settings.trust = ConfigurationTrust::DIRTY;
           _settings.observedStale = true;
@@ -1821,9 +1823,11 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         (receipt.attempted || receipt.completed || receipt.valueValid || receipt.effectPossible ||
          _transport.violation != TransportViolation::NONE)) {
       _invalidateLink();
-      const bool initialized = _initialized, mirrorProved = _mirrorProved, vodProved = _vodProved;
-      if (address == cmd::REG_CR3 && (frame.readIndex == NO_READ_INDEX || (frame.preserveMask & 0x0060U) != 0x0060U) &&
-          (receipt.completed || receipt.valueValid || receipt.effectPossible || _transport.violation != TransportViolation::NONE)) {
+      const bool initialized = _initialized, mirrorProved = _mirrorProved;
+      const auto vodProof = _vodProof;
+      const bool possible = receipt.completed || receipt.valueValid || receipt.effectPossible ||
+                            _transport.violation != TransportViolation::NONE;
+      if (address == cmd::REG_CR3 && (frame.readIndex == NO_READ_INDEX || (frame.preserveMask & 0x0060U) != 0x0060U) && possible) {
         _mirrorProved = false; // This write owns the swap bits. The next verification proves them again.
       }
       if (address == 0x04A1U || address == 0x04A0U) {
@@ -1835,7 +1839,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         if (address == cmd::REG_PHYRCR) { _markEvidenceDiscontinuous(); }
       } else if (_analogWorking) {
         _analog.trust = ConfigurationTrust::DIRTY; _analog.observedStale = true;
-        if (address == 0x030EU) { _settings.vodValid = _vodProved = false; }
+        if (address == 0x030EU && _analog.desired.terminationOwned && possible) {
+          _settings.vodValid = false;
+          if (_vodProof == VodProof::VERIFIED) { _vodProof = VodProof::OVERRIDE_PENDING; }
+        }
       } else if (_electricalWorking && address != cmd::REG_PHYRCR) {
         _electrical.controlsVerified = false;
       } else if (_qualityWorking) {
@@ -1898,10 +1905,9 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         if (_polling && !_eeeWorking && !_wakeWorking && !_pinsWorking && !_interfaceWorking && !_qualityWorking && !_analogWorking && !_electricalWorking && _initStep == InitStep::APPLY && address == 0x030EU) { _eeeOpaqueValid = recipe; }
       }
       // OP-13 preserves readiness on a proved effect-free non-reset failure.
-      if (address != 0U && !receipt.completed && !receipt.valueValid && !receipt.effectPossible &&
-          _transport.violation == TransportViolation::NONE) {
+      if (address != 0U && !possible) {
         _initialized = initialized;
-        _vodProved = vodProved;
+        _vodProof = vodProof;
         _mirrorProved = mirrorProved; // Readiness without this proof would hide a later loss.
       }
     }
@@ -3287,14 +3293,14 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
         _analog.desired.terminationOwned ? _analogVod3() : uint16_t{0x4A40};
     if ((vod & 0xFFC0U) != expected) {
       if (!_result.mismatch.valid) { _result.mismatch = {true, true, 31, 0x030E, 0xFFC0, expected, vod}; }
-      _vodProved = false;
+      _vodProof = VodProof::NONE;
       _settings.trust = ConfigurationTrust::DIRTY;
       _settings.observedStale = true;
       _initialized = false;
       _invalidateLink();
     } else if (status.ok()) {
       _provedVod = expected;
-      _vodProved = true;
+      _vodProof = VodProof::VERIFIED;
     }
   }
   if (!status.ok() && _initStep != InitStep::P22_INTERFACE_MODE) { return _finishOperation(status); }

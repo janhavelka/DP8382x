@@ -543,6 +543,7 @@ void profileBounds() {
     if (scenario == 1) { limit.io.deadlineUs = b.now + 1 + 33 * 4 + 11 * 8; }
     if (scenario == 3) { limit.io.maxFrames = 33; }
     const auto start = b.trace.size();
+    const auto calls = b.calls;
     OperationToken t; CHECK(d.startConfigure(desired, limit, t).inProgress());
     if (scenario == 2) {
       CHECK(d.pollOperation(t).inProgress() && d.pollOperation(t).inProgress());
@@ -552,10 +553,13 @@ void profileBounds() {
     }
     const auto r = finish(d, b, t);
     if (scenario == 3) {
-      CHECK(r.status.ok() && b.trace.size() == start + 33);
+      CHECK(r.status.ok() && b.trace.size() == start + 33 && b.calls == calls + 11);
     } else {
       CHECK(r.status.is(Err::OPERATION_TIMEOUT) && !r.cleanupOwed && !r.mutationPossible);
+      CHECK(r.status.detail == static_cast<int32_t>(scenario == 0 ? TimeoutDetail::FRAME_BUDGET :
+                                                                  TimeoutDetail::BOUND_ADMISSION));
       CHECK(b.trace.size() == start + (scenario == 2 ? 2U : 0U));
+      CHECK(b.calls == calls + (scenario == 2 ? 2U : 0U));
     }
   }
   for (unsigned prefix = 0; prefix < 11; ++prefix) {

@@ -150,6 +150,23 @@ void optional() {
   // Matching staged registers cannot prove the final digital restart happened.
   Bus b; Driver d; ready(d,b,Variant::DP83822H);
   cfg.accuracyAid=false;
+  // GPIO2 and LED0 with no accuracy aid. Preflight 9/3, three masked
+  // updates with readbacks 27/6, literal and proof 8/2, restart and poll 2/2.
+  for (unsigned scenario=0; scenario<3; ++scenario) {
+    Bus bus; Driver phy; ready(phy,bus,Variant::DP83822I);
+    auto allowance=budget();
+    allowance.io.maxFrames=scenario==0 ? 45U : 46U;
+    if (scenario==1) allowance.io.deadlineUs=bus.now+1+46*4+13*(8+2)+11;
+    const auto before=bus.calls;
+    CHECK(phy.startConfigureDp83822Sfd(cfg,allowance,t).inProgress());
+    const auto outcome=finish(phy,bus,t);
+    if (scenario==2) {
+      CHECK(outcome.status.ok() && bus.trace.size()==46 && bus.calls==before+13);
+    } else {
+      CHECK(outcome.status.is(Err::OPERATION_TIMEOUT) && outcome.status.detail==0);
+      CHECK(bus.calls==before && bus.trace.empty() && !outcome.mutationAttempted);
+    }
+  }
   CHECK(d.startConfigureDp83822Sfd(cfg,budget(),t).inProgress());
   for (unsigned i=0; i<40 && !(d.dp83822SfdSnapshot().observedMask & 0x10U); ++i) { pollOne(d,b,t); }
   CHECK(d.dp83822SfdSnapshot().observedMask & 0x10U);

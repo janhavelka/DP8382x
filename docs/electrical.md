@@ -12,7 +12,7 @@ most one complete batch. No controller lock spans a wait or a later poll.
 
 The [ledger](registers/dp83826i.json) remains the numeric/access catalogue;
 [original-source vectors](register-vectors.md) and independent host literals
-verify the implementation. These controls require exact DP83826I identity,
+verify the implementation. The DP83826 procedures require accepted I/E or AI/AE identity,
 maintenance admission and a stopped MAC. They do not establish electrical
 compliance, calibrated impedance, EMC or analog signal integrity.
 
@@ -38,6 +38,32 @@ An explicitly admitted termination override follows in the shared analog tail.
 mandatory baseline. Link configuration does not duplicate the setup write.
 Persistent replay follows interface and quality restoration, before pin/source
 activation and final power policy. Re-observe current VOD words on every replay.
+
+On DP83826I/E and AI/AE, VOD_CFG3 is DEVAD 31, offset `0x030E`.
+Compare only `0xFFC0` (SNLS647I table 8-81, SNLS783A table 8-82).
+The following rules apply to independent reads.
+
+| Last evidence | Consistent termination bits |
+| --- | --- |
+| Before an override write or after a proved effect-free failure | The last verified value |
+| Possibly applied or acknowledged write, interrupted before verification | The previous verified value or the requested override |
+| Successful readback | Only the verified target |
+| Reset or withdrawn proof | No comparison with the old hardware state |
+
+For example, after an interrupted change from `0x4A40` to `0x5A40`,
+`0x8400` contradicts both possibilities. This withdraws initialization,
+dirties the link profile and invalidates the cached link, even if a refresh
+succeeded after the write. A completed sample is retained even on late
+return or release failure. Only a successful raw read publishes its word
+to the caller. A missing sample provides no new evidence.
+
+The operation's own readback and VERIFY require the requested bits. A
+matching raw word cannot establish restoration. VERIFY can run while
+initialized with cleanup owed and no temporary stimulus, but cannot clear
+the obligation. After a contradiction, VERIFY and link refresh require
+initialization first. The owner budgets initialization separately to
+verify `0x4A40` and replay the profile and desired override. Neither a
+raw read nor recovery rewrites a retained failure or cancellation.
 
 `analogSnapshot()` separates desired settings, each retained raw word/validity,
 whole-profile trust, timestamp and stale evidence. Full application uses at most

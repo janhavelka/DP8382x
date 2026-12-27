@@ -16,7 +16,7 @@ struct Bus {
   uint16_t sor{}, rcsr{}, selector{}, address{}, errors{}, captured{}, indication{};
   bool fiber{}, link{true};
   PortMirror portMirror{PortMirror::UNSPECIFIED};
-  int fail{-1}, failRelease{-1};
+  int fail{-1}, failRelease{-1}, changeMode{-1};
   bool uncertain{};
   unsigned clocks{}, calls{}, pulses{};
   uint64_t now{100};
@@ -98,7 +98,10 @@ struct Bus {
         else if (write && reg == 14 && !indirect) b.address = value;
         else if (indirect && b.selector != 0x401F) value = 0;
         else if (write) b.write(target,value);
-        else value = b.read(target);
+        else {
+          value = b.read(target);
+          if (reg == 0 && static_cast<int>(b.trace.size()) == b.changeMode) value ^= 0x0100U;
+        }
       }
       b.trace.push_back({write,reg,target,value}); b.now += 2;
       r.attempted = true;
@@ -146,6 +149,34 @@ void ready(Driver& d, Bus& b, Variant grade, unsigned role = 0, bool optical = f
 constexpr Variant grades[]{Variant::DP83822I,Variant::DP83822H,Variant::DP83822IF,Variant::DP83822HF};
 bool effect(const Frame& f, unsigned reg, unsigned word) { return f.write && f.target == reg && f.value == word; }
 void loopback() {
+  // The final BMCR after FIFO (and copper pair) restoration must still
+  // agree with AN or forced FX. Change just that read, leaving the PHY intact.
+  for (bool optical : {false,true}) {
+    int last = -1;
+    for (bool inject : {false,true}) {
+      Bus b; Driver d; ready(d,b,Variant::DP83822IF,0,optical);
+      LoopbackOptions o; o.mode = LoopbackMode::REVERSE;
+      o.maintenanceAdmitted = o.partnerReady = o.termination100Ohm = true;
+      OperationToken t;
+      CHECK(d.startLoopback(o,budget(),t).inProgress() && finish(d,b,t).status.ok());
+      b.trace.clear();
+      b.changeMode = last;
+      CHECK(d.stopLoopback(budget(),t).inProgress());
+      const auto result = finish(d,b,t);
+      if (!inject) {
+        CHECK(result.status.ok() && result.persistentRestored);
+        for (unsigned i=0; i<b.trace.size(); ++i) {
+          if (!b.trace[i].write && b.trace[i].reg==0) last=static_cast<int>(i);
+        }
+        CHECK(last>0);
+      } else {
+        CHECK(result.status.is(Err::CONFIG_MISMATCH) && result.cleanupOwed && result.temporaryMayBeActive);
+        CHECK(!result.persistentRestored && !result.loopback.stopped && b.trace.size()==static_cast<unsigned>(last+1));
+        CHECK(result.mismatch.valid && result.mismatch.registerAddress==0 && result.mismatch.mask==0x3100);
+        CHECK(result.mismatch.expected==(optical?0x2100:0x1000) && result.mismatch.observed==b.trace.back().value);
+      }
+    }
+  }
   for (const auto grade : grades) for (unsigned role = 0; role < 4; ++role) {
     for (const auto speed : {LinkSpeed::MBPS_10,LinkSpeed::MBPS_100}) {
       for (unsigned mode = 0; mode < 7; ++mode) {

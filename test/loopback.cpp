@@ -4,6 +4,7 @@
 #include <DP8382x/DP8382x.h>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
 
 namespace {
@@ -131,6 +132,7 @@ struct Controller {
         result.status = {Err::MDIO_TIMEOUT, -22022, "Injected loopback failure"}; break;
       }
       receipt.completed = true; receipt.valueValid = request.kind == FrameKind::READ;
+      if (receipt.valueValid) bus.trace[bus.frames - 1].value = receipt.value;
     }
     if (static_cast<int>(call) == bus.releaseCall) {
       result.releaseStatus = {Err::MDIO_ERROR, -37, "Release failure"}; result.controllerReusable = false;
@@ -234,17 +236,18 @@ void sameHealth(const HealthSnapshot& a, const HealthSnapshot& b) {
   CHECK(a.lastOkUs == b.lastOkUs && a.lastErrorUs == b.lastErrorUs);
   CHECK(a.lastOkTimeValid == b.lastOkTimeValid && a.lastErrorTimeValid == b.lastErrorTimeValid);
 }
-void restored(Driver& driver, Controller& bus, const SettingsSnapshot& desired) {
+void restored(Driver& driver, Controller& bus, const SettingsSnapshot& intent) {
   CHECK(!driver.operationSnapshot().cleanupOwed && !driver.operationSnapshot().temporaryMayBeActive);
   CHECK(!driver.loopbackSnapshot().temporaryMayBeActive);
   CHECK(driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
-  CHECK((bus.words[0] & 0x7100U) == 0x1000U);
+  const bool forced = intent.desired.mode == LinkMode::FORCED;
+  CHECK((bus.words[0] & 0x7100U) == (forced ? 0x2100U : 0x1000U));
   CHECK((bus.words[22] & 0x705FU) == 0x4000U);
   CHECK((bus.words[17] & 0x0300U) == 0x0300U);
   CHECK((bus.words[25] & 0xC000U) == 0x4000U); // Manual MDIX intent restored.
-  CHECK((bus.words[9] & 0x0020U) == 0U); // AN profile's robust opt-out restored.
+  CHECK((bus.words[9] & 0x0020U) == (forced ? 0x0020U : 0U)); // Robust routing follows the profile.
   CHECK((bus.words[11] & 0x0060U) == 0x0060U); // Coupled mirror profile restored.
-  unchangedIntent(desired, driver.settingsSnapshot());
+  unchangedIntent(intent, driver.settingsSnapshot());
 }
 
 void matrix() {
@@ -484,7 +487,126 @@ void startFailures() {
   }
 }
 
+enum class FinalSample { MATCH, CHANGED, RELEASE, LATE, LOOPBACK, RESET, UNOWNED };
+
+// SNLS647I table 8-19 and SNLS783A table 8-20. Bit 12 selects AN.
+// In forced mode, clearing bit 8 changes 100/full to 100/half.
+void finalBmcr(LoopbackMode mode, bool forced, FinalSample sample, bool bist = false) {
+  Controller bus; Driver driver; ready(driver, bus);
+  if (forced) configure(driver, bus, profile(true));
+  const auto intent = driver.settingsSnapshot();
+  bus.words[1] = 0x0004; // Link up, AN incomplete, agrees with PHYSTS 0005.
+  LinkSnapshot link;
+  CHECK(driver.readLinkStatus(link, io()).ok() && link.valid && !link.stale);
+  OperationToken token;
+  if (bist) {
+    BistOptions request; request.useLoopback = true; request.loopback = representative(mode);
+    CHECK(driver.startBist(request, allowance(), token).inProgress());
+    CHECK(drain(driver, bus, token).ok() && take(driver, token).cleanupOwed);
+  } else {
+    activate(driver, bus, mode);
+  }
+  if (mode == LoopbackMode::PCS_INPUT) CHECK(bus.words[0] == 0x0100); // Temporary 10/full.
+
+  // The last three loopback reads are BMCR, BISCR and FIFO. BIST also
+  // disables the generator before replay and restores IPG/packet afterwards.
+  const bool hard = mode == LoopbackMode::DIGITAL;
+  const auto frames = (hard ? 71U : 57U) - (forced ? 4U : 0U) + (bist ? 8U : 0U);
+  const auto calls = (hard ? 39U : 33U) - (forced ? 3U : 0U) + (bist ? 6U : 0U);
+  const auto start = bus.now;
+  const auto firstFrame = bus.frames, firstCall = bus.calls;
+  const auto budget = allowance(frames, start + 100000);
+  CHECK((bist ? driver.stopBist(budget, token) : driver.stopLoopback(budget, token)).inProgress());
+  for (unsigned i = 0; i < calls - (bist ? 7U : 3U); ++i) CHECK(pollOne(driver, bus, token).inProgress());
+  const auto at = bus.frames;
+  const auto target = firstFrame + frames - (bist ? 8U : 3U);
+  CHECK(at == target);
+  if (at != target) return;
+  const uint16_t expected = forced ? 0x2100 : 0x1000;
+  const auto& verified = bus.trace[at - (hard ? 7U : 5U)];
+  // HARD reloaded isolation. The saved extras RMW clears it after profile verification.
+  CHECK(verified.kind == FrameKind::READ && verified.reg == 0 && verified.value == (expected | (hard ? 0x0400 : 0)));
+  CHECK(driver.settingsSnapshot().bmcrValid && driver.settingsSnapshot().rawBmcr == verified.value);
+  CHECK(bus.words[0] == expected);
+  CHECK(bus.trace[at - 1].kind == FrameKind::WRITE && bus.trace[at - 1].reg == 17);
+  CHECK((bus.words[17] & 0x0300U) == 0x0300U);
+  CHECK(driver.operationSnapshot().phase == OperationPhase::VERIFY);
+
+  // Replace only this one receipt. No raw read or change to the register model.
+  bus.corruptCall = static_cast<int>(bus.calls);
+  bus.corruptValue = forced ? 0x2000 : 0x0000;
+  switch (sample) {
+    case FinalSample::MATCH: bus.corruptValue = expected; break;
+    case FinalSample::CHANGED: break;
+    case FinalSample::RELEASE: bus.releaseCall = bus.corruptCall; break;
+    case FinalSample::LATE: bus.lateCall = bus.corruptCall; break;
+    case FinalSample::LOOPBACK: bus.corruptValue = expected | 0x4000; break;
+    case FinalSample::RESET: bus.corruptValue = 0x8000; break;
+    case FinalSample::UNOWNED: bus.corruptValue = expected | 0x0201; break;
+  }
+  auto status = pollOne(driver, bus, token);
+  const auto receipt = driver.transportSnapshot().lastBatch.frames[0];
+  CHECK(bus.frames == at + 1U && bus.trace[at].kind == FrameKind::READ && bus.trace[at].reg == 0);
+  CHECK(receipt.attempted && receipt.completed && receipt.valueValid && receipt.value == bus.corruptValue);
+  if (status.inProgress()) status = drain(driver, bus, token);
+  const auto result = take(driver, token);
+  if (sample == FinalSample::MATCH || sample == FinalSample::UNOWNED) {
+    CHECK(status.ok() && result.status.ok() && !result.mismatch.valid);
+    CHECK(result.persistentRestored && result.loopback.stopped && !result.cleanupOwed);
+    CHECK(bus.frames == firstFrame + frames && bus.calls == firstCall + calls);
+    if (!hard) CHECK(bus.now == start + frames * bus.frameTime);
+    restored(driver, bus, intent);
+    return;
+  }
+
+  const auto error = sample == FinalSample::RELEASE ? Err::MDIO_ERROR :
+      sample == FinalSample::LATE ? Err::OPERATION_TIMEOUT :
+      sample == FinalSample::RESET ? Err::INVALID_CONFIG : Err::CONFIG_MISMATCH;
+  CHECK(status.is(error) && result.status.is(error));
+  if (status.ok()) {
+    std::fprintf(stderr, "Accepted final BMCR %04X after %04X, mode %u, BIST %u\n",
+                 unsigned(bus.corruptValue), unsigned(expected), unsigned(mode), unsigned(bist));
+    return;
+  }
+  CHECK(bus.frames == at + 1U && result.failingBatch.completedFrames == 1);
+  CHECK(result.cleanupOwed && result.temporaryMayBeActive && !result.persistentRestored && !result.loopback.stopped);
+  CHECK(driver.operationSnapshot().cleanupOwed && driver.operationSnapshot().temporaryMayBeActive);
+  CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY && driver.settingsSnapshot().observedStale);
+  CHECK(driver.linkSnapshot().stale);
+  unchangedIntent(intent, driver.settingsSnapshot());
+  if (sample == FinalSample::RESET) {
+    CHECK(!result.mismatch.valid && !driver.isInitialized());
+    return;
+  }
+  if (sample == FinalSample::RELEASE) {
+    CHECK(result.status.detail == -37 && result.failingBatch.release.detail == -37);
+    bus.releaseCall = -1; // The owner repaired the controller before retry.
+  }
+  if (sample == FinalSample::LATE) CHECK(result.status.detail == static_cast<int32_t>(TimeoutDetail::DEADLINE) && result.failingBatch.late);
+  const auto& mismatch = result.mismatch;
+  CHECK(mismatch.valid && !mismatch.mmd && mismatch.registerAddress == 0);
+  CHECK(mismatch.mask == (hard ? 0x7D80 : sample == FinalSample::LOOPBACK ? 0x4000 : 0x3100));
+  CHECK(mismatch.expected == (sample == FinalSample::LOOPBACK ? 0 : expected) && mismatch.observed == bus.corruptValue);
+  if (hard) CHECK(!driver.isInitialized());
+  OperationToken retry;
+  CHECK((bist ? driver.stopBist(allowance(), retry) : driver.stopLoopback(allowance(), retry)).inProgress());
+  CHECK(retry.value != token.value && drain(driver, bus, retry).ok());
+  const auto recovered = take(driver, retry);
+  CHECK(recovered.persistentRestored && recovered.loopback.stopped && !recovered.cleanupOwed);
+  restored(driver, bus, intent);
+  CHECK(result.status.is(error) && result.cleanupOwed && !result.persistentRestored && mismatch.observed == bus.corruptValue);
+}
+
 void stopFailures() {
+  for (auto mode : TEST_MODES) for (bool forced : {false, true}) {
+    finalBmcr(mode, forced, FinalSample::MATCH);
+    finalBmcr(mode, forced, FinalSample::CHANGED);
+  }
+  for (auto sample : {FinalSample::RELEASE, FinalSample::LATE, FinalSample::LOOPBACK,
+                      FinalSample::RESET, FinalSample::UNOWNED}) {
+    finalBmcr(LoopbackMode::MII, false, sample);
+  }
+  finalBmcr(LoopbackMode::ANALOG, false, FinalSample::CHANGED, true);
   // The profile is already checked while restoration of the saved
   // diagnostic fields still holds back publication of trust.
   for (auto mode : {LoopbackMode::MII, LoopbackMode::DIGITAL}) {

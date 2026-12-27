@@ -11,7 +11,11 @@ void p25Modes() {
       ready(driver,bus);
       OperationToken token;
       CHECK(driver.startInitialize({ResetKind::HARD,entry.first},budget(entry.second-shortBy),token).inProgress());
-      CHECK(drain(driver,bus,token).ok()==(shortBy==0U));
+      const auto status=drain(driver,bus,token);
+      CHECK(status.ok()==(shortBy==0U));
+      if (shortBy) {
+        CHECK(status.is(Err::OPERATION_TIMEOUT) && status.detail==static_cast<int32_t>(TimeoutDetail::BOUND_ADMISSION));
+      }
       CHECK(take(driver,token).persistentRestored==(shortBy==0U));
       CHECK(bus.hard==(shortBy==0U?1U:0U));
     }

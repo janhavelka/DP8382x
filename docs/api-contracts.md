@@ -566,52 +566,90 @@ retains normalized release evidence independently of the operation status.
 
   The status never changes once frozen. `takeResult` before terminal returns RESULT_NOT_AVAILABLE. Take always succeeds
   once pending, so evidence can always be delivered.
-- **OP-5 Poll.** At most one batch per call, in this order:
-  1. Sample time. A regression latches CLOCK_CONTRACT and freezes.
-  2. If raw time >= deadline, freeze OPERATION_TIMEOUT/DEADLINE before any I/O.
-  3. If the next action is not due, or a hard-reset floor is pending, return IN_PROGRESS with no I/O. The floor applies to every
-     operation kind.
-  4. If the next batch exceeds remaining frames, freeze FRAME_BUDGET. If its bound cannot fit before the deadline, freeze
-     BOUND_ADMISSION.
-  5. If the next batch exceeds `maxFrames`, return IN_PROGRESS with no I/O. So `maxFrames=0` is bookkeeping only, and a short
-     slot is never fatal.
-  6. Otherwise run it.
+- **OP-5 Poll.** A running operation can issue at most one complete batch per poll.
+  1. Sample the clock. Regression or overflow of `upper = raw + clockLagUs`
+     latches CLOCK_CONTRACT. At `raw >= deadlineUs` freeze OPERATION_TIMEOUT/DEADLINE.
+  2. Yield while the bus quiet interval or next poll time is pending. Every
+     operation respects the quiet interval. Once due, check any intervening
+     quality or active-link evidence that can block the next step.
+  3. Admit the next batch against the operation's remaining budget. Too few
+     physical frames gives OPERATION_TIMEOUT/FRAME_BUDGET. Otherwise require
+     `upper + fixedUs + batchFrames * frameUs < deadlineUs` or freeze
+     OPERATION_TIMEOUT/BOUND_ADMISSION.
+  4. If the complete batch exceeds this poll's `maxFrames` slice, yield.
+     Even a zero slice must pass step 3 when work is due.
+  5. Check the applicable profile pass, then reset reservation (OP-6).
+  6. Before invoking the transport, the executor samples time again, checks
+     bus quiet and repeats the ordinary batch checks with the fresh time.
+     It then checks reset, profile and finally EEE or functional mode, in
+     that order. A failure here prevents the callback. Charge attempted
+     frames against the original aggregate budget when the callback runs.
 
-  A poll that issues no batch and sees the same raw clock value as the last sample any poll took, including a post-callback sample,
-  increments `stalledPolls`. Any batch or clock advance resets it, and the first poll of an operation never stalls. Reaching
-  `maxStalledPolls` freezes OPERATION_TIMEOUT/POLL_BUDGET. Frames bound batches and stalls bound waits, so a frozen clock always
-  terminates, within `(frames + 1) * maxStalledPolls + 1` polls. The
-  default of 100000 is deliberately large, because this is a fault path: a tight loop on a 100 Hz tick clock must not trip it, while a
-  frozen clock still ends in about 100 s at 1 ms polls. Lower it only if the clock's tick is shorter than poll spacing times the value.
+  A yield returns IN_PROGRESS without I/O unless the stall limit is reached.
+  If the raw clock still matches the previous poll's last sample, including
+  a post-callback sample, yielding increments `stalledPolls`. A batch or clock
+  advance resets it. The first poll never stalls. Reaching `maxStalledPolls`
+  freezes OPERATION_TIMEOUT/POLL_BUDGET. Frames bound batches and stalls bound
+  waits, so a frozen clock terminates within `(frames + 1) * maxStalledPolls + 1`
+  polls. The default of 100000 allows tight polling on a 100 Hz tick clock
+  while a frozen clock still ends in about 100 s at 1 ms polls. Lower it
+  only if the clock's tick is shorter than poll spacing times the value.
   For example, a reset completed at raw zero with a 10,000 µs lag and a
   5,000 µs poll interval is due at 15,000 µs. On a 100 Hz floor clock its
   first eligible sample is 20,000 µs. Early polls at either preceding tick
-  issue no frame. A short slice at exact aggregate bound equality still
-  returns BOUND_ADMISSION before yielding.
-- **OP-6 Procedure look-aheads.** Two additional reservations precede mutation:
-  - Reset admission reserves the command batch and first completion read, requiring
-    `raw + 4 * clockLagUs + bound(command) + wait + bound(read) < deadline` with checked addition.
-    `wait` is `pollIntervalUs`, or `max(hardResetQuietUs(), pollIntervalUs)` us for HARD. This applies to
-    initialization/restoration reset, loopback restart and the two-frame calibration-clear/HARD batch.
-    Insufficient frames/time returns BOUND_ADMISSION without mutation. The four lags cover entry,
-    command-completion anchoring, quantized first-due sample and completion-read admission;
-    the raw clock step must not exceed clockLagUs.
-  - EEE enable/owned-recipe replay reserves its complete recipe floor before its capability
-    check/reset: 75 frames and 21 callbacks, or 71 frames and 20 callbacks after capability was
-    checked. Require `raw + 4 * clockLagUs + frames * frameUs + callbacks * fixedUs + wait < deadline`
-    and sufficient frames, otherwise BOUND_ADMISSION. The initial floor includes both self-checks,
-    recipe rows and first reset poll; the smaller floor excludes the completed capability
-    check. Identity/profile replay needs additional allowance.
-    [EEE](eee.md) owns the exact procedure and the meaning of this source-selected recipe.
-  At poll entry the ordinary aggregate budget check precedes a short-slice yield.
-  A slice large enough for the batch also checks the reset reserve. Immediately before
-  the callback the executor takes a fresh clock sample, checks the ordinary batch,
-  then checks the applicable reset and EEE reserves in that order. Equality with
-  the deadline rejects the batch before its first frame. Earlier accepted effects
-  remain in the operation result.
-  Other cooperative steps admit only the next batch. Direct multibatch calls have their own
-  aggregate budgets. Neither look-ahead promises completion if owner polling is late;
-  accepted effects and OP-9 obligations remain on subsequent failure.
+  issue no frame. If the next batch's bound ends exactly at the deadline,
+  even a short slice returns BOUND_ADMISSION.
+- **OP-6 Procedure reservations.** Some steps require enough aggregate budget
+  for more than the next batch, even before a preflight read. For `F` physical
+  frames in `C` callbacks the transfer bound is `F * frameUs + C * fixedUs`.
+  Exactly `F` remaining frames suffice. The time bound including waits and
+  clock allowances must finish **strictly before** the deadline. Equality
+  rejects before submission. The slice need only fit the next batch.
+
+  - **Profile passes** apply on DP83826AI/AE, DP83825I and DP83822. From
+    `upper`, reserve the selected apply or verification pass at quality
+    preflight and at the first interface or pin transaction. Wake and
+    interrupt procedures reserve at identification and again at selected
+    mutation steps once the remaining work is known. Include pending
+    interrupt work where required by the wake route.
+  - **DP83822 medium and interface** checks also run as profile checks.
+    Before changing CR2, reserve medium selection, the selected copper or
+    fiber profile, owned replay (including PCS clock and EEE as applicable)
+    and any admitted interface transition. The latter must fit the remaining
+    allowance after the other reservations. Recheck the transition at its
+    mode read and selected write/restart steps, including the restart wait
+    and clock lag when needed. Fiber configuration checks the pass before
+    the initial BMCR read and the remaining work at the optical and BMCR
+    updates. Optical refresh separately reserves its remaining callbacks,
+    clock lag and any outstanding settling interval. [SFD](interface-clock.md#dp83822-mii-delimiter-outputs)
+    reserves the remaining rows, clock allowances, pending restart wait and
+    applicable interrupt work. Medium selection also budgets for SFD replay.
+  - **Reset** requires `raw + 4 * clockLagUs + transfer bound + wait < deadlineUs`
+    for the command and first completion read. This covers initialization
+    and restoration, loopback restart and the two-frame calibration-clear/HARD
+    batch. Use `pollIntervalUs` for the wait, raised to at least
+    `hardResetQuietUs()` for HARD. Anchor the wait at the command completion
+    upper bound or a later post-callback upper bound. The four lags cover entry, command completion
+    anchoring, the quantized first due sample and completion-read admission.
+    The raw clock step must not exceed `clockLagUs`.
+  - **[EEE](eee.md) and functional mode** have separate callback-entry checks.
+    DP83826 enable and enabled replay use the reset time formula with the
+    grade's recipe cost before capability and again before HARD, deducting
+    the completed capability read. AI/AE include minimum replay and additional
+    owned settings. I/E need separate allowance for replay. DP83825I reserves
+    HARD, first poll, the selected non-RETAIN mode, any script restart wait,
+    reidentification, applicable replay and diagnostic restoration. DP83822
+    reserves the policy writes and readbacks, including any owned TX_ER
+    route, from `upper` before updating the advertisement.
+
+  All budget failures here return OPERATION_TIMEOUT. Profile passes and
+  DP83822 EEE distinguish FRAME_BUDGET from BOUND_ADMISSION as in OP-5,
+  except that the SFD pass returns detail zero for either shortage. Reset,
+  DP83826 recipe and DP83825I functional-mode reservations return
+  BOUND_ADMISSION for either shortage. The ordinary next-batch check still
+  runs first. Direct multibatch calls have their own aggregate budgets.
+  Delayed owner polling or extra hardware polls can exhaust a reservation.
+  Earlier effects and OP-9 obligations survive a later failure.
 - **OP-7 Time.** `clockLagUs` bounds quantization and source-update latency at the instant of reading the clock; scheduling after that read is excluded. Only a raw post-sample >= deadline denies success; there is no publication reserve.
 - **OP-8 Primary and cleanup stay separate.** Each operation has one status and one result. Restoration is a later
   operation with its own token, result and budget, so its success can never rewrite the earlier failure. There is no
@@ -663,6 +701,10 @@ retains normalized release evidence independently of the operation status.
   reapply. On original DP83826 the RESTART command retains registers (table 8-48). Later
   restoration steps can withdraw readiness. DP83822 also withdraws readiness on RESTART. An owning stop that
   completes the full identity, mandatory and replay procedure sets it.
+  On DP83826 a delivered VOD_CFG3 contradiction also clears initialization,
+  even on release or deadline failure. After an interrupted override the
+  independent sample must contradict both possible values. The [analog
+  owner](electrical.md#persistent-analog-profile) defines the comparison.
 - **OP-14 Direct calls during operations.** "Raw writes" here and in OP-9 means raw and typed direct writes, except the owning session's direct stop (OP-9).
 
   | Situation | Admitted raw reads and collector | Raw writes |

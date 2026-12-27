@@ -43,10 +43,28 @@ void p25LoopbackVectors(bool follower) {
     for (unsigned i=start; i<bus.frames; ++i) {
       if (semantic(bus.trace[i]) && bus.trace[i].target==0x16) CHECK((bus.trace[i].value & ~0x705FU)==0);
     }
+    const auto stop = bus.frames;
     CHECK(driver.stopLoopback(budget(), token).inProgress() && drain(driver, bus, token).ok());
     CHECK(take(driver, token).persistentRestored && !driver.operationSnapshot().temporaryMayBeActive);
     CHECK((bus.words[0] & 0x5000U) == 0x1000 && (bus.words[22] & 0x705FU) == 0);
     for (uint16_t reg : std::array<uint16_t,4>{0x0122, 0x0123, 0x0130, 0x001F}) CHECK(writes(bus, start, reg) == 0);
+    if (entry.mode == LoopbackMode::PCS_INPUT) {
+      // Repeat the same ordinary stop with AN disabled only in its last BMCR sample.
+      unsigned last = stop;
+      for (auto i = stop; i < bus.frames; ++i) {
+        if (bus.trace[i].kind == FrameKind::READ && bus.trace[i].reg == 0) last = i;
+      }
+      CHECK(last > stop);
+      CHECK(driver.startLoopback(options,budget(),token).inProgress() && drain(driver,bus,token).ok());
+      take(driver,token);
+      bus.corruptFrame = static_cast<int>(bus.frames + (last - stop));
+      bus.corruptMask = 0x1000;
+      CHECK(driver.stopLoopback(budget(),token).inProgress() && drain(driver,bus,token).is(Err::CONFIG_MISMATCH));
+      const auto failed = take(driver,token);
+      CHECK(failed.cleanupOwed && failed.temporaryMayBeActive && !failed.persistentRestored);
+      CHECK(failed.mismatch.valid && failed.mismatch.registerAddress == 0 && failed.mismatch.mask == 0x3100);
+      CHECK(failed.mismatch.expected == 0x1000 && failed.mismatch.observed == 0);
+    }
   }
 }
 

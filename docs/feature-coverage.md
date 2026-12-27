@@ -14,7 +14,15 @@ tests on each target exercise flow-control rejection and explicit retry.
 `link_independent_settings` checks both direct and indirect copper profile
 reads across all nine grades, including mandatory DP83826 VOD readback.
 `autorun_replay` and `loopback_stop_failures` check contradictory reads
-while restoration is pending. `pins_replay` and `power_policy` exercise
+while restoration is pending. The latter also changes just the final BMCR
+sample after replay. `link_interrupted_vod` checks lost acknowledgement,
+lost readback, cancellation and recovery. Both suites run on I, E, AI and
+AE with the corresponding unprefixed, `e_`, `ai_` and `ae_` names.
+`p25_diagnostics` and `p22_loop_bist_loopback` exercise ordinary stop on
+the other maps, including IF optical reverse loopback. `p22_fiber_operations`,
+`p22_power_pins_sfd`, `p22_eee`, `p25_functional_modes` and the DP83826
+`eee_ownership_timing` suites check procedure budgets.
+`pins_replay` and `power_policy` exercise
 link settings shared with pin and power controls.
 `cli_hil_campaign` covers fresh mirror checks
 after reset and authorized or denied recovery. `cli_hil_features` checks

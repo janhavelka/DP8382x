@@ -102,6 +102,9 @@ applied termination. The driver keeps this proof separately from the latest
 raw word, even if a pending feature temporarily withholds initialization
 and no link profile is owned. An override keeps the old value in force until
 its write. The ensuing readback and later verification use the new target.
+If that write might have taken effect but verification was interrupted,
+independent reads can rule out both the old and requested values. A match
+to either leaves cleanup owed. [Termination evidence](electrical.md#persistent-analog-profile)
 A contradiction makes the cached link stale and requires initialization.
 The same rule applies to a delivered word followed by a failed controller
 release or deadline check. A successful raw read still returns the word.

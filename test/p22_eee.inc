@@ -2,6 +2,38 @@
 // DEVAD independently; only MMD3/0016 clears on read for this part.
 void p22EeeFailures() {
   test::declaredVariant=Variant::DP83822I;
+  // Each owned policy word costs a five-frame update and four-frame readback.
+  // Locate the first advertisement batch independently of the earlier board,
+  // capability and optional pin checks. Jump only at callback admission.
+  for (bool route : {false,true}) {
+    auto policy=settings();
+    if (route) { policy.txErPinOwned=true; policy.txErPin=Dp83822TxErPin::COL; }
+    Controller reference; Driver baseline; ready(baseline,reference);
+    const auto start=reference.frames;
+    configured(baseline,reference,policy);
+    const auto prefix=findWrite(reference,start,7,0x003C,2)-4U-start;
+    const unsigned frames=route?36U:18U, calls=route?8U:4U;
+    for (unsigned scenario=0;scenario<3;++scenario) {
+      Controller b; Driver d; ready(d,b);
+      OperationToken t;
+      const auto first=b.frames, mutations=b.mutations;
+      CHECK(d.startConfigureEee(policy,budget(prefix+frames-(scenario==0?1U:0U)),t).inProgress());
+      while (b.frames<first+prefix && poll(d,b,t).inProgress()) {}
+      CHECK(b.frames==first+prefix && b.mutations==mutations);
+      const auto before=b.calls;
+      b.jumpClockCall=b.clocks+2;
+      b.jumpClockTo=1000000U-1U-4U*frames-8U*calls-(scenario==2?1U:0U);
+      const auto status=poll(d,b,t);
+      if (scenario==2) {
+        CHECK(status.inProgress() && b.calls==before+1 && b.frames==first+prefix+5 && b.mutations==mutations+1);
+        CHECK(d.cancel(t).ok() && take(d,t).cleanupOwed);
+      } else {
+        CHECK(status.is(Err::OPERATION_TIMEOUT) && b.calls==before && b.mutations==mutations);
+        CHECK(status.detail==static_cast<int32_t>(scenario==0?TimeoutDetail::FRAME_BUDGET:TimeoutDetail::BOUND_ADMISSION));
+        CHECK(!take(d,t).mutationAttempted);
+      }
+    }
+  }
   auto want=settings();
   want.txErPin=Dp83822TxErPin::COL;
   want.txErPinOwned=true;

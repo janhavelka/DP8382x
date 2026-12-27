@@ -320,6 +320,11 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
                 (_settings.desired.mode == LinkMode::AUTONEGOTIATED ? 0x1000U :
                  ((_settings.desired.forced.speed == LinkSpeed::MBPS_100 ? 0x2000U : 0U) |
                   (_settings.desired.forced.duplex == Duplex::FULL ? 0x0100U : 0U))));
+          } else if (!resetActive) {
+            // Ordinary loopback and BIST stop have already replayed the
+            // persistent profile. Check its stable image on this same read,
+            // even if release or the deadline check subsequently failed.
+            _retainOwnedMode(value, &_result.mismatch);
           }
           break;
         case LoopStep::VERIFY_STOP_BISCR: mask = 0x705F; expected = static_cast<uint16_t>(_loopSavedBiscr & mask); break;
@@ -329,6 +334,7 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
       if (!resetActive && mask != 0U && (value & mask) != expected && !_result.mismatch.valid) {
         _result.mismatch = {true, false, 0, batch.frames[0].registerAddress, mask, expected, value};
       }
+      if (_loopStep == LoopStep::VERIFY_STOP_BMCR && _result.mismatch.valid) { _invalidateLink(); }
     }
     if (_loopStep == LoopStep::RESTART) { _result.commandAccepted = completed != 0U; }
   }

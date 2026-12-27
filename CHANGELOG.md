@@ -64,6 +64,13 @@ published.
 
 ### Fixed
 
+- Loopback and BIST stop check the persistent mode again in their last
+  BMCR sample. A contradiction keeps restoration outstanding.
+- After an interrupted DP83826 termination write, a raw word inconsistent
+  with both possible settings withdraws initialization and link evidence.
+- The [budget contract](docs/api-contracts.md#one-cooperative-operation-and-retained-result)
+  now covers profile and variant-specific reservations. Host builds check
+  all seven portable headers in separate translation units.
 - Contradictory register reads now withdraw copper profile trust even during
   verification and restoration. A changed mandatory DP83826 VOD setting
   requires initialization, including when a feature is the only owner.

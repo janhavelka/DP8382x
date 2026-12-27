@@ -57,12 +57,18 @@ owner includes every PHY and observes the persistent HARD silence floor.
 6. Verify EEE stable controls, then restore/verify owned autorun, IRQ and power
    policies in the existing order. Only complete proof publishes restoration.
 
-The eighteen recipe rows plus two self-checks require at least 74 frames.
-Admission reserves 75 including the first reset poll, with 21 bounded callbacks,
-quantization and HARD silence; identity/profile replay needs additional allowance.
-After the precheck, the remaining recipe floor is 71 frames/20 callbacks.
-Actual late owner polling can still exhaust the aggregate deadline. No nominal
-EEE sleep/wake interval is used as a completion maximum.
+For I/E the eighteen recipe rows and two self-checks cost 74 frames.
+Including the first reset poll, reserve 75 frames in 21 callbacks before
+capability and 71 in 20 before HARD. Allow separately for identity and
+profile replay. On all DP83826 grades the earlier identity, two strap reads,
+BMCR and PHYRCR cost 12 frames in five calls. These precede both reservations.
+
+At each reservation require at least the remaining frame count `F` and
+`raw + 4 * clockLagUs + F * frameUs + C * fixedUs + max(hardResetQuietUs(), pollIntervalUs) < deadlineUs`
+for `C` remaining callbacks. Either shortage returns OPERATION_TIMEOUT with
+BOUND_ADMISSION after the ordinary batch check. Extra reset polls and late
+owner scheduling can still exhaust the budget. No nominal EEE sleep/wake
+interval is used as a completion maximum. [Poll order and other reservations](api-contracts.md#one-cooperative-operation-and-retained-result)
 
 Disable uses HARD plus shared persistent replay, then verifies advertisement
 clear. There is no inverse opaque recipe. With owned EEE on DP83826 grades, each
@@ -128,16 +134,26 @@ and physical evidence are separate from portable protocol tests.
 
 The revision-4 profile executes SNLS783A section 8.3.3.1 in order. From the
 capability check the recipe, whole-word advertisement check and first HARD
-poll require 111 frames in 30 callbacks. With reidentification, strap
-capture, VOD, AN policy and final EEE verification, the minimum for that
-path is 178 frames in 59 callbacks. The five prior preflight callbacks use
-12 frames. Additional owned controls reserve their replay before the reset.
+poll require 111 frames in 30 callbacks. Admission also includes at least
+67 frames in 29 calls for replay. Reidentification and straps cost 10/3,
+EEE policy 17/4, mandatory VOD 8/2, AN 24/18 and final EEE proof 8/2.
+This gives 178 frames in 59 callbacks before capability and 174 in 58
+after deducting its four frames and one call. Both checks add the cost of
+replaying other owned settings.
 Further hardware polling consumes the remaining allowance. Live status reads
 take PHYSTS before the consuming BMSR samples at both ends.
 
 The last two writes are BMCR=3300 and vendor 0466=FD00. The result retains
 the restart outcome separately if the last transaction fails. The 36 microsecond wake
 value is nominal. [A procedure ledger](registers/dp83826a-procedures.json)
+
+## DP83825I functional mode
+
+Enabling selects EXTENDED_REACH_EEE. Disabling selects DEFAULT. The
+functional-mode reservation before HARD includes the first reset poll,
+the selected script and its restart wait when present, identity and board
+checks, applicable policy replay and saved diagnostic settings. See the
+[functional-mode contract](api-contracts.md#dp83825i-functional-mode-and-feature-ownership).
 
 ## DP83822I, H, IF and HF on copper
 
@@ -151,6 +167,12 @@ On an IF/HF board strapped for FX and declared for copper, initialization
 selects and verifies copper before replaying the PCS RX clock and EEE policy.
 Verification reads them without commanding a restart. Forced 100BASE-FX
 does not exchange EEE advertisements.
+
+After any capability and pin preflight, the first advertisement update
+requires room for two five-frame updates and two four-frame readbacks.
+That is 18 frames in four calls, or 36 in eight with the two owned TX_ER
+words. Require `raw + clockLagUs + F * frameUs + C * fixedUs < deadlineUs`.
+Reserve separately for the later link replay and final verification.
 
 The shared settings retain their existing encoding. With `enabled=true`,
 leave `bypassBit0=false` to set the capability-enable field. Set

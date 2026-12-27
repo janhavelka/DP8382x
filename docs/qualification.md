@@ -58,6 +58,12 @@ application owns its networking, EtherCAT timing, and power delivery.
 
 ## Verification records
 
+Windows offline fixture reliability remains open. The December 27 simulated
+run covered the previously failing serial, campaign, feature, soak and
+interruption cases without reproducing the failures. The earlier runs lack
+the timing evidence needed to distinguish a device reply from a delayed
+worker, file publication, close or process timeout.
+
 For a [copied component](packaging.md#copying-the-native-component), check
 the exact archive against the intended driver commit. Require both the
 extracted example and the independent `dp8382x_copy` link for each target.

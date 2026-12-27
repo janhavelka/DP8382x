@@ -366,6 +366,39 @@ void downstreamReplay() {
 }
 void replay() {
   downstreamReplay();
+  // The earlier proof may itself be an override. A second request does
+  // not make the startup value plausible again until a reset or replay.
+  for (bool reset : {false,true}) {
+    Controller bus; Driver driver; ready(driver,bus);
+    AnalogSettings policy;
+    policy.maintenanceAdmitted=policy.macStopped=policy.fixtureAdmitted=true;
+    policy.terminationOwned=policy.terminationOverrideAdmitted=true;
+    policy.mdiTermination=6;
+    configured(driver,bus,policy);
+    CHECK(bus.ext[0x30E]==0x6A40);
+    policy.mdiTermination=5;
+    auto token=start(driver,bus,policy);
+    for (unsigned i=0;i<3;++i) CHECK(poll(driver,bus,token).inProgress());
+    CHECK(bus.ext[0x30E]==0x5A40 && driver.cancel(token).ok());
+    CHECK(take(driver,token).cleanupOwed);
+    uint16_t word=0;
+    bus.ext[0x30E]=0x6A40;
+    CHECK(driver.readMmd(31,0x30E,word,budget().io).ok() && driver.isInitialized());
+    if (reset) {
+      CHECK(driver.invalidateDeviceState(InvalidationReason::EXTERNAL_RESET).ok());
+      CHECK(!driver.isInitialized() && !driver.operationSnapshot().cleanupOwed);
+      CHECK(driver.startInitialize({ResetKind::NONE},budget(),token).inProgress());
+      CHECK(poll(driver,bus,token).inProgress()); // Fresh accepted identity, no VOD write yet.
+    }
+    bus.ext[0x30E]=0x4A40;
+    CHECK(driver.readMmd(31,0x30E,word,budget().io).ok() && word==0x4A40);
+    CHECK(!driver.isInitialized());
+    if (reset) {
+      CHECK(driver.operationSnapshot().state==OperationState::RUNNING);
+      CHECK(drain(driver,bus,token).ok() && take(driver,token).persistentRestored);
+      CHECK(driver.isInitialized() && bus.ext[0x30E]==0x5A40);
+    } else CHECK(driver.operationSnapshot().cleanupOwed);
+  }
   for(auto reset:{ResetKind::NONE,ResetKind::PCS,ResetKind::HARD,ResetKind::RESTART}) {
     Controller b;Driver d;ready(d,b);configured(d,b,settings());OperationToken t;const auto first=b.frames;
     CHECK(d.startInitialize({reset},budget(),t).inProgress());CHECK(drain(d,b,t).ok());const auto r=take(d,t);

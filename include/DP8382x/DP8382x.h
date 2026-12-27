@@ -1829,6 +1829,8 @@ public:
   /// @pre Owner has stopped diagnostic traffic; no operation result remains pending.
   /// @note Clears selectors, reuses initialization/profile replay, then verifies saved
   /// temporary fields. DP83826 digital uses HARD; DP83822 uses NONE and replays saved routing.
+  /// The final BMCR must still match the persistent mode. A contradiction retains
+  /// cleanup and possible temporary activity for a separately budgeted recovery.
   Status stopLoopback(const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Copy session evidence without bus/clock activity.
   /// @return Current temporary flag and retained start identity/options; no packet proof.
@@ -1971,6 +1973,8 @@ public:
   /// @param[out] token Published only on successful admission.
   /// @return IN_PROGRESS or local rejection; source-gated requests perform no I/O.
   /// @note Split MDIX codes use a verified low 8 bridge; cancellation retains OP-9 debt.
+  /// A possibly applied DP83826 termination write leaves the previous and requested
+  /// values plausible until verified. A raw observation cannot discharge cleanup.
   Status startConfigureAnalog(const AnalogSettings& settings, const OperationBudget& budget, OperationToken& token) noexcept;
   /// @brief Apply and verify a DP83822 copper tuning change in the existing analog operation slot.
   /// @param[in] setting Field, unshifted code and board maintenance grant.
@@ -2448,8 +2452,11 @@ public:
   /// @note SNLS647I 8.3.11.1/.5, tables 8-31/32. Clause 22 aliases inherit the
   /// same policy. Raw TDR/MSE/strap words do not establish freshness or units.
   /// Vendor aliases retain the same invalidation effects as readClause22.
-  /// On DP83826, a completed VOD_CFG3 read contradicting the applied bits [15:6]
-  /// withdraws initialization even if release or the deadline later fails.
+  /// On DP83826, VOD_CFG3 bits [15:6] must agree with the verified value or,
+  /// after an interrupted override, either possible value. A contradiction
+  /// withdraws initialization and stales the link even on release or deadline
+  /// failure. The completed sample survives in settingsSnapshot(). A successful
+  /// read still returns OK and the word. Errors leave the output unchanged.
   Status readMmd(uint32_t devad, uint32_t registerAddress, uint16_t& value,
                  const IoBudget& budget, bool* invoked = nullptr) noexcept;
   /// @brief Write one admitted vendor-MMD word in one four-frame batch.
@@ -2895,10 +2902,11 @@ private:
   // another changed register can withdraw first.
   uint16_t _provedMirror{0};
   bool _mirrorProved{false};
-  // Keep the applied DP83826 VOD separate from the most recent raw sample.
-  // Restoration can temporarily withdraw readiness after a successful check.
+  // The pending override is retained in analog intent under the cleanup
+  // barrier. Neither candidate can be inferred from the latest raw sample.
+  enum class VodProof : uint8_t { NONE, VERIFIED, OVERRIDE_PENDING };
   uint16_t _provedVod{0};
-  bool _vodProved{false};
+  VodProof _vodProof{VodProof::NONE};
   bool _profileCheckedThisPass{false};
   bool _initialized{false};
   bool _quietPending{false};
