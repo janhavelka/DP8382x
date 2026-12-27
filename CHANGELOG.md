@@ -76,7 +76,9 @@ published.
   The raw frame example also performs this check at boot.
 - Campaign records keep the primary operation separate from cleanup and
   simulated application probes. An interrupted optical sample preserves
-  a failed restart. See the [replay notes](docs/hil-runner.md).
+  a failed restart. The 10BASE-Te case checks for lost initialization after
+  VOD drift and requires explicit permission to recover. See the
+  [replay notes](docs/hil-runner.md).
 - The design guide now uses the current P4X and S31 wiring records.
 
 [Unreleased]: https://github.com/janhavelka/DP8382x/tree/main

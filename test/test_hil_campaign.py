@@ -563,6 +563,28 @@ class CompiledCampaignTests(unittest.TestCase):
                 self.assertEqual("connection initialize none" in data["commands"], bool(flags))
                 self.assertEqual(runner.verify(self.folder / ("owned-apply" + suffix + ".json")), data)
 
+    def test_vod_drift_requires_a_separate_reinitialization_grant(self):
+        send = runner.FixtureProcess.send
+
+        def lose_vod(fixture, line, deadline=None):
+            if line == b"registers read mmd 31 0x030E\n":
+                send(fixture, b"$lose-vod\n", deadline)
+            return send(fixture, line, deadline)
+
+        for grant, expected in (((), "NOT RUN"), (("--reinitialize",), "PASS")):
+            suffix = "-vod-authorized" if grant else "-vod-denied"
+            with self.subTest(grant=grant), patch.object(runner.FixtureProcess, "send", lose_vod):
+                code, data, raw = self.run_case("10base-te", suffix, grant)
+                self.assertIn(b"value=33792", raw)
+                row, = data["cases"]
+                self.assertEqual((code, data["verdict"], row["verdict"]), (1, "FAIL", "FAIL"))
+                self.assertIn("VOD initialization readback", row["message"])
+                self.assertEqual(row["restoration"], {"required": True, "verdict": expected})
+                commands = data["commands"]
+                self.assertEqual(commands.count("connection initialize none"), int(bool(grant)))
+                self.assertEqual(commands.count("configuration apply an 15 asymmetric mdix 3"), int(bool(grant)))
+                self.assertEqual(runner.verify(self.folder / ("10base-te" + suffix + ".json")), data)
+
     def test_optical_failure_survives_an_interrupted_sample(self):
         send = runner.FixtureProcess.send
 

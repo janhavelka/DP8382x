@@ -978,10 +978,10 @@ class Campaign:
             needs_replay = slot.fields["cleanup_owed"] == "1"
             failed_io = (failure and failure.primary != "OK" and not link_changed(failure)
                          and failure.cmd not in ("application.status", "cached.health"))
-            if self.mirror_bits is not None and not needs_replay and (self.mirror_lost or failed_io):
-                # The driver withdraws initialization on mirror loss. A failed
-                # live observation can expose that state without any CR3 word
-                # or cleanup obligation in the operation slot.
+            failed_vod = self.spec.id == "10base-te" and failure and failure.cmd == "registers.read"
+            if not needs_replay and (failed_vod or (self.mirror_bits is not None and (self.mirror_lost or failed_io))):
+                # Even a successful raw VOD read can withdraw initialization.
+                # As with mirror loss, there may be no slot cleanup obligation.
                 health = yield from self.read("cached health", cleanup=True)
                 if self.mirror_lost or health.fields["initialized"] == "0":
                     require(self.declaration["reinitialize"], health,

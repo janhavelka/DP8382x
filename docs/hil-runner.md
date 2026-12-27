@@ -107,6 +107,11 @@ then reapplies and verifies the saved profile. Without that grant it
 reports that the saved profile was not restored. The original failure
 remains in either case.
 
+For `10base-te`, a failed VOD readback assertion also triggers a cached
+health check. The raw read can succeed while the returned word invalidates
+initialization. The same grant and ownership checks apply before replay.
+The failed VOD assertion remains in the verdict after a successful recovery.
+
 The first evidence of mirror loss can arrive while checking a reconnected
 peer or applying the saved profile. If the apply reports device invalidation
 before any possible write, the runner can repeat the ownership checks,
