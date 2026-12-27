@@ -406,6 +406,9 @@ Status DP8382x::_advanceAnalog(Status status,bool called,const MdioBatch& batch)
       if ((value&mask)!=expected) {
         if (!_result.mismatch.valid) { _result.mismatch={true,true,31,address,mask,expected,value}; }
         if (!_analogVerifyOnly) { return _finishAnalog(Status::Error(Err::CONFIG_MISMATCH,"Analog readback mismatch")); }
+      } else if (address==0x030E && _analog.desired.terminationOwned) {
+        // Only a checked override supersedes the mandatory DP83826 value.
+        _provedVod=expected; _vodProved=true;
       }
       _analogWords[row]=value;
       if (bridge) { _analogStep=AnalogStep::APPLY; _operation.phase=OperationPhase::RESTORE; }

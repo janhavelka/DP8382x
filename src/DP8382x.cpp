@@ -639,6 +639,7 @@ Status DP8382x::bind(const Config& config) noexcept {
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
   _mirrorProved = false;
+  _vodProved = false;
   if (config.medium == Medium::FIBER) {
     _settings.desired = forcedFiberSettings(Duplex::FULL);
     _settings.desiredValid = true;
@@ -712,6 +713,7 @@ Status DP8382x::end() noexcept {
   _p22RestartUncertain = _p22RestartAccepted = _p22KeepSavedMux = false;
   _p22PriorMode = _p22SavedMux = 0;
   _settings = {};
+  _vodProved = false;
   _fiberRefresh = {};
   _link = {};
   _configuring = false;
@@ -1123,6 +1125,7 @@ ConfigurationMismatch DP8382x::_clockRoleMismatch() const noexcept {
 
 void DP8382x::_invalidateEvidence() noexcept {
   _mirrorProved = false;
+  _vodProved = false;
   if (_sfd.desiredValid) { _sfd.trust = ConfigurationTrust::DIRTY; }
   _sfdRestartVerified = false;
   _p22Cable.fresh=false;
@@ -1423,7 +1426,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
   bool prefix = true;
   bool resetObserved = false;
   bool independentMismatch = false;
-  const bool verifiedAtEntry = _settings.trust == ConfigurationTrust::VERIFIED;
+  // Saved diagnostic fields can still be pending after the link profile
+  // has passed its own checks. Keep comparing it throughout that tail.
+  const bool verifiedAtEntry = _settings.trust == ConfigurationTrust::VERIFIED ||
+      (_profileCheckedThisPass && _operation.state == OperationState::RUNNING);
   const bool checkingProfile = !_polling && _config.medium == Medium::COPPER &&
       _configuring && _operation.state == OperationState::RUNNING;
   // A configuration must not repair a PHY that lost its registers. Other
@@ -1548,12 +1554,14 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       // Independent reads can disprove a verified configuration, including a
       // delivered prefix followed by an error. Leave any retained operation
       // result and the desired profile intact for the caller.
-      // Other features share CR1 and CR2 but do not own their copper link
-      // fields. Their RMW samples and readbacks can expose the same loss.
+      // Other features share registers without owning their link fields.
+      // Include power and isolation in BMCR and LED stretch in PHYCR.
       // Initialization samples the DP83822 medium before reapplying the
       // profile, so its own CR2 preflight is outside this comparison.
-      const bool sharedControl = (address == cmd::REG_CR1 || address == cmd::REG_CR2) &&
-          !_configuring && _featureProcedureActive();
+      const bool sharedControl = !_configuring &&
+          (((address == cmd::REG_CR1 || address == cmd::REG_CR2) && _featureProcedureActive()) ||
+           (address == cmd::REG_BMCR && (_powerWorking || _interfaceWorking)) ||
+           (address == cmd::REG_PHYCR && _pinsWorking));
       if (((verifiedAtEntry && (!_polling || sharedControl)) || checkingProfile) && !resetObserved) {
         const bool hadMismatch = _result.mismatch.valid;
         _retainIndependentSettings(address, receipt.value);
@@ -1571,10 +1579,10 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         // the intended override. A failed readback cannot become a baseline.
         const bool verifyOverride = _analogWorking && _analog.desired.terminationOwned &&
             (_analogVerifyOnly || (_analogStep == AnalogStep::VERIFY && _analogRow == 2U));
-        const auto expected = verifyOverride ? _analogVod3() : static_cast<uint16_t>(_settings.rawVod & 0xFFC0U);
-        const bool applied = _settings.vodValid && (_initialized || _configuring || verifiedAtEntry || _analogWorking);
-        if ((verifyOverride || applied) && (receipt.value & 0xFFC0U) != expected) {
+        const auto expected = verifyOverride ? _analogVod3() : _provedVod;
+        if ((verifyOverride || _vodProved) && (receipt.value & 0xFFC0U) != expected) {
           independentMismatch = true;
+          _vodProved = false;
           _initialized = false;
           _settings.trust = ConfigurationTrust::DIRTY;
           _settings.observedStale = true;
@@ -1813,7 +1821,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         (receipt.attempted || receipt.completed || receipt.valueValid || receipt.effectPossible ||
          _transport.violation != TransportViolation::NONE)) {
       _invalidateLink();
-      const bool initialized = _initialized, mirrorProved = _mirrorProved;
+      const bool initialized = _initialized, mirrorProved = _mirrorProved, vodProved = _vodProved;
       if (address == cmd::REG_CR3 && (frame.readIndex == NO_READ_INDEX || (frame.preserveMask & 0x0060U) != 0x0060U) &&
           (receipt.completed || receipt.valueValid || receipt.effectPossible || _transport.violation != TransportViolation::NONE)) {
         _mirrorProved = false; // This write owns the swap bits. The next verification proves them again.
@@ -1827,7 +1835,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         if (address == cmd::REG_PHYRCR) { _markEvidenceDiscontinuous(); }
       } else if (_analogWorking) {
         _analog.trust = ConfigurationTrust::DIRTY; _analog.observedStale = true;
-        if (address == 0x030EU) { _settings.vodValid = false; }
+        if (address == 0x030EU) { _settings.vodValid = _vodProved = false; }
       } else if (_electricalWorking && address != cmd::REG_PHYRCR) {
         _electrical.controlsVerified = false;
       } else if (_qualityWorking) {
@@ -1893,6 +1901,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
       if (address != 0U && !receipt.completed && !receipt.valueValid && !receipt.effectPossible &&
           _transport.violation == TransportViolation::NONE) {
         _initialized = initialized;
+        _vodProved = vodProved;
         _mirrorProved = mirrorProved; // Readiness without this proof would hide a later loss.
       }
     }
@@ -2254,6 +2263,7 @@ bool DP8382x::_otherControlsVerified(OperationKind owner) const noexcept {
 
 // Shared slot setup only; each public start completes its own admission first.
 void DP8382x::_beginOperation(OperationKind kind, const OperationBudget& budget) noexcept {
+  _profileCheckedThisPass = false;
   const bool owed = _operation.cleanupOwed;
   const bool temporary = _operation.temporaryMayBeActive;
   const auto quietUntil = _operation.busQuietUntilUs;
@@ -3275,12 +3285,16 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
     _settings.vodValid = true;
     const uint16_t expected = _operation.kind == OperationKind::VERIFY && _analog.desiredValid &&
         _analog.desired.terminationOwned ? _analogVod3() : uint16_t{0x4A40};
-    if ((vod & 0xFFC0U) != expected && !_result.mismatch.valid) {
-      _result.mismatch = {true, true, 31, 0x030E, 0xFFC0, expected, vod};
+    if ((vod & 0xFFC0U) != expected) {
+      if (!_result.mismatch.valid) { _result.mismatch = {true, true, 31, 0x030E, 0xFFC0, expected, vod}; }
+      _vodProved = false;
       _settings.trust = ConfigurationTrust::DIRTY;
       _settings.observedStale = true;
       _initialized = false;
       _invalidateLink();
+    } else if (status.ok()) {
+      _provedVod = expected;
+      _vodProved = true;
     }
   }
   if (!status.ok() && _initStep != InitStep::P22_INTERFACE_MODE) { return _finishOperation(status); }

@@ -249,6 +249,41 @@ void failures() {
 }
 
 void replay() {
+  // With no link profile, initialization still verifies the mandatory VOD
+  // before replaying CR1. Readiness stays false while that tail is pending.
+  for (const bool drift : {false,true}) {
+    Controller b; Driver d; OperationToken t;
+    CHECK(d.bind(b.config()).ok());
+    CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok()); take(d,t);
+    CHECK(!d.settingsSnapshot().desiredValid);
+    configured(d,b,true);
+    CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    bool checked=false;
+    for (unsigned n=0;n<64U && !checked;++n) {
+      const auto first=b.frames;
+      if (!poll(d,b,t).inProgress()) break;
+      checked=b.frames==first+4U && b.trace[first+3U].target==0x030E &&
+          b.trace[first+3U].kind==FrameKind::READ;
+    }
+    CHECK(checked && !d.isInitialized() && d.settingsSnapshot().rawVod==0x4A40);
+    b.ext[0x30E]=drift ? 0x8400 : 0x4A7F;
+    uint16_t word=0;
+    CHECK(d.readMmd(31,0x030E,word,{1000000,4}).ok() && word==b.ext[0x30E]);
+    CHECK(d.settingsSnapshot().vodValid && d.settingsSnapshot().rawVod==word);
+    if (drift) {
+      CHECK(d.operationSnapshot().state==OperationState::RESULT_PENDING);
+      const auto failed=take(d,t);
+      CHECK(failed.status.is(Err::CONFIG_MISMATCH) && !d.isInitialized());
+      CHECK(failed.cleanupOwed && !failed.persistentRestored);
+      CHECK(failed.mismatch.valid && failed.mismatch.mmd && failed.mismatch.registerAddress==0x030E);
+      CHECK(failed.mismatch.mask==0xFFC0 && failed.mismatch.expected==0x4A40 && failed.mismatch.observed==0x8400);
+      CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    }
+    CHECK(drain(d,b,t).ok());
+    const auto restored=take(d,t);
+    CHECK(restored.persistentRestored && !restored.cleanupOwed && d.isInitialized());
+  }
   // The pending autorun tail cannot certify a link that changed after its
   // final BMCR read. Only a mutating pass leaves cleanup owed here.
   enum Pass { VERIFY, CONFIGURE, INITIALIZE };

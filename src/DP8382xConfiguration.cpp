@@ -678,9 +678,9 @@ void DP8382x::_retainIndependentSettings(uint16_t address, uint16_t value) noexc
     const bool changed = (value & mask) != expected;
     if (changed || address != cmd::REG_BMCR) { previous = value; }
     if (!changed) { return; }
-    if (_operation.state == OperationState::RUNNING && !_result.mismatch.valid) {
-      _result.mismatch = {true, false, 0, address, mask, expected, value};
-    }
+    const ConfigurationMismatch mismatch{true, false, 0, address, mask, expected, value};
+    if (_operation.state == OperationState::RUNNING && !_result.mismatch.valid) { _result.mismatch = mismatch; }
+    if (_pinsWorking && !_pinResult.mismatch.valid) { _pinResult.mismatch = mismatch; }
     _settings.trust = ConfigurationTrust::DIRTY;
     _settings.observedStale = true;
     _invalidateLink();
@@ -942,6 +942,7 @@ Status DP8382x::_advanceConfiguration(Status status, bool called, const MdioBatc
     return _operation.status;
   }
   _settings.trust = ConfigurationTrust::VERIFIED;
+  _profileCheckedThisPass = _config.medium == Medium::COPPER;
   _mirrorProved = _config.medium == Medium::COPPER;
   _provedMirror = swapWord(_settings.desired.crossover);
   _settings.lastVerificationStatus = Status::Ok();

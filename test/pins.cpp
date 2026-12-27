@@ -375,6 +375,38 @@ void failures() {
   }
 }
 void replay() {
+  // Stretch owns PHYCR[7]. Its read must still expose lost Auto-MDIX.
+  for (const bool direct : {false,true}) {
+    Controller b; Driver d; ready(d,b); OperationToken t;
+    LinkSettings link; link.advertisement={0x0F,true,true};
+    CHECK(d.startConfigure(link,budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok()); take(d,t);
+    auto pin=settings(1); pin.stretchOwned=true;
+    configured(d,b,pin);
+    if (!direct) {
+      CHECK(d.startVerify(budget(),t).inProgress());
+      bool checked=false;
+      for (unsigned i=0;i<60U && !checked;++i) {
+        const auto first=b.frames;
+        const auto phase=d.operationSnapshot().phase;
+        if (!poll(d,b,t).inProgress()) break;
+        checked=phase==OperationPhase::VERIFY && b.frames==first+1U && b.trace[first].reg==0;
+      }
+      CHECK(checked);
+    }
+    b.words[25]^=0x8000;
+    if (direct) {
+      PinResult result;
+      CHECK(d.configurePins(pin,result,{1000000,2048}).is(Err::CONFIG_MISMATCH));
+      CHECK(!result.verified && result.mismatch.valid && result.mismatch.registerAddress==25);
+    } else {
+      CHECK(drain(d,b,t).is(Err::CONFIG_MISMATCH));
+      const auto failed=take(d,t);
+      CHECK(!failed.persistentRestored && !failed.cleanupOwed && failed.mismatch.valid);
+      CHECK(failed.mismatch.registerAddress==25 && failed.mismatch.observed==b.words[25]);
+    }
+    CHECK(d.settingsSnapshot().trust==ConfigurationTrust::DIRTY && d.settingsSnapshot().rawPhycr==b.words[25]);
+  }
   for(auto reset:{ResetKind::NONE,ResetKind::PCS,ResetKind::HARD,ResetKind::RESTART}) {
     Controller b;b.clockOffStrap=true;Driver d;ready(d,b);auto s=settings();s.led1ClockOverride=true;
     s.pins[0].source=LedSource::PRBS_ERROR;s.pins[1].source=LedSource::MII_ERROR;s.pins[2].source=LedSource::LPI;s.pins[3].source=LedSource::AN100_FULL;

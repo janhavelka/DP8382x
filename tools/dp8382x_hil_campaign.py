@@ -614,13 +614,17 @@ class Campaign:
         wait_us = 1000
         result = yield from self.mutate(f"fiber refresh {wait_us}")
         self.may_change = bool(result.op)
+        # Freeze the terminal failure before another command can be interrupted.
         try:
-            sample = yield from self.read("fiber sample")
-            # The saved token proves the two words came from this operation. Partial
-            # samples remain in the transcript even when the primary failed.
             require(clean(result) and result.op and matches(result.fields, core_status="OK", mutation_completed=1,
                     mutation_possible=1, reset_accepted=1, effective_reset="restart", cleanup_owed=0, temporary=0),
                     result, "explicit optical restart failed or was not accepted")
+        except AssertionFailed as error:
+            self.failed = error
+        try:
+            # Collect partial samples even after a failed restart. The token
+            # distinguishes this operation from an older observation.
+            sample = yield from self.read("fiber sample")
             require(matches(sample.fields, sample_token=result.op, first_valid=1, first=0, second_valid=1, second=4,
                             observed_up=1, force_known=1,
                             observed_valid=1) and
@@ -634,7 +638,8 @@ class Campaign:
                     observed_us < int(result.fields["deadline_us"]),
                     sample, "optical observation time falls outside the refresh interval")
         except AssertionFailed as error:
-            self.failed = error
+            if self.failed is None:
+                self.failed = error
         if self.may_change:
             yield from self.verify_optical_exit(desired, observed)
 

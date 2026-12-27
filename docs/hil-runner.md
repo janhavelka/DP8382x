@@ -161,6 +161,9 @@ keeps the successful primary intact and makes the overall verdict FAIL.
 If applying the saved profile first exposes `DEVICE_INVALIDATED`, that
 failure becomes the case result even when authorized reinitialization and
 restoration succeed. An earlier case failure still takes precedence.
+An optical restart failure remains a failure if collecting the subsequent
+sample is interrupted. The recorded sample and restoration can both be
+incomplete.
 
 Older manifests that attributed a guard, a cleanup reply or the simulator's
 `UNSUPPORTED` application probe to the primary can fail replay. Preserve

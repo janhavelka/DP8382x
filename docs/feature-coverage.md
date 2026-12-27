@@ -13,6 +13,9 @@ and first CR3 read, write and verification (`example_first_mirror`,
 tests on each target exercise flow-control rejection and explicit retry.
 `link_independent_settings` checks both direct and indirect copper profile
 reads across all nine grades, including mandatory DP83826 VOD readback.
+`autorun_replay` and `loopback_stop_failures` check contradictory reads
+while restoration is pending. `pins_replay` and `power_policy` exercise
+link settings shared with pin and power controls.
 `cli_hil_campaign` covers fresh mirror checks
 after reset and authorized or denied recovery. `cli_hil_features` checks
 quality controls on both normal and mirrored copper. The

@@ -131,6 +131,21 @@ unsigned lastWrite(const Controller& b,unsigned first,uint16_t target) {
   CHECK(b.trace[index].kind==FrameKind::WRITE && b.trace[index].target==target);return index;
 }
 void policy() {
+  {
+    Controller b; Driver d; ready(d,b); OperationToken t;
+    LinkSettings profile; profile.advertisement={0x0F,true,true};
+    CHECK(d.startConfigure(profile,budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok()); take(d,t);
+    b.words[0]=0x2100; // Power owns BMCR[11], the link owns mode.
+    const auto mutations=b.mutations;
+    t=configure(d,b,settings());
+    CHECK(drain(d,b,t).is(Err::CONFIG_MISMATCH));
+    const auto failed=take(d,t);
+    CHECK(!failed.persistentRestored && !failed.cleanupOwed && b.mutations==mutations);
+    CHECK(failed.mismatch.valid && failed.mismatch.registerAddress==0 && failed.mismatch.mask==0x3100);
+    CHECK(failed.mismatch.expected==0x1000 && failed.mismatch.observed==0x2100);
+    CHECK(d.settingsSnapshot().trust==ConfigurationTrust::DIRTY && d.settingsSnapshot().rawBmcr==0x2100);
+  }
   for(bool basic:{false,true})for(bool enable:{false,true})for(bool awake:{false,true}) {
     Controller b;b.id2=basic?test::basicId2():test::enhancedId2();Driver d;ready(d,b);
     b.words[17]=0x010B;b.words[22]=awake?0x0100:0;auto s=settings();s.activeSleep=enable;

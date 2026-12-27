@@ -563,6 +563,26 @@ class CompiledCampaignTests(unittest.TestCase):
                 self.assertEqual("connection initialize none" in data["commands"], bool(flags))
                 self.assertEqual(runner.verify(self.folder / ("owned-apply" + suffix + ".json")), data)
 
+    def test_optical_failure_survives_an_interrupted_sample(self):
+        send = runner.FixtureProcess.send
+
+        def interrupt_sample(fixture, line, deadline=None):
+            if line == b"fiber refresh 1000\n":
+                send(fixture, b"$fail-next 1\n", deadline)
+            if line == b"fiber sample\n":
+                raise KeyboardInterrupt
+            return send(fixture, line, deadline)
+
+        with patch.object(runner.FixtureProcess, "send", interrupt_sample):
+            code, data, raw = self.run_case("fiber-refresh", "-lost-sample")
+        self.assertIn(b"primary=MDIO_ERROR detail=-43 ", raw)
+        self.assertEqual((code, data["verdict"]), (130, "FAIL"))
+        row, = data["cases"]
+        self.assertEqual(row["verdict"], "FAIL")
+        self.assertEqual(row["primary"], {"code": "MDIO_ERROR", "detail": -43})
+        self.assertEqual(row["restoration"], {"required": True, "verdict": "NOT RUN"})
+        self.assertEqual(runner.verify(self.folder / "fiber-refresh-lost-sample.json"), data)
+
     def test_failed_restore_does_not_replace_the_successful_primary(self):
         send = runner.FixtureProcess.send
         for case, command, occurrence in (

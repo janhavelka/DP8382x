@@ -485,6 +485,38 @@ void startFailures() {
 }
 
 void stopFailures() {
+  // The profile is already checked while restoration of the saved
+  // diagnostic fields still holds back publication of trust.
+  for (auto mode : {LoopbackMode::MII, LoopbackMode::DIGITAL}) {
+    for (unsigned reg : {0U, 4U, 9U, 10U, 25U, 0x030EU}) {
+      Controller bus; Driver driver; ready(driver,bus); activate(driver,bus,mode);
+      const auto token=stop(driver,bus);
+      bool checked=false;
+      for (unsigned i=0;i<80U && !checked;++i) {
+        const auto phase=driver.operationSnapshot().phase;
+        const auto before=bus.frames;
+        if (!pollOne(driver,bus,token).inProgress()) break;
+        checked=phase==OperationPhase::VERIFY && bus.frames==before+1U && bus.trace[before].reg==0 &&
+                driver.operationSnapshot().phase==OperationPhase::RESTORE;
+      }
+      CHECK(checked);
+      uint16_t word=0;
+      if (reg==0x030E) {
+        bus.vod=0x8400;
+        CHECK(driver.readMmd(31,reg,word,io()).ok() && word==bus.vod);
+      } else {
+        bus.words[reg]^=reg==25 ? 0x8000U : reg==0 ? 0x0100U : 0x0020U;
+        CHECK(driver.readClause22(reg,word,io()).ok() && word==bus.words[reg]);
+      }
+      CHECK(driver.operationSnapshot().state==OperationState::RESULT_PENDING);
+      const auto failed=take(driver,token);
+      CHECK(failed.status.is(Err::CONFIG_MISMATCH) && !failed.persistentRestored);
+      CHECK(failed.cleanupOwed && failed.temporaryMayBeActive && !failed.loopback.stopped);
+      CHECK(failed.mismatch.valid && failed.mismatch.registerAddress==reg && failed.mismatch.observed==word);
+      CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::DIRTY);
+      if (reg==0x030E) CHECK(!driver.isInitialized());
+    }
+  }
   for (auto mode : TEST_MODES) {
     Controller reference; Driver baseline; ready(baseline,reference); activate(baseline,reference,mode);
     const auto first=reference.frames;

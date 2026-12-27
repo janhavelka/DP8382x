@@ -66,7 +66,8 @@ published.
 
 - Contradictory register reads now withdraw copper profile trust even during
   verification and restoration. A changed mandatory DP83826 VOD setting
-  requires initialization.
+  requires initialization, including when a feature is the only owner.
+  Power and LED stretch checks also catch changes to link settings.
 - DP83825I bilateral LPI exit checks the transmit request and both force
   bits together. An intermediate read can no longer stand in for the final one.
   Unexpected force bits in negotiated mode invalidate EEE policy trust.
@@ -74,7 +75,8 @@ published.
   negotiated profile's pause advertisement before starting after maintenance.
   The raw frame example also performs this check at boot.
 - Campaign records keep the primary operation separate from cleanup and
-  simulated application probes. See the [replay notes](docs/hil-runner.md).
+  simulated application probes. An interrupted optical sample preserves
+  a failed restart. See the [replay notes](docs/hil-runner.md).
 - The design guide now uses the current P4X and S31 wiring records.
 
 [Unreleased]: https://github.com/janhavelka/DP8382x/tree/main

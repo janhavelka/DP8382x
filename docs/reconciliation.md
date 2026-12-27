@@ -89,12 +89,18 @@ withdraws mandatory initialization evidence; later matching fields cannot undo i
 Between polls, a separate read can contradict a copper control that the
 running pass has already checked. The driver stops that pass before its next
 mutation and keeps the first mismatch, the desired settings and any cleanup
-obligation. This also applies during a later step such as cable autorun.
+obligation. This also applies during a later step such as cable autorun or
+the restoration of saved loopback, BIST or cable diagnostic settings.
+Restoring these fields can temporarily withhold profile trust. A fresh
+contradiction still cancels the earlier proof. Power and isolation reads
+also check the owned BMCR mode bits. LED stretch reads check PHYCR routing.
 Every restoration checks that all owned controls still have verified evidence.
 An independent read after completion leaves the pending result intact.
 
 On DP83826 an independent VOD_CFG3 read compares bits 15 through 6 with the
-applied termination. An admitted override keeps the old value in force until
+applied termination. The driver keeps this proof separately from the latest
+raw word, even if a pending feature temporarily withholds initialization
+and no link profile is owned. An override keeps the old value in force until
 its write. The ensuing readback and later verification use the new target.
 A contradiction makes the cached link stale and requires initialization.
 The same rule applies to a delivered word followed by a failed controller

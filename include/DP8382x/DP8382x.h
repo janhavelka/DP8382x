@@ -2895,6 +2895,11 @@ private:
   // another changed register can withdraw first.
   uint16_t _provedMirror{0};
   bool _mirrorProved{false};
+  // Keep the applied DP83826 VOD separate from the most recent raw sample.
+  // Restoration can temporarily withdraw readiness after a successful check.
+  uint16_t _provedVod{0};
+  bool _vodProved{false};
+  bool _profileCheckedThisPass{false};
   bool _initialized{false};
   bool _quietPending{false};
   bool _bound{false};
