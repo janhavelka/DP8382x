@@ -228,18 +228,30 @@ void vectors() {
       CHECK(b.words[23]==expected && writes(b,first,0x17)==1U);
       CHECK((b.words[23]&0x0040U)!=0U && (b.words[23]&0x000CU)==0U);
     }
-  for(unsigned bits=0;bits<16;++bits) {
-    Controller b;b.boardInterface=MacInterface::MII;Driver d;ready(d,b);auto s=settings(MacInterface::MII);
+  for(unsigned bits=0;bits<16;++bits) for(bool linkOwned:{false,true}) {
+    Controller b;b.boardInterface=MacInterface::MII;Driver d;
+    if(linkOwned)ready(d,b);else initialized(d,b);
+    auto s=settings(MacInterface::MII);
     s.fastRxDv=(bits&1U)!=0U;s.oddNibbleDisable=(bits&2U)!=0U;
     s.collisionFullDuplex=(bits&4U)!=0U;s.shortIpg=(bits&8U)!=0U;
-    b.words[9]=0xFFFD;b.words[10]=0xFFFD;b.words[17]=0x0FEB;b.words[23]=0x01FF;b.ext[0x456]=0xFFF7;
+    // Both extension values must survive. The verified profile owns CR2[5] low.
+    const uint16_t cr2=linkOwned?0xFFDD:0xFFFD;
+    b.words[9]=0xFFFD;b.words[10]=cr2;b.words[17]=0x0FEB;b.words[23]=0x01FF;b.ext[0x456]=0xFFF7;
     configured(d,b,s);
     CHECK(b.words[9]==static_cast<uint16_t>(0xFFFDU|(s.fastRxDv?2U:0U)));
-    CHECK(b.words[10]==static_cast<uint16_t>(0xFFFDU|(s.oddNibbleDisable?2U:0U)));
+    CHECK(b.words[10]==static_cast<uint16_t>(cr2|(s.oddNibbleDisable?2U:0U)));
     CHECK(b.words[17]==static_cast<uint16_t>(0x0FEBU|(s.collisionFullDuplex?0x10U:0U)));
     CHECK(b.ext[0x456]==static_cast<uint16_t>(0xFFF7U|(s.shortIpg?8U:0U)));
     CHECK(b.words[23]==0x01D3U); // Only mode 20 and RC 0C clear in MII.
     CHECK((b.words[10]&4U)!=0U); // RX_ER-idle is not minimum IPG.
+  }
+  {
+    Controller b;b.boardInterface=MacInterface::MII;Driver d;ready(d,b);
+    b.words[10]=0xFFFD; // An external extension change contradicts the verified link.
+    InterfaceResult out;
+    CHECK(!d.configureInterface(settings(MacInterface::MII),out,{1000000,2048}).ok());
+    CHECK(!out.verified && d.settingsSnapshot().trust==ConfigurationTrust::DIRTY);
+    CHECK(d.settingsSnapshot().rawCr2==0xFFFD);
   }
   for(auto output:{ClockOutput::CLKOUT25,ClockOutput::LED1})for(bool isolate:{false,true})for(bool linkOwned:{false,true}) {
     Controller b;Driver d;

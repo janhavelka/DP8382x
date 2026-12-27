@@ -33,7 +33,7 @@ The application owner serializes commands, all PHY access and frame service. [CL
 | `application release` | Close ingress, quiesce the frame queues and release the active or withdrawn generation. |
 | `application send` | Queue the opt-in fixed test frame for a later turn in an active session. |
 | `application stop` | After release and queue quiescence, stop and fence the framework for maintenance. |
-| `application start` | Require the verified 100/full-only AN profile, reconcile the stopped SDK state and start the framework. |
+| `application start` | Require the verified 100/full-only AN profile and reconcile the stopped SDK state. As at boot, disable MAC pause and confirm both advertised pause bits are clear before starting. A policy failure keeps the port stopped. |
 | `owner cancel <token>`, `owner result [token]` | Request cancellation of the active operation or read the latest delivered outcome and possible effects. |
 | `recovery reset pcs`, `recovery reinitialize none` | Use shared maintenance operations. Each has its own token, budget and terminal record. |
 

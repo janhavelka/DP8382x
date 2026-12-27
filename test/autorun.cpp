@@ -165,8 +165,22 @@ void policy() {
     CHECK(view.observed==enabled && view.trust==ConfigurationTrust::VERIFIED);
     CHECK(d.cableAutorunSnapshot().observed==view.observed && b.calls==cb && b.clocks==ck);
   }
-  Controller b;Driver d;ready(d,b);b.corruptFrame=static_cast<int>(b.frames+9U);b.corruptMask=0x0020;
+  Controller b;Driver d;ready(d,b);b.corruptFrame=static_cast<int>(b.frames+9U);b.corruptMask=0x0002;
   configured(d,b,true); // Unowned readback changes are not policy mismatch.
+  // CR1[5] belongs to the verified link. Check the preflight, the RMW
+  // sample (whose write may already have run) and the final policy read.
+  for(const unsigned offset:{4U,7U,9U}) {
+    Controller bus; Driver driver; ready(driver,bus);
+    bus.corruptFrame=static_cast<int>(bus.frames+offset);bus.corruptMask=0x0020;
+    const auto token=configure(driver,bus,true);
+    CHECK(drain(driver,bus,token).is(Err::CONFIG_MISMATCH));
+    const auto result=take(driver,token);
+    CHECK(!result.persistentRestored && result.cleanupOwed==(offset!=4U));
+    CHECK(result.mismatch.valid && result.mismatch.registerAddress==9 && result.mismatch.mask==0x0020);
+    CHECK(result.mismatch.expected==0x0020 && (result.mismatch.observed&0x0020U)==0);
+    CHECK(driver.settingsSnapshot().trust==ConfigurationTrust::DIRTY);
+    CHECK(driver.settingsSnapshot().rawCr1==result.mismatch.observed);
+  }
 }
 
 void acquisition() {
@@ -235,6 +249,32 @@ void failures() {
 }
 
 void replay() {
+  // The pending autorun tail cannot certify a link that changed after its
+  // final BMCR read. Only a mutating pass leaves cleanup owed here.
+  enum Pass { VERIFY, CONFIGURE, INITIALIZE };
+  for(const auto pass:{VERIFY,CONFIGURE,INITIALIZE}) {
+    Controller b;Driver d;ready(d,b);configured(d,b,true);OperationToken t;
+    const auto start=pass==VERIFY ? d.startVerify(budget(),t) :
+        pass==CONFIGURE ? d.startConfigure(d.settingsSnapshot().desired,budget(),t) :
+                          d.startInitialize({ResetKind::NONE},budget(),t);
+    CHECK(start.inProgress());
+    bool checked=false;
+    for(unsigned n=0;n<64U && !checked;++n) {
+      const auto phase=d.operationSnapshot().phase;
+      const auto first=b.frames;
+      if(!poll(d,b,t).inProgress())break;
+      checked=phase==OperationPhase::VERIFY && b.trace[first].reg==0;
+    }
+    CHECK(checked);
+    b.words[10]^=0x0020;
+    uint16_t word=0;
+    CHECK(d.readClause22(10,word,{1000000,1}).ok() && word==b.words[10]);
+    CHECK(d.operationSnapshot().state==OperationState::RESULT_PENDING);
+    const auto r=take(d,t);
+    CHECK(r.status.is(Err::CONFIG_MISMATCH) && !r.persistentRestored && r.cleanupOwed==(pass!=VERIFY));
+    CHECK(r.mismatch.valid && r.mismatch.registerAddress==10 && r.mismatch.observed==word);
+    CHECK(d.settingsSnapshot().trust==ConfigurationTrust::DIRTY);
+  }
   // An unowned flag adds no policy mutation/read tail to initialization/verify.
   {
     Controller b;Driver d;ready(d,b);OperationToken t;

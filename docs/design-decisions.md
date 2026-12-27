@@ -4,7 +4,7 @@ The [API contract](api-contracts.md) owns portable values and OP-1 through OP-17
 headers own shipped declarations. The [architecture](architecture.md) is an
 overview, and [feature coverage](feature-coverage.md) is the single coverage map.
 The [native guide](esp-idf.md) describes the adapter routes exercised by the
-pinned-driver host tests and P4 SDK-linked fixture. The
+pinned-driver host tests and P4 and S31 RMII link fixtures. The
 [qualification record](qualification.md) tracks remaining source and physical gates.
 
 ## 1. One chip implementation and one batch boundary
@@ -157,15 +157,16 @@ An accepted/uncertain write, external reset or raw mutation invalidates agreemen
 remain stopped until re-identification/replay/readback/public cache reconciliation
 succeeds. Never patch SDK private caches or turn raw writes into desired intent.
 
-BMCR readback supplies forced speed/duplex when AN is disabled and link is up;
-PHYSTS low bits stay raw. The forced_physts question remains a physical-value
-question rather than a blanket software block. With extended full-duplex enabled
-or unverified, forced 100/half cannot be universally resolved; native admission
-rejects that tuple when it cannot publish UP. Portable pause retains complete
-RX/TX resolution. The P4 Boolean enables both directions, so the adapter projects
-true only for valid resolved RX AND TX pause; one-way/invalid resolution projects
-false. MAC flow-control policy is separate; avoid the pinned flow-control ioctl
-argument-width defect and call the correctly typed MAC method.
+On a forced copper link, DP83826I/E/AI/AE use BMCR for speed and duplex and
+retain PHYSTS mode bits as raw evidence pending Q11. DP83825I and DP83822 use
+PHYSTS[2:1]. See [link resolution](link-observation.md#meaning-and-validity).
+Native admission rejects extended forced half duplex when it cannot publish
+a resolved UP. Portable pause retains complete RX/TX resolution. The pinned
+EMAC enables both directions together on both targets, so the adapter projects
+true only for valid resolved RX AND TX pause. For negotiated profiles, apply
+the MAC policy and confirm advertised pause bits through
+[`setFlowControl`](esp-idf.md#configuration-public-reconciliation-and-raw-entry)
+after SDK reconciliation and before start.
 
 For UP send speed, duplex, peer pause, then link and record each accepted step.
 For a changed tuple while up, project DOWN before updates and UP. Emit nothing for
@@ -176,19 +177,20 @@ automatic recovery on a later coherent observation. Last cause and deferred DOWN
 are retained independently of the first lifecycle error. Lost trust/agreement,
 quarantine or terminal publication uncertainty latches stopRequired until complete stop;
 the prior physical observation remains historical. This includes reset discovered
-by a successful live read, shared FAILED_CLOSED readiness, and unexplained P4
-controller activity while the complete-batch mutex is held. A refused P4 command
-is unissued, but controller idle is still unproved. Gate-denied polls do not count
+by a successful live read, shared FAILED_CLOSED readiness, and unexplained
+controller activity while the complete-batch mutex is held. With `pinnedEspMac`,
+MDIO INVALID_STATE means this call issued no command. The controller may
+still be busy. Gate-denied polls do not count
 toward the miss limit; application freshness policy must account for starvation.
 OP-14 limits live resolution during
 semantic writes or temporary profiles.
 
-The P4 factory knows its pinned set_link cannot fail for a valid link argument:
-after on_state_changed(LINK,x) returns, record published=x and never replay it.
+With [`pinnedEspMac`](esp-idf.md#pinned-emac-decisions-by-target) the unmodified
+P4 or S31 EMAC accepts a valid `set_link` call. After `on_state_changed(LINK,x)`
+returns, record published=x and never replay it.
 If event posting failed, set eventLost and let the owner re-post the event only.
 For another MAC, including instrumented ones, notification error may leave MAC
-effects uncertain: stop and reconcile. Factory identity selects this behavior,
-not the error code. Never retry UP blindly; it can rebuild DMA descriptors.
+effects uncertain. Stop and reconcile. Retrying UP blindly can rebuild DMA descriptors.
 
 <a id="6-lifecycle-correction-selected-for-native-support"></a>
 ## 6. Public lifecycle route for the pinned SDK
@@ -260,7 +262,7 @@ lifetime safety.
 ### Failure and two-instance walkthrough
 
 Keep distinct core/owner/wrapper records for two instrumented MAC instances;
-one physical P4 EMAC module supports only one owner. A second PHY sharing MDIO
+one physical EMAC module supports only one owner. A second PHY sharing MDIO
 is a separate batch participant, never another native object sharing that MAC.
 Test partial install/start/stop/deletion, callback fence ordering, zero-frame raw
 ioctl rejection, result backpressure, event-post failure and shared quarantine.
@@ -279,12 +281,13 @@ RTOS delays. The [native conformance table](esp-idf.md#local-entry-and-framework
 accounts for all 19 vtable entries; the [timing table](esp-idf.md#timing-declarations)
 keeps the native_wall_time workload-qualification gate explicit.
 
-Current board record after the 2026-10-27 re-pin: MDC40, MDIO39, RESET54,
-TX_EN49, TXD0=41, TXD1=42, CRS_DV51, RXD0=52, RXD1=53, REF_CLK44; expected address 0,
-PHY-supplied 50 MHz, no wired PHY IRQ. Explicitly set every P4 RMII pin because
-SDK defaults differ, verify unique pin assignments and confirm final netlist before
-flashing. P4 IO_MUX constrains the pads. R21/C24 reset circuitry requires measured
-pulse qualification; the 25 us no-debounce-cap figure alone is insufficient.
+Use the [P4X and S31 board profiles](board-profiles.md) for all RMII and
+management pads. Both designs use mirrored copper, address 0, ENHANCED mode,
+a PHY-supplied 50 MHz reference and USB Serial/JTAG. Leave PHY_INT_N undriven
+because it is a power-down input at reset. Keep the board gate closed until
+the fitted silicon, supplies, netlist, straps and clocks are confirmed.
+Measure the R21/C24 reset pulse at the PHY. The 25 µs minimum applies
+without debounce capacitors.
 
 External power/reset and attempted PHYRCR hard reset close shared admission for
 all PHYs while releasing the controller mutex. OP-14 publishes busQuietUntilUs;
@@ -300,8 +303,8 @@ MAC deletion and drops/frees after session end without blocking.
 ## 8. Source selection, API documentation and acceptance
 
 Separate portable host, pinned-driver-on-host, SDK link, package, remote CI and
-physical evidence. Stages 37-42 need executing pinned-driver host tests plus a
-real ESP32-P4 idf.py build. The opt-in host target, off for consumers, takes
+physical evidence. Run the pinned-driver host tests and link the board-disabled
+examples and RMII fixtures for both targets. The opt-in host target, off for consumers, takes
 supplied esp_eth.c and its public header set, validates git blob hashes, and
 compiles actual driver source with the adapter against small SDK/platform fakes
 and an instrumented MAC. Model pinned timer return codes, including stop on an

@@ -68,8 +68,11 @@ fences the framework before admitting PHY maintenance. Use
 `configuration apply` for a complete AN or forced profile and `registers bmcr`
 for guarded raw maintenance. If a command leaves cleanup owed, wait for its
 terminal record and use `recovery reinitialize` under a new token. With
-verified settings, `application start` reconciles the stopped SDK state and
-starts the framework. `cached link`, `health` and `cfg` copy retained evidence.
+verified settings, `application start` reconciles the stopped SDK state.
+For autonegotiation it also checks the current pause advertisement through
+`setFlowControl` with MAC pause disabled. A flow-control failure leaves the
+framework stopped for an explicit retry. Forced mode skips this AN-only step.
+`cached link`, `health` and `cfg` copy retained evidence.
 Peer reachability remains a separately requested fixture measurement.
 
 ## Ownership and limits

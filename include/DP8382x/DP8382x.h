@@ -9,7 +9,7 @@
  * @mainpage DP8382x C++ API
  *
  * DP8382x provides a portable C++17 driver for selected TI Ethernet PHYs and
- * an ESP-IDF v6.1.1 adapter for the ESP32-P4 Ethernet MAC.
+ * an ESP-IDF v6.1.1 adapter for the ESP32-P4 and ESP32-S31 Ethernet MACs.
  *
  * @section portable_api Portable driver
  *
@@ -38,7 +38,8 @@
  *
  * Use @ref DP8382x::EspIdf::PhyConfig and @ref DP8382x::EspIdf::Phy to manage
  * board readiness, framework installation, stopped configuration and link
- * publication. The ESP32-P4 adapter admits MII and RMII profiles. Installed
+ * publication. The adapter admits MII and RMII profiles. ESP32-S31 evidence
+ * covers RMII firmware links only. Physical qualification is pending. Installed
  * resources and borrowed callback contexts must survive terminal retirement
  * until system restart on the pinned SDK.
  */
@@ -1529,7 +1530,7 @@ struct WakeSnapshot {
 
 /// @brief Software request evidence, never PHY or partner readiness.
 enum class ForcedLpi : uint8_t {
-  OFF, ///< No owned request, or bit 12 cleared and verified/reset reconciled.
+  OFF, ///< No owned request, or the TX request and any owned force mode were cleared and verified or reset.
   REQUESTED, ///< Bit 12 set and verified; MAC traffic must stay drained.
   UNCERTAIN ///< Forced LPI may remain active; frames sent now can be lost.
 };
@@ -1547,13 +1548,13 @@ struct LpiResult {
   Status release{Err::RESULT_NOT_AVAILABLE,0,"No LPI batch"}; ///< Separate backend release status.
   ForcedLpi forcedLpi{ForcedLpi::OFF}; ///< Request evidence at return, retained independently of status.
   bool mutationAttempted{false}; ///< Target write attempted, excluding selector effects.
-  bool mutationCompleted{false}; ///< Target receipt completed, even if later validation failed.
+  bool mutationCompleted{false}; ///< At least one target write completed, even if later validation failed.
   bool mutationPossible{false}; ///< Target may have changed, including malformed reports.
   bool readbackValid{false}; ///< Final target word returned valid data; status still gates success.
   uint16_t control{0}; ///< Final raw EEECFG3 readback, valid only when readbackValid.
-  uint8_t attemptedFrames{0}; ///< Valid attempted prefixes, at most nine frames.
-  uint8_t completedFrames{0}; ///< Valid completed prefixes, at most nine frames.
-  uint8_t transactions{0}; ///< Actual callbacks, at most two.
+  uint8_t attemptedFrames{0}; ///< Attempted prefix frames, up to 9 or 18 for DP83825I bilateral force.
+  uint8_t completedFrames{0}; ///< Completed prefix frames, up to 9 or 18 for DP83825I bilateral force.
+  uint8_t transactions{0}; ///< Actual callbacks, up to 2 or 4 for DP83825I bilateral force.
   const char* warning{nullptr}; ///< Static warning when forced LPI may remain active.
   uint32_t minimumNormalIfgUs{0}; ///< MAC Normal Inter-Frame interval before data after a DP83825I stop (SNLA328).
 };
@@ -2126,17 +2127,20 @@ public:
   /// @brief Set forced TX LPI bit 12 and verify it; SNLS647I 8.3.4/7.6, OP-9.
   /// @param[in] options Explicit MAC drain and maintenance admission.
   /// @param[out] result Unchanged on preflight rejection; diagnostic output on admitted failure too.
-  /// @param[in] budget Aggregate exclusive deadline and at least nine frames.
-  /// @return OK proves bit 12 readback only; failures preserve accepted/uncertain effects.
-  /// @note Requires current cached EEE 100 negotiation, resolved 100M link and normal power.
-  /// One five-frame RMW and one four-frame readback; no wait, retry or operation token.
+  /// @param[in] budget Exclusive deadline for 9 frames in 2 callbacks, or 18 in 4 for DP83825I bilateral force.
+  /// @return OK verifies the TX request and any owned force bits. DP83822 requires external MAC signalling.
+  /// @note Requires a resolved 100M link, normal power and current EEE evidence.
+  /// Ordinary entry needs negotiated EEE. DP83825I bilateral entry requires a confirmed
+  /// forced peer and verifies EEECFG3[14:13] before bit 12 (SNLS638C table 7-92).
+  /// Each step uses a five-frame RMW and a four-frame readback. No wait, retry or operation token.
   /// Slot stays idle during dwell; OP-9 blocks unrelated mutations. Owner cancellation
   /// before entry means not calling; after entry use a separately budgeted stopLpi.
   Status startLpi(const LpiOptions& options, LpiResult& result, const IoBudget& budget) noexcept;
-  /// @brief Clear and verify bit 12 only, preserving all other EEECFG3 bits.
+  /// @brief Clear and verify EEECFG3 bit 12, then any owned DP83825I bilateral force bits.
   /// @param[out] result Diagnostic result, with the same publication rule as startLpi.
-  /// @param[in] budget Separate nine-frame/two-callback aggregate allowance.
-  /// @return OK proves the request cleared, not partner wake or MAC readiness.
+  /// @param[in] budget New exclusive deadline for 9 frames in 2 callbacks, or 18 in 4 with bilateral force.
+  /// @return OK verifies the owned controls cleared. The MAC owner must still observe
+  /// minimumNormalIfgUs on DP83825I and establish readiness before transmitting.
   /// @note Requires retained session ownership; stale entry prerequisites do not prevent exit.
   /// Failure retains UNCERTAIN and OP-9 debt. No callback reentry or automatic cleanup.
   Status stopLpi(LpiResult& result, const IoBudget& budget) noexcept;
@@ -2412,6 +2416,8 @@ public:
   /// @note SNLS647I tables 8-19..48. Selectors, holes, consuming reads and CDCR
   /// (resistor-calibration follow-up obligation) are rejected before callbacks.
   /// Status words may change asynchronously; a raw word is not a coherent link result.
+  /// Contradictory owned CR1 or CR2 copper fields invalidate profile trust and cached
+  /// link freshness. Loss of the verified CR3 mirror requires initialization.
   /// A valid active-reset observation invalidates affected current evidence even
   /// if release/timing fails; it interrupts an interleaved operation, not a frozen result.
   Status readClause22(uint32_t registerAddress, uint16_t& value,
@@ -2441,7 +2447,9 @@ public:
   /// or unadmitted DEVAD/offsets. EEE mappings remain physically unqualified.
   /// @note SNLS647I 8.3.11.1/.5, tables 8-31/32. Clause 22 aliases inherit the
   /// same policy. Raw TDR/MSE/strap words do not establish freshness or units.
-  /// Vendor reset aliases retain the same invalidation effects as readClause22.
+  /// Vendor aliases retain the same invalidation effects as readClause22.
+  /// On DP83826, a completed VOD_CFG3 read contradicting the applied bits [15:6]
+  /// withdraws initialization even if release or the deadline later fails.
   Status readMmd(uint32_t devad, uint32_t registerAddress, uint16_t& value,
                  const IoBudget& budget, bool* invoked = nullptr) noexcept;
   /// @brief Write one admitted vendor-MMD word in one four-frame batch.

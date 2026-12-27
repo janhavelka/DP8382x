@@ -153,6 +153,20 @@ a retained NOT RUN case. A dry-run prints the initial handshake and the
 conditional case definition. Later commands depend on the responses and
 saved entry profile.
 
+For a profile change, reset, optical refresh or feature stimulus, `primary`
+records the operation's terminal status. A new stimulus needs a new result
+and restoration proof. If its reply is lost, `primary` stays empty. A failed
+case assertion identifies the failing step. A separate restoration failure
+keeps the successful primary intact and makes the overall verdict FAIL.
+If applying the saved profile first exposes `DEVICE_INVALIDATED`, that
+failure becomes the case result even when authorized reinitialization and
+restoration succeed. An earlier case failure still takes precedence.
+
+Older manifests that attributed a guard, a cleanup reply or the simulator's
+`UNSUPPORTED` application probe to the primary can fail replay. Preserve
+the original pair and use `verify-transcript` with a new run name to
+recheck a complete recording.
+
 Diagnostic and control case IDs use the same suite and artifact schema.
 Choose the exact BASIC/ENHANCED mode and MII/RMII binding from the
 [feature fixture guide](hardware-validation.md#feature-fixtures). Case

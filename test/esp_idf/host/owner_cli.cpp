@@ -85,6 +85,9 @@ void integration() {
     testTrafficEnabled = true; // The fake MAC provides the opt-in image's source address.
     runBoard();
     assert(driver && phy && fixtureMac && Host::isLive(driver));
+    FlowControlRecord flow{};
+    assert(phy->flowControlSnapshot(flow).ok() && flow.reconciled && flow.pauseAbility == 0);
+    assert(fixtureMac->flowRequests.size() == 1 && !fixtureMac->flowRequests.back());
     assert((fixtureMac->registers[0x0B] & 0x0060) == 0x0060);
     Host::tickTimers();
     Transcript transcript;
@@ -133,7 +136,15 @@ void integration() {
     assert(maintenanceReady && fixtureMac->frames.size() == before);
 
     transcript.command("configuration apply an 8 none auto 3\n", "cmd=configuration.apply", "OK");
+    fixtureMac->errors["mac.flow"] = ESP_ERR_TIMEOUT;
+    before = fixtureMac->frames.size();
+    transcript.command("application start\n", "cmd=application.start", "OPERATION_TIMEOUT");
+    assert(maintenanceReady && owner.snapshot().phase == OwnerPhase::MAINTENANCE);
+    assert(Host::activePeriodicTimers() == 0 && fixtureMac->frames.size() == before);
+    assert(phy->flowControlSnapshot(flow).ok() && !flow.reconciled && flow.macEffectPossible);
     transcript.command("application start\n", "cmd=application.start", "OK");
+    assert(phy->flowControlSnapshot(flow).ok() && flow.reconciled && flow.pauseAbility == 0);
+    assert(fixtureMac->flowRequests.size() == 3 && !fixtureMac->flowEnabled);
     assert(owner.snapshot().phase == OwnerPhase::WAITING && !maintenanceReady);
     transcript.command("application stop\n", "cmd=application.stop", "OK");
     transcript.command("connection end\n", "cmd=connection.end", "UNSUPPORTED");

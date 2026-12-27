@@ -82,6 +82,12 @@ Status eeeBusy(BusyDetail detail) noexcept {
 Status eeeTimeout(TimeoutDetail detail) noexcept {
   return Status::Error(Err::OPERATION_TIMEOUT,"EEE allowance exhausted",static_cast<int32_t>(detail));
 }
+// A negotiated session owns only TX LPI. DP83825I force bits must stay
+// clear unless this driver has taken them for a bilateral session.
+uint16_t lpiPolicyMask(Variant variant, bool forceOwned) noexcept {
+  if (variant!=Variant::DP83825I) { return 0x0009; }
+  return forceOwned ? 0x000F : 0x600F;
+}
 MdioBatch directRead(uint8_t address) noexcept {
   MdioBatch batch; batch.frameCount=1;
   batch.frames[0]={FrameKind::READ,address,0,0,NO_READ_INDEX}; return batch;
@@ -724,7 +730,7 @@ Status DP8382x::readEeeStatus(EeeSnapshot& snapshot,const IoBudget& budget) noex
         if (_eee.desiredValid && ((phase==3U && (_eee.advertisement&2U)!=
             (_eee.desired.enabled?_eee.desired.advertisement:0U)) ||
             (phase==6U && (_eee.desired.enabled || p22) && (_eee.control&(p22 ? 0x000FU :
-             ((_config.variant==Variant::DP83825I ? 0x000FU:0x0009U) | (_lpiSession ? 0U:0x1000U))))!=_eeeControl()) ||
+             (lpiPolicyMask(_config.variant,_lpiForceOwned) | (_lpiSession ? 0U:0x1000U))))!=_eeeControl()) ||
             (phase==7U && _eee.desired.txErPinOwned && (_eee.txErPtp&0x0300U)!=p22TxErPtp(_eee.desired.txErPin)) ||
             (phase==8U && _eee.desired.txErPinOwned && (_eee.txErControl&0x4060U)!=p22TxErControl(_eee.desired.txErPin)))) {
           _eee.trust=ConfigurationTrust::DIRTY;
@@ -859,9 +865,10 @@ Status DP8382x::_setLpi(bool enabled,const LpiOptions& options,LpiResult& result
         if (i==3U && completed) {
           _eee.control=frame.value; _eee.controlValid=true;
           _eee.stale=true; _eee.negotiatedValid=false;
-          // Both acquisitions can disprove persistent bypass controls. Stop still
-          // succeeds on bit 12 alone, but must not forgive this independent debt.
-          if (_eee.desiredValid && _eee.desired.enabled && (frame.value&(p25?0x000FU:0x0009U))!=_eeeControl()) {
+          // Any acquisition can disprove persistent controls. Clearing the
+          // temporary request must not forgive this independent debt.
+          if (_eee.desiredValid && _eee.desired.enabled &&
+              (frame.value&lpiPolicyMask(_config.variant,_lpiForceOwned))!=_eeeControl()) {
             _eee.trust=ConfigurationTrust::DIRTY;
           }
         }
@@ -878,11 +885,15 @@ Status DP8382x::_setLpi(bool enabled,const LpiOptions& options,LpiResult& result
           _operation.cleanupOwed=_operation.temporaryMayBeActive=true;
         }
       } else if (completed) {
-        next.control=receipt.frames[3].value; next.readbackValid=true;
-        const uint16_t verifyMask=p25 && enabled ? 0x700F : mask;
+        const auto word=receipt.frames[3].value;
+        const bool final=phase+1U==phases;
+        // Keep the intermediate observation in EeeSnapshot. Only the final
+        // readback can attest to both controls together on a bilateral exit.
+        if (final) { next.control=word; next.readbackValid=true; }
+        const uint16_t verifyMask=p25 && enabled ? 0x700F : (bilateral && final ? 0x7000 : mask);
         const uint16_t verifyValue=p25 && enabled ?
             static_cast<uint16_t>(_eeeControl() | (bilateral && !force ? 0x7000U : expected)) : expected;
-        if (status.ok() && (next.control&verifyMask)!=verifyValue) {
+        if (status.ok() && (word&verifyMask)!=verifyValue) {
           next.status=Status::Error(Err::CONFIG_MISMATCH,"Forced LPI control readback mismatch");
         }
       }

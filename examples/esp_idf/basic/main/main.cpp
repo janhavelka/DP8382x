@@ -534,6 +534,18 @@ Status applicationCommand(void*, ApplicationCommand command, uint64_t until, Fea
   const auto reconciliation = app.phy->reconcileSdkState(until);
   if (!reconciliation.coreStatus.ok()) return reconciliation.coreStatus;
   if (reconciliation.sdkError != ESP_OK) return applicationSdkStatus(reconciliation.sdkError);
+  // Maintenance may have changed ANAR. Keep MAC pause disabled, but attest
+  // the new verified pause bits before allowing a negotiated restart.
+  SettingsSnapshot settings{};
+  const auto copied = app.phy->settingsSnapshot(settings);
+  if (!copied.ok()) return copied;
+  if (settings.desired.mode == LinkMode::AUTONEGOTIATED) {
+    const auto& advertised = settings.desired.advertisement;
+    const uint32_t ability = (advertised.symmetricPause ? 1U : 0U) |
+                             (advertised.asymmetricPause ? 2U : 0U);
+    const auto flow = app.phy->setFlowControl(false, ability, until);
+    if (flow != ESP_OK) return applicationSdkStatus(flow);
+  }
   const auto error = app.phy->start(until);
   app.cliMaintenance = false; // A start attempt can leave framework effects.
   app.traffic = error == ESP_OK;

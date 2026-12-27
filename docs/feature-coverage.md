@@ -9,7 +9,11 @@ the operation result. [Operation contract](api-contracts.md#operation-acceptance
 The [P4X and S31 examples](board-profiles.md) have independent host
 checks for the RMII mapping (`example_board_config`, `example_s31_board_config`)
 and first CR3 read, write and verification (`example_first_mirror`,
-`example_s31_first_mirror`). `cli_hil_campaign` covers fresh mirror checks
+`example_s31_first_mirror`). The `cli_network` and owner CLI integration
+tests on each target exercise flow-control rejection and explicit retry.
+`link_independent_settings` checks both direct and indirect copper profile
+reads across all nine grades, including mandatory DP83826 VOD readback.
+`cli_hil_campaign` covers fresh mirror checks
 after reset and authorized or denied recovery. `cli_hil_features` checks
 quality controls on both normal and mirrored copper. The
 [copied component check](packaging.md#copying-the-native-component) verifies
@@ -528,7 +532,7 @@ The API, shared CLI and executing host test below identify the owner for each le
 | `repeater` | configureInterface | `controls interface` | `p25_profiles` | Two followers with a shared external reference |
 | `functional_mode` | startInitialize / functionalModeSnapshot | `connection initialize` | `p25_functional_modes` | Default and tables 6-5 through 6-7 from HARD baseline |
 | `eee` | startConfigureEee / readEeeStatus / startInitialize | `eee configure` | `p25_functional_modes` | Table 6-7, six IEEE tuples, PCS clock and reset |
-| `legacy_lpi` | startLpi / stopLpi | `lpi start` | `p25_functional_modes` | Negotiated and bilateral application-controlled entry. MAC owns the 36 us exit interval |
+| `legacy_lpi` | startLpi / stopLpi | `lpi start` | `p25_functional_modes` | Negotiated and bilateral entry. Bilateral exit requires all three EEECFG3[14:12] bits clear in the final read. MAC owns the 36 us exit interval |
 | `power` | startConfigurePower / readPowerStatus | `power configure` | `p25_functional_modes` | IEEE down, active sleep, PLL and deep-control readback. Actual current and clock recovery need Q15 |
 | `irq` | startConfigureInterrupts / serviceInterrupts | `irq service` | `p25_events` | MISR1/2 configuration and service. Table 7-15 lists eight 000C enables. Their relationship to MISR1 and independent programming remain OPEN. Pin and stimulus checks in p25_outputs |
 | `counters` | collectEvents / acquireEvidence | `link collect` | `p25_events` | Register_12 separate. RECR kept raw under the width conflict |
@@ -979,7 +983,7 @@ These literal writes are valid only within the cited procedure and sequence. The
 | analog-bist | bist | Use 0016[11] lock, [10] read-clear loss, [9] generator active. Report raw IPG and capture bit 15 separately from count readback. Keep 030B opaque. | Confirm restoration of 030B and exact IPG units, and measure generator/checker across a bounded error interval. |
 | tdr-amplitude | tdr | Retain seven-bit samples, invalid samples, polarity and excess flags without a physical amplitude conversion. | Request the supported scaling and verify known open/short/cross/quiet fixtures with calibrated cable. |
 | alcd-scale | alcd | Collect raw per-test data and mark uncertain freshness. Do not infer a cable length or recovery duration. | Get TI procedure, error bounds, timeout/abort and representative known cable measurements. |
-| cable-break-restore | cable-break-profile | Restrict every word to its ordered copper fixture profile. Coordinate other control owners, including 003F and optional EEE. Do not reuse values as defaults or independent writes. | Confirm reset/replay, applicability by silicon revision and interruptible cleanup before admitting an executing procedure. |
+| cable-break-restore | cable-break-profile | Restrict every word to its ordered copper fixture profile. Coordinate other control owners, including 003F and optional EEE. Do not reuse values as defaults or independent writes. | Confirm reset and replay by silicon revision, including interrupted cleanup, before claiming automatic restoration of the opaque settings. |
 | harmonics | compliance | Keep repetitive one as a documented lab test pattern. Block the proposed harmonic compliance verdict. | Obtain a corrected DP83822 harmonic procedure with the applicable test fixture. |
 | power-exit | power | Require IEEE down before deep entry; separate the selection, elapsed wait, positive readiness and recovery capabilities. | Confirm the exit path and timing from a known power state with the wired pin/MDIO and TI. |
 | wol-bit-mask | wol | Preserve [6], leave setter gated. Track [12], MISR2[1] enable and [9] event; use 0800 only for an admitted wake-clear action. | Seek TI definition of [6] and capture wake-source and level-clear behavior for each wiring. |

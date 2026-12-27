@@ -140,8 +140,7 @@ def result(row, expected, **effects):
 
 def begin(c, text, *, persistent=False):
     """Retain possible mutation before sending, including an interrupted reply."""
-    c.may_change = True
-    row = yield from c.command(text, "operation")
+    row = yield from c.mutate(text)
     if row.op == 0:
         if row.primary != "OK" and row.fields["cleanup"] == "none" and not payload(row):
             c.may_change = False

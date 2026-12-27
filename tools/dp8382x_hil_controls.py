@@ -465,8 +465,7 @@ def effect_possible(row):
 
 def issue_mutation(c, text, form):
     old = c.may_change
-    c.may_change = True
-    row = yield from c.command(text, form)
+    row = yield from c.mutate(text, form)
     c.may_change = old or effect_possible(row)
     return row
 
@@ -587,7 +586,7 @@ def persistent_case(c, saved):
             wake_pending = True
             yield from inject(c, "inject-wake")
             yield from inspect(c, "wol read", WOL, dict(state, rxfs=0x1001, misr2=0x0200))
-            row = yield from c.command("wol acknowledge", "operation")
+            row = yield from c.mutate("wol acknowledge")
             operation(row, WOL, state)
             yield from observe(c, spec, spec.target)
             wake_pending = False
@@ -841,7 +840,7 @@ def wol(c):
         yield from inject(c, "inject-wake")
         yield from inspect(c, "wol read", WOL, wake_view(c.p25, True, secure, pulse, pending=pending, event=True))
         if pending:
-            row = yield from c.command("wol acknowledge", "operation")
+            row = yield from c.mutate("wol acknowledge")
             operation(row, WOL, target)
         yield from inspect(c, "wol read", WOL, target)
         pending = False

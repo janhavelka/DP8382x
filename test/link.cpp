@@ -72,6 +72,7 @@ struct Controller {
       if (address == 0x030E) return vod;
       if (address == 0x0467) return 0x1234;
       if (address == 0x0468) return 0x5678;
+      if (address < words.size()) return words[address];
     }
     if (sampling) {
       const auto position = sampleIndex++;
@@ -802,6 +803,163 @@ void reinitialize(Driver& driver, Controller& bus) {
   up(bus);
 }
 
+void independentSettings() {
+  // CR1/CR2 fields from SNLS647I tables 8-28/29, SNLS783A tables 8-29/30,
+  // SNLS638C tables 7-12/13 and SNLS505H tables 8-10/11.
+  struct Field { uint8_t reg; uint16_t bit; };
+  constexpr Field fields[] = {{9, 0x0020}, {10, 0x0020}, {9, 0x0040}, {9, 0x0010},
+                              {9, 0x0008}, {9, 0x0004}, {10, 0x0040}};
+  LinkSettings settings;
+  settings.mode = LinkMode::FORCED;
+  settings.forced = {LinkSpeed::MBPS_100, Duplex::HALF};
+  for (const auto variant : EVERY_PART) {
+    test::declaredVariant = variant;
+    for (const auto field : fields) for (const bool alias : {false, true}) {
+      if (field.bit != 0x0020 && !p22()) continue;
+      Controller bus; Driver driver; initialize(driver, bus); configure(driver, bus, settings);
+      up(bus, 0x0005);
+      LinkSnapshot link;
+      CHECK(refresh(driver, bus, link).ok() && link.resolvedModeValid);
+      uint16_t word = 0;
+      const auto read = [&]() {
+        return alias ? driver.readMmd(31, field.reg, word, {1000000, 4}) :
+                       driver.readClause22(field.reg, word, {1000000, 1});
+      };
+      // The interface owner has bit 1. It is outside both link masks.
+      bus.words[field.reg] ^= 2U;
+      CHECK(read().ok() && word == bus.words[field.reg]);
+      CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED && !driver.linkSnapshot().stale);
+      bus.words[field.reg] ^= field.bit;
+      CHECK(read().ok() && word == bus.words[field.reg]);
+      const auto snapshot = driver.settingsSnapshot();
+      CHECK(snapshot.trust == ConfigurationTrust::DIRTY && snapshot.observedStale);
+      CHECK((field.reg == 9 ? snapshot.rawCr1 : snapshot.rawCr2) == word);
+      CHECK(snapshot.desiredValid && !snapshot.desired.extendedFullDuplex && snapshot.desired.crossover.robust);
+      CHECK(driver.isInitialized() && driver.linkSnapshot().stale);
+      CHECK(refresh(driver, bus, link).ok());
+      if (p22() || test::p25()) CHECK(link.resolvedModeValid && link.duplex == Duplex::FULL);
+      else CHECK(!link.resolvedModeValid && link.duplex == Duplex::UNKNOWN);
+    }
+
+    // A second observation after a field's successful readback must also
+    // invalidate this pass before its last poll can certify the stale value.
+    constexpr uint8_t checkedRegisters[] = {4, 9, 10, 11, 25};
+    for (const bool verifying : {false, true}) for (const auto reg : checkedRegisters) {
+      const auto profile = reg == 4 ? mirrorProfile(false, false, false) : settings;
+      Controller bus; Driver driver; initialize(driver, bus); configure(driver, bus, profile);
+      OperationToken token;
+      CHECK((verifying ? driver.startVerify(operationBudget(), token) :
+             driver.startConfigure(profile, operationBudget(), token)).inProgress());
+      bool checked = false;
+      for (unsigned poll = 0; poll < 64 && !checked; ++poll) {
+        const auto first = bus.frames;
+        const auto phase = driver.operationSnapshot().phase;
+        if (!driver.pollOperation(token).inProgress()) break;
+        checked = phase == OperationPhase::VERIFY && bus.frames == first + 1U && bus.trace[first] == reg;
+      }
+      CHECK(checked);
+      const auto expected = bus.words[reg];
+      bus.words[reg] ^= reg == 25 ? 0x8000U : 0x0020U;
+      uint16_t word = 0;
+      CHECK(driver.readClause22(reg, word, {1000000, 1}).ok() && word == bus.words[reg]);
+      OperationResult result;
+      CHECK(driver.takeResult(token, result).ok());
+      if (reg == 11) {
+        CHECK(invalidated(result.status) && !driver.isInitialized());
+      } else {
+        CHECK(result.status.is(Err::CONFIG_MISMATCH) && result.mismatch.valid && result.mismatch.registerAddress == reg);
+        CHECK(result.mismatch.expected == (expected & result.mismatch.mask) && result.mismatch.observed == word);
+      }
+      CHECK(!result.persistentRestored && result.cleanupOwed == !verifying);
+      CHECK(driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+    }
+
+    if (p22()) {
+      // The initialization preflight reads CR2 for the medium. It must
+      // still allow explicit restoration of a changed copper extension.
+      Controller bus; Driver driver; initialize(driver, bus); configure(driver, bus, settings);
+      bus.words[10] ^= 0x0020U;
+      reinitialize(driver, bus);
+      CHECK((bus.words[10] & 0x0060U) == 0x0040U);
+    }
+    if (p22() || test::p25()) continue;
+    // VOD_CFG3[15:6] from SNLS647I table 8-81 and SNLS783A table 8-82.
+    // A missing read cannot contradict a verified word. A late or unreleased
+    // completed read can, even though its caller receives no ordinary output.
+    enum Fault { NONE, LOST, LATE, RELEASE };
+    for (const bool vod : {false, true}) for (const auto fault : {NONE, LOST, LATE, RELEASE}) {
+      Controller bus; Driver driver; initialize(driver, bus); configure(driver, bus, settings);
+      up(bus, 0x0005);
+      LinkSnapshot link;
+      CHECK(refresh(driver, bus, link).ok() && link.resolvedModeValid);
+      uint16_t word = 0;
+      bus.vod = 0x4A7F;
+      CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && word == 0x4A7F);
+      CHECK(driver.settingsSnapshot().rawVod == word && driver.isInitialized() && !driver.linkSnapshot().stale);
+      bus.vod = 0x8400;
+      bus.words[10] = 0x0020;
+      const auto calls = bus.calls, frames = bus.frames;
+      if (fault == LOST) bus.failFrame = static_cast<int>(frames + 3U);
+      if (fault == LATE) bus.lateCall = static_cast<int>(calls);
+      if (fault == RELEASE) bus.releaseFailCall = static_cast<int>(calls);
+      word = 0xBEEF;
+      const auto status = driver.readMmd(31, vod ? 0x030E : 10, word, {1000000, 4});
+      CHECK(bus.calls == calls + 1U && bus.frames == frames + 4U && !bus.writing[frames + 3U]);
+      CHECK(status.is(fault == LOST ? Err::MDIO_TIMEOUT : fault == LATE ? Err::OPERATION_TIMEOUT :
+                      fault == RELEASE ? Err::MDIO_ERROR : Err::OK));
+      CHECK(word == (fault == NONE ? (vod ? 0x8400 : 0x0020) : 0xBEEF));
+      const auto snapshot = driver.settingsSnapshot();
+      CHECK(snapshot.vodValid && snapshot.rawVod == (vod && fault != LOST ? 0x8400 : 0x4A7F));
+      CHECK(snapshot.rawCr2 == (!vod && fault != LOST ? 0x0020 : 0));
+      CHECK(snapshot.trust == (fault == LOST ? ConfigurationTrust::VERIFIED : ConfigurationTrust::DIRTY));
+      CHECK(driver.isInitialized() == (!vod || fault == LOST));
+      CHECK(driver.linkSnapshot().stale == (fault != LOST));
+      if (vod && fault == NONE) {
+        refusedUntilInitialized(driver, bus, settings);
+        reinitialize(driver, bus);
+        CHECK(bus.vod == 0x4A40);
+      }
+    }
+    // A pending override still starts from the applied word. The new word
+    // replaces that proof only after its own write and readback.
+    Controller bus; Driver driver; initialize(driver, bus); configure(driver, bus, settings);
+    AnalogSettings analog;
+    analog.maintenanceAdmitted = analog.macStopped = analog.fixtureAdmitted = true;
+    analog.terminationOwned = analog.terminationOverrideAdmitted = true;
+    analog.mdiTermination = 5;
+    OperationToken token;
+    CHECK(driver.startConfigureAnalog(analog, operationBudget(), token).inProgress());
+    uint16_t word = 0;
+    CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && word == 0x4A40);
+    CHECK(drain(driver, bus, token).ok());
+    OperationResult result;
+    CHECK(driver.takeResult(token, result).ok());
+    CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && word == 0x5A40);
+    CHECK(driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::VERIFIED);
+    CHECK(driver.startVerify(operationBudget(), token).inProgress());
+    bus.vod = 0x4A40;
+    CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && word == 0x4A40);
+    CHECK(!driver.isInitialized() && driver.operationSnapshot().state == OperationState::RESULT_PENDING);
+    bus.vod = 0x5A40;
+    CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && !driver.isInitialized());
+    CHECK(driver.takeResult(token, result).ok() && result.status.is(Err::CONFIG_MISMATCH));
+    CHECK(result.mismatch.valid && result.mismatch.mmd && result.mismatch.devad == 31);
+    CHECK(result.mismatch.registerAddress == 0x030E && result.mismatch.mask == 0xFFC0);
+    CHECK(result.mismatch.expected == 0x5A40 && result.mismatch.observed == 0x4A40);
+    reinitialize(driver, bus);
+    CHECK(bus.vod == 0x5A40);
+    // The configuration tail verifies the applied override without rewriting
+    // it. Its failed verification must not become the next trusted baseline.
+    bus.vod = 0x8400;
+    CHECK(driver.startConfigure(settings, operationBudget(), token).inProgress());
+    CHECK(drain(driver, bus, token).is(Err::CONFIG_MISMATCH));
+    CHECK(driver.takeResult(token, result).ok() && result.cleanupOwed && !result.persistentRestored);
+    CHECK(result.mismatch.valid && result.mismatch.expected == 0x5A40 && result.mismatch.observed == 0x8400);
+    CHECK(!driver.isInitialized() && driver.settingsSnapshot().trust == ConfigurationTrust::DIRTY);
+    CHECK(driver.readMmd(31, 0x030E, word, {1000000, 4}).ok() && word == 0x8400 && !driver.isInitialized());
+  }
+}
+
 void mirrorAdmission() {
   enum : uint8_t { ACCEPTED, COMBINATION, MIRROR };
   // Columns: no swap, pair only, polarity only, both. DP83822 alone has independent swaps.
@@ -1217,7 +1375,7 @@ int main(int argc, char** argv) {
     {"budgets", budgets}, {"clocks", clocks}, {"ownership", ownership}, {"p22_link", p22Link},
     {"mirror_admission", mirrorAdmission}, {"mirror_order", mirrorOrder}, {"mirror_loss", mirrorLoss},
     {"mirror_batches", mirrorBatches}, {"mirror_recovery", mirrorRecovery},
-    {"mirror_operation", mirrorDuringOperation}
+    {"mirror_operation", mirrorDuringOperation}, {"independent_settings", independentSettings}
   };
   return test::runVariantSuites(argc, argv, suites);
 }

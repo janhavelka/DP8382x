@@ -43,12 +43,12 @@ targeting a 1 ms master cycle, measure cable pull and drive nonresponse under
 the intended load, and report exchange detection and machine response times
 separately. The owner example's PHY polling period belongs to link supervision.
 
-## Frame ownership on the pinned P4 driver
+## Frame ownership on the pinned EMAC driver
 
 | Boundary | Ownership and evidence |
 | --- | --- |
-| `esp_err_t stack_input(esp_eth_handle_t hdl, uint8_t* buffer, uint32_t length, void* priv)` | Registered once with `esp_eth_update_input_path` while stopped. The P4 RX task uses the extended mediator entry, which forwards to this callback. The raw owner copies at most 1,518 bytes into application storage and frees the original on every return, including drops and errors. No netif or glue is attached to this port. |
-| `esp_err_t esp_eth_transmit(esp_eth_handle_t hdl, void* buf, size_t length)` | One application task lends a buffer until the call returns. The P4 copies into DMA buffers. ESP_OK means queued. ESP_ERR_NO_MEM records backpressure and drops the request. ESP_ERR_INVALID_STATE reports the SDK's cached link-down and withdraws the session. The caller retains its bytes on every outcome. |
+| `esp_err_t stack_input(esp_eth_handle_t hdl, uint8_t* buffer, uint32_t length, void* priv)` | Registered once with `esp_eth_update_input_path` while stopped. The EMAC RX task uses the extended mediator entry, which forwards to this callback. The raw owner copies at most 1,518 bytes into application storage and frees the original on every return, including drops and errors. No netif or glue is attached to this port. |
+| `esp_err_t esp_eth_transmit(esp_eth_handle_t hdl, void* buf, size_t length)` | One application task lends a buffer until the call returns. The EMAC driver copies into DMA buffers. ESP_OK means queued. ESP_ERR_NO_MEM records backpressure and drops the request. ESP_ERR_INVALID_STATE reports the SDK's cached link-down and withdraws the session. The caller retains its bytes on every outcome. |
 | Release and retirement | Close session admission, release the generation and take the RX queue guard once before discarding session slots for maintenance. A late callback can still drop and free. Queued-to-DMA frames have no wire-completion receipt here. `Phy::retire` retains the installed driver, MAC, PHY and static callback context under `native_rx_quiescence`. |
 
 The application allocates four slots per direction and services at most one

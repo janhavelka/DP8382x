@@ -62,4 +62,19 @@ published.
 - Host tests with simulated MDIO, pinned SDK host tests, sanitizer builds,
   strict API documentation checks, and offline fixture replay. [Verification](CONTRIBUTING.md#local-verification)
 
+### Fixed
+
+- Contradictory register reads now withdraw copper profile trust even during
+  verification and restoration. A changed mandatory DP83826 VOD setting
+  requires initialization.
+- DP83825I bilateral LPI exit checks the transmit request and both force
+  bits together. An intermediate read can no longer stand in for the final one.
+  Unexpected force bits in negotiated mode invalidate EEE policy trust.
+- Both native examples apply the MAC flow-control policy and check the
+  negotiated profile's pause advertisement before starting after maintenance.
+  The raw frame example also performs this check at boot.
+- Campaign records keep the primary operation separate from cleanup and
+  simulated application probes. See the [replay notes](docs/hil-runner.md).
+- The design guide now uses the current P4X and S31 wiring records.
+
 [Unreleased]: https://github.com/janhavelka/DP8382x/tree/main

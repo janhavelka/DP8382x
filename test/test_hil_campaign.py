@@ -563,6 +563,46 @@ class CompiledCampaignTests(unittest.TestCase):
                 self.assertEqual("connection initialize none" in data["commands"], bool(flags))
                 self.assertEqual(runner.verify(self.folder / ("owned-apply" + suffix + ".json")), data)
 
+    def test_failed_restore_does_not_replace_the_successful_primary(self):
+        send = runner.FixtureProcess.send
+        for case, command, occurrence in (
+            ("owned-apply", b"configuration apply an 15 asymmetric mdix 3\n", 1),
+            ("hard", b"configuration verify\n", 2),
+            ("fiber-refresh", b"configuration verify\n", 1),
+        ):
+            seen = 0
+
+            def fail_cleanup(fixture, line, deadline=None):
+                nonlocal seen
+                if line == command:
+                    seen += 1
+                    if seen == occurrence:
+                        send(fixture, b"$fail-next 1\n", deadline)
+                return send(fixture, line, deadline)
+
+            with self.subTest(case=case), patch.object(runner.FixtureProcess, "send", fail_cleanup):
+                code, data, raw = self.run_case(case, "-failed-cleanup")
+                self.assertEqual(seen, occurrence)
+                self.assertIn(b"primary=MDIO_ERROR detail=-43 ", raw)
+                row, = data["cases"]
+                self.assertEqual((row["verdict"], row["primary"]), ("PASS", {"code": "OK", "detail": 0}))
+                self.assertEqual(row["restoration"], {"required": True, "verdict": "FAIL"})
+                self.assertEqual((code, data["verdict"]), (1, "FAIL"))
+                self.assertEqual(runner.verify(self.folder / f"{case}-failed-cleanup.json"), data)
+
+    def test_mode_soak_primary_is_the_apply_result(self):
+        code, data, raw = self.run_case("forced-100-half", "-soak",
+                                        ("--soak-count", "2", "--soak-duration-ms", "8000", "--timeout", "15"))
+        self.assertEqual(code, 0, data["issues"])
+        self.assertIn(b"cmd=application.status op=0 state=terminal primary=UNSUPPORTED ", raw)
+        self.assertEqual([row["primary"] for row in data["cases"]], [{"code": "OK", "detail": 0}] * 2)
+        path = self.folder / "forced-100-half-soak.json"
+        self.assertEqual(runner.verify(path), data)
+        data["cases"][0]["primary"]["code"] = "UNSUPPORTED"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(EvidenceError):
+            runner.verify(path)
+
     def test_uncertain_intervention_gets_separate_bounded_recovery(self):
         receipt = runner.intervention
         for outcome in ("timed_out", "declined"):
@@ -761,15 +801,22 @@ class CompiledCampaignTests(unittest.TestCase):
                 raise runner.ReplyTimeout("late partial mutation receipt", fragment)
             return read(serial, size, deadline, retain)
 
+        # The driver queues whole replies synchronously. As in run_passive_replay,
+        # use one idle poll for the tail so a worker won't race the final tick.
+        tail_seconds = 0.25
         args = serial_arguments(self.folder, run) + [
             "--suite", "campaign", "--case", case, "--clock", "simulated", "--operating-mode", "enhanced",
             # A campaign command may return several records in 23-byte simulated reads.
             "--polling", "exclusive", "--command-timeout", "1.5", "--session-timeout", "10",
-            "--duration", "4", "--cleanup-timeout", "3",
+            # Use the runner's ordinary publication budget. Syncing the transcript
+            # alone can exceed the short stall probe's 450 ms on Windows.
+            "--duration", "4", "--cleanup-timeout", "3", "--finalize-timeout", "2",
+            "--tail-timeout", str(tail_seconds),
         ]
         if CASES[case].peer:
             args += ["--peer", "injected-peer", "--peer-profile", CASES[case].peer, "--cable", "injected-cable"]
-        with (patch.object(runner, "operator_acknowledgment", return_value="acknowledged") as acknowledge,
+        with (patch.object(runner, "IDLE_POLL", tail_seconds),
+              patch.object(runner, "operator_acknowledgment", return_value="acknowledged") as acknowledge,
               patch.object(runner.SerialPort, "read", deliver)):
             code, _, err = invoke(args + list(extra), factory)
         receipt = runner.verify(self.folder / (run + ".json"))
@@ -806,6 +853,8 @@ class CompiledCampaignTests(unittest.TestCase):
                 self.assertEqual((code, data["verdict"]), (2, "INCONCLUSIVE"), err)
                 self.assertEqual(lines, [(item + "\n").encode("ascii") for item in commands[:at + 1]])
                 self.assertEqual(data["cases"][0]["restoration"]["verdict"], expected_restoration)
+                self.assertEqual(data["cases"][0]["primary"],
+                                 {"code": "OK", "detail": 0} if at == restore else None)
                 self.assertIn("restoration was not proved", data["cases"][0]["message"])
                 if late:
                     self.assertIn("incomplete record", data["serial"]["recovery"]["detail"])

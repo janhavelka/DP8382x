@@ -126,6 +126,27 @@ class FeatureFixture(unittest.TestCase):
 
 
 class Dp83822And25Tests(FeatureFixture):
+    def test_p25_interrupted_second_stimulus_needs_its_own_receipts(self):
+        send = runner.FixtureProcess.send
+
+        def interrupt(fixture, line, deadline=None):
+            if line.startswith(b"diagnostics compliance-start count100 "):
+                raise KeyboardInterrupt
+            return send(fixture, line, deadline)
+
+        args = ("--fixture-variant", "DP83825I", "--variant", "DP83825I", "--operating-mode", "none",
+                "--fixture-rmii-role", "leader", "--rmii-role", "leader", "--interface", "RMII",
+                "--soak-count", "2", "--soak-duration-ms", "8000", "--timeout", "15")
+        with patch.object(runner.FixtureProcess, "send", interrupt):
+            code, data, _ = self.run_case("compliance-tx100", "-p25-second", args)
+        self.assertEqual((code, data["verdict"]), (130, "INCONCLUSIVE"))
+        self.assertEqual(data["commands"].count("diagnostics compliance-stop"), 1)
+        row, remaining = data["cases"]
+        self.assertIsNone(row["primary"])
+        self.assertEqual(row["restoration"], {"required": True, "verdict": "NOT RUN"})
+        self.assertIn("restoration was not proved", row["message"])
+        self.assertEqual(remaining["verdict"], "NOT RUN")
+
     def test_p25_feature_replay(self):
         for role in ("leader", "follower"):
             args = ("--fixture-variant", "DP83825I", "--variant", "DP83825I", "--operating-mode", "none",
@@ -665,17 +686,22 @@ class CompiledFeatureTests(FeatureFixture):
 
     def test_interrupted_fixture_retains_possible_effect_and_stops_sending(self):
         send = runner.FixtureProcess.send
+        for case, command, stop, primary in (
+                ("loopback-mii", b"diagnostics loopback-start ", "diagnostics loopback-stop", None),
+                ("loopback-mii", b"diagnostics loopback-status\n", "diagnostics loopback-stop", {"code": "OK", "detail": 0}),
+                ("irq", b"irq configure 32 ", "irq test-stop", None),
+                ("irq", b"irq test-start\n", "irq test-stop", None)):
+            def interrupt(fixture, line, deadline=None):
+                if line.startswith(command):
+                    raise KeyboardInterrupt
+                return send(fixture, line, deadline)
 
-        def interrupt(fixture, line, deadline=None):
-            if line == b"diagnostics loopback-status\n":
-                raise KeyboardInterrupt
-            return send(fixture, line, deadline)
-
-        with patch.object(runner.FixtureProcess, "send", interrupt):
-            result, data, _ = self.run_case("loopback-mii", "-interrupted")
-        self.assertEqual((result, data["verdict"]), (130, "INCONCLUSIVE"), data)
-        self.assertIn("restoration was not proved", data["cases"][0]["message"])
-        self.assertNotIn("diagnostics loopback-stop", data["commands"])
+            with self.subTest(command=command), patch.object(runner.FixtureProcess, "send", interrupt):
+                result, data, _ = self.run_case(case, "-interrupted-" + command.split()[1].decode("ascii"))
+                self.assertEqual((result, data["verdict"]), (130, "INCONCLUSIVE"), data)
+                self.assertEqual(data["cases"][0]["primary"], primary)
+                self.assertIn("restoration was not proved", data["cases"][0]["message"])
+                self.assertNotIn(stop, data["commands"])
 
 
 if __name__ == "__main__":

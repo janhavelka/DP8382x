@@ -5,7 +5,7 @@
 #include <cstdlib>
 
 namespace owner_example {
-// P4's EMAC RX task transfers this allocation to stack_input. FramePort only
+// The EMAC RX task transfers this allocation to stack_input. FramePort only
 // borrows it for a bounded copy. An intentional drop still consumes the input.
 inline esp_err_t receiveRaw(esp_eth_handle_t, uint8_t* buffer, uint32_t length, void* context) noexcept {
   if (context) static_cast<FramePort*>(context)->receive(buffer, length);
@@ -21,7 +21,7 @@ struct TxCounts {
 
 // Called by the single owner after a queue pop, inside the native admission
 // gate. A false return rejects the frame before any SDK call. On an attempt
-// the pinned P4 driver borrows bytes until return and lastError is exact.
+// the pinned EMAC driver borrows bytes until return and lastError is exact.
 inline bool transmitAdmitted(PhyOwner& owner, FramePort& frames, uint64_t nowUs, esp_eth_handle_t driver,
                              RawFrame& frame, TxCounts& counts) noexcept {
   if (!owner.allowFrame(nowUs, frame.generation).ok() || !driver ||

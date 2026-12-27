@@ -391,7 +391,7 @@ else()
       set_tests_properties(forced_${suite} PROPERTIES TIMEOUT 30)
     endforeach()
     foreach(suite IN ITEMS read_plan transitions coherence pause forced failures budgets clocks ownership
-        mirror_admission mirror_order mirror_loss mirror_batches mirror_operation mirror_recovery)
+        mirror_admission mirror_order mirror_loss mirror_batches mirror_operation mirror_recovery independent_settings)
       add_test(NAME link_${suite} COMMAND dp8382x_link_tests ${suite})
       set_tests_properties(link_${suite} PROPERTIES TIMEOUT 30)
     endforeach()

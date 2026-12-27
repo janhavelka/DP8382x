@@ -161,8 +161,9 @@ void initialized(Driver& d,Controller& b) {
   b.words[23]=b.boardInterface==MacInterface::MII?0x0041:0x0061;
   CHECK(d.bind(b.config()).ok());OperationToken t;CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
 }
-void ready(Driver& d,Controller& b) {
+void ready(Driver& d,Controller& b,bool extended=false) {
   initialized(d,b);LinkSettings profile;profile.advertisement.technologyMask=8;
+  profile.extendedFullDuplex=extended;
   OperationToken t;CHECK(d.startConfigure(profile,{},budget(),t).inProgress());CHECK(drain(d,b,t).ok());take(d,t);
 }
 
@@ -482,7 +483,8 @@ void vectors() {
     CHECK(d.qualitySnapshot().fldMaximumApplicable==maxima);
   }
   for(bool high:{false,true})for(uint8_t fifo=0;fifo<4U;++fifo)for(uint8_t squelch=0;squelch<=8U;++squelch) {
-    Controller b;Driver d;ready(d,b);auto s=settings();
+    // The all-ones preservation vector has CR2[5] set. Own that extension.
+    Controller b;Driver d;ready(d,b,true);auto s=settings();
     s.tx100.fifoDepthCode=fifo;s.tx100.scramblerBypass=s.tx100.rxErrorDuringIdle=high;
     s.tx10.squelchCode=squelch;s.tx10.lowerThreshold=s.tx10.nlpDisable=s.tx10.jabberDisable=s.tx10.shortPreamble=high;
     s.linkRecovery=high;b.words[9]=0xFF7F;b.words[10]=0xFFFB;b.words[17]=0x74FB;
@@ -497,6 +499,16 @@ void vectors() {
     constexpr uint16_t ordered[]={11,0x117,0x131,17,10,26,0x2A,9,11};unsigned n=0;
     for(unsigned i=first;i<b.frames;++i)if(semantic(b.trace[i])) { CHECK(n<9U && b.trace[i].target==ordered[n]);++n; }
     CHECK(n==9U);
+  }
+  {
+    Controller b;Driver d;ready(d,b);
+    b.words[10]=0xFFFB; // This profile owns CR2[5] low.
+    const auto token=start(d,b,settings());
+    CHECK(drain(d,b,token).is(Err::CONFIG_MISMATCH));
+    const auto failed=take(d,token);
+    CHECK(failed.mismatch.valid && failed.mismatch.registerAddress==10 && failed.mismatch.mask==0x0020);
+    CHECK(failed.mismatch.expected==0 && failed.mismatch.observed==0xFFFB);
+    CHECK(!failed.persistentRestored && d.settingsSnapshot().trust==ConfigurationTrust::DIRTY);
   }
   for(uint8_t code:{uint8_t{1},uint8_t{63}})for(uint8_t threshold:{uint8_t{1},uint8_t{63}})
     for(uint8_t descrambler:{uint8_t{0},uint8_t{63}}) {

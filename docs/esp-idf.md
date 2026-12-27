@@ -956,7 +956,7 @@ BUSY before the callback. Rendering can use the application's passive snapshot.
 The raw owner submits at most one frame under the
 [pinned EMAC conditions](#pinned-emac-decisions-by-target) that also apply to S31. It keeps the SDK buffer borrow,
 session check and MAC publication synchronized. The
-[frame lifetime table](ethercat-integration.md#frame-ownership-on-the-pinned-p4-driver)
+[frame lifetime table](ethercat-integration.md#frame-ownership-on-the-pinned-emac-driver)
 describes late RX, buffer release and the installed lifetime.
 Set `PhyConfig::waitForNegotiatedLink` to keep the framework timer running
 when a coherent sample shows link up with autonegotiation in progress. The MAC

@@ -29,7 +29,7 @@ struct FrameCounts {
   uint32_t txDropped{};
 };
 
-// Static application storage. Only receive() runs on the P4 MAC RX task.
+// Static application storage. Only receive() runs on the EMAC RX task.
 // All other methods belong to the single application task. No call waits for
 // the other task or keeps a pointer into a caller's memory.
 class FramePort {

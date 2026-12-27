@@ -665,28 +665,40 @@ void DP8382x::_observeConfiguration() noexcept {
   _settings.timeValid = true;
 }
 
-// A verified profile at batch entry owns these fields throughout the delivered prefix.
+// Compare the verified profile at batch entry or the part of a running
+// configuration that has already passed its own readback.
 void DP8382x::_retainIndependentSettings(uint16_t address, uint16_t value) noexcept {
-  bool changed = false;
-  if (address == cmd::REG_BMCR && _settings.bmcrValid) {
-    changed = ((value ^ _settings.rawBmcr) & BMCR_VERIFY) != 0U;
-    if (changed) { _settings.rawBmcr = value; }
-  } else if (address == cmd::REG_CR1 && _part->forcedRequiresRobust && _settings.cr1Valid) {
-    changed = ((value ^ _settings.rawCr1) & cmd::MASK_CR1_ROBUST_MDIX) != 0U;
-    if (changed) { _settings.rawCr1 = value; }
-  } else if (address == cmd::REG_ANAR && _config.medium == Medium::COPPER && _settings.anarValid &&
-             _settings.desiredValid && _settings.desired.mode == LinkMode::AUTONEGOTIATED) {
-    changed = ((value ^ _settings.rawAnar) & ANAR_VERIFY) != 0U;
-    _settings.rawAnar = value;
-  } else if (address == cmd::REG_PHYCR && _config.medium == Medium::COPPER &&
-             _settings.phycrValid && _settings.desiredValid) {
-    changed = ((value ^ _settings.rawPhycr) & routingMask(_settings.desired)) != 0U;
-    _settings.rawPhycr = value;
-  }
-  if (changed) {
+  const bool checking = _configuring && _operation.state == OperationState::RUNNING;
+  const auto& target = checking ? _configurationTarget() : _settings.desired;
+  const auto compare = [&](uint16_t& previous, uint16_t mask, ConfigStep readback) {
+    // The copper verification steps run in declaration order. Earlier
+    // snapshots can legitimately differ from a pending profile or override.
+    if (checking && _configStep <= readback) { return; }
+    const auto expected = static_cast<uint16_t>(previous & mask);
+    const bool changed = (value & mask) != expected;
+    if (changed || address != cmd::REG_BMCR) { previous = value; }
+    if (!changed) { return; }
+    if (_operation.state == OperationState::RUNNING && !_result.mismatch.valid) {
+      _result.mismatch = {true, false, 0, address, mask, expected, value};
+    }
     _settings.trust = ConfigurationTrust::DIRTY;
     _settings.observedStale = true;
     _invalidateLink();
+  };
+  if (address == cmd::REG_BMCR && _settings.bmcrValid) {
+    compare(_settings.rawBmcr, BMCR_VERIFY, ConfigStep::VERIFY_BMCR);
+  } else if (address == cmd::REG_CR1 && _config.medium == Medium::COPPER && _settings.cr1Valid) {
+    compare(_settings.rawCr1, cr1Mask(_config.variant), ConfigStep::VERIFY_CR1);
+  } else if (address == cmd::REG_CR2 && _config.medium == Medium::COPPER && _settings.cr2Valid) {
+    compare(_settings.rawCr2, cr2Mask(_config.variant), ConfigStep::VERIFY_CR2);
+  } else if (address == cmd::REG_ANAR && _config.medium == Medium::COPPER && _settings.anarValid &&
+             _settings.desiredValid && target.mode == LinkMode::AUTONEGOTIATED) {
+    // The owner has just cleared NP and will verify that new image next.
+    if (checking && _configStep == ConfigStep::VERIFY_CLEAR) { return; }
+    compare(_settings.rawAnar, ANAR_VERIFY, ConfigStep::VERIFY_ANAR);
+  } else if (address == cmd::REG_PHYCR && _config.medium == Medium::COPPER &&
+             _settings.phycrValid && _settings.desiredValid) {
+    compare(_settings.rawPhycr, routingMask(target), ConfigStep::VERIFY_PHYCR);
   }
 }
 

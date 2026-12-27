@@ -78,12 +78,28 @@ A forced request that observes AN enabled has no fresh ANAR: preserve the older
 observed tuple/time as stale, rather than completing it from historical ANAR.
 A non-IEEE ANAR selector likewise cannot establish decoded IEEE technologies.
 
-The first mismatch is retained while the finite remaining stable reads execute.
+Within the planned verification pass the driver retains the first mismatch
+while the remaining stable reads execute.
 A later MDIO/release/deadline/clock failure is the terminal status, with that
 earlier mismatch still present in `OperationResult`. CONFIG_MISMATCH becomes
 terminal only after the planned pass completes. Valid VOD data and mismatch
 survive even a failing release/deadline on that same batch. A mismatching VOD
 withdraws mandatory initialization evidence; later matching fields cannot undo it.
+
+Between polls, a separate read can contradict a copper control that the
+running pass has already checked. The driver stops that pass before its next
+mutation and keeps the first mismatch, the desired settings and any cleanup
+obligation. This also applies during a later step such as cable autorun.
+Every restoration checks that all owned controls still have verified evidence.
+An independent read after completion leaves the pending result intact.
+
+On DP83826 an independent VOD_CFG3 read compares bits 15 through 6 with the
+applied termination. An admitted override keeps the old value in force until
+its write. The ensuing readback and later verification use the new target.
+A contradiction makes the cached link stale and requires initialization.
+The same rule applies to a delivered word followed by a failed controller
+release or deadline check. A successful raw read still returns the word.
+See SNLS647I table 8-81 and SNLS783A table 8-82.
 
 Raw LED/MISR/WoL maintenance uses the existing conservative invalidation:
 possible target mutation marks configuration/link/collector evidence stale and

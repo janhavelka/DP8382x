@@ -443,7 +443,9 @@ class Campaign:
 
     def cases(self):
         failure = self.failed
-        record = self.primary_record if self.feature or self.spec.id == "fiber-refresh" else self.last
+        # A guard, a simulated application probe or a cleanup command can be
+        # the last reply. None supplies the missing result of a mutation.
+        record = self.primary_record if self.feature or self.spec.mutation else self.last
         if failure:
             record = failure.record
         verdict = failure.verdict if failure else "PASS" if self.success else "INCONCLUSIVE"
@@ -460,8 +462,18 @@ class Campaign:
 
     def command(self, text, form="terminal", cleanup=False, delay=0):
         row = yield Command(text, form, cleanup, delay)
-        if self.feature and not cleanup and clean(row):
+        if self.feature and not self.spec.mutation and not cleanup and clean(row):
             self.primary_record = row
+        return row
+
+    def mutate(self, text, form="operation"):
+        """A new stimulus needs its own terminal reply and restoration proof."""
+        self.may_change = True
+        self.primary_record = None
+        if self.restoration == "PASS":
+            self.restoration = "NOT RUN"
+        row = yield from self.command(text, form)
+        self.primary_record = row
         return row
 
     def read(self, text, checks=None, form="terminal", cleanup=False, delay=0):
@@ -599,11 +611,8 @@ class Campaign:
     def fiber_refresh(self):
         """Check explicit restart sampling, preserving the separate restoration verdict."""
         desired, observed = yield from self.optical_entry()
-        # The restart can be accepted even if its terminal record is lost.
-        self.may_change = True
         wait_us = 1000
-        result = yield from self.command(f"fiber refresh {wait_us}", "operation")
-        self.primary_record = result
+        result = yield from self.mutate(f"fiber refresh {wait_us}")
         self.may_change = bool(result.op)
         try:
             sample = yield from self.read("fiber sample")
@@ -642,8 +651,6 @@ class Campaign:
         except AssertionFailed as error:
             self.cleanup_failure = str(error)
             self.restoration = error.verdict
-            if self.failed is None:
-                self.failed = error
         else:
             self.restoration = "PASS"
 
@@ -684,9 +691,11 @@ class Campaign:
         return candidate
 
     def config(self, text, changed, cleanup=False):
-        row = yield from self.command(text, "operation", cleanup)
-        if changed and not cleanup and row.op == 0:
-            self.may_change = False
+        if changed and not cleanup:
+            row = yield from self.mutate(text)
+            self.may_change = bool(row.op)
+        else:
+            row = yield from self.command(text, "operation", cleanup)
         require(clean(row), row, f"{text} did not complete cleanly")
         fields = row.fields
         require(matches(fields, core_status="OK", core_detail=0, sdk_error=0, mutation_completed=int(changed),
@@ -737,9 +746,11 @@ class Campaign:
     def reset(self, kind, cleanup=False):
         command = {"pcs": "recovery reset pcs", "hard": "recovery reset hard", "restart": "recovery restart",
                    "none": "connection initialize none"}[kind]
-        row = yield from self.command(command, "operation", cleanup)
-        if not cleanup and row.op == 0:
-            self.may_change = False
+        if cleanup:
+            row = yield from self.command(command, "operation", True)
+        else:
+            row = yield from self.mutate(command)
+            self.may_change = bool(row.op)
         require(clean(row), row, f"{command} did not complete cleanly")
         reset = int(kind != "none")
         require(matches(row.fields, core_status="OK", core_detail=0, requested_reset=kind, effective_reset=kind,
@@ -1039,14 +1050,12 @@ class Campaign:
                 if self.feature:
                     yield from self.run_feature(saved)
                 elif spec.reset:
-                    self.may_change = True
                     yield from self.reset(spec.reset)
                     if self.mirror_bits is not None:
                         # The reset terminal explicitly invalidates the cached
                         # link. Request a new sample without restricting modes.
                         yield from self.link(saved, 15)
                 else:
-                    self.may_change = True
                     yield from self.config(spec.target.apply(), True)
                     yield from self.config("configuration verify", False)
                     require((yield from self.profiles()) == spec.target, self.last, "target profile readback differs")

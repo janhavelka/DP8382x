@@ -1069,6 +1069,7 @@ void cliNetwork() {
     SdkStateSnapshot sdk;
     assert(app.phy->sdkStateSnapshot(sdk).ok() && sdk.reconciled && sdk.cacheValid);
     assert(!sdk.cachedAutoNegotiation && sdk.speedAccepted && sdk.duplexAccepted);
+    assert(mac->flowRequests.size() == 1 && !mac->flowEnabled);
     before = mac->frames.size();
     sink.command("registers bmcr 0x1000 0x1000\n");
     sink.terminal("cmd=registers.bmcr", "OK");
@@ -1079,11 +1080,21 @@ void cliNetwork() {
     assert(!app.traffic && mac->frames.size() == before + 2);
     sink.command("connection initialize none\n");
     sink.terminal("cmd=connection.initialize", "OK");
-    sink.command("configuration apply an 8 none auto 3\n");
+    sink.command("configuration apply an 8 asymmetric auto 3\n");
     sink.terminal("cmd=configuration.apply", "OK");
     assert(app.phy->sdkStateSnapshot(sdk).ok() && sdk.reconciled && sdk.cachedAutoNegotiation);
+    mac->errors["mac.flow"] = ESP_ERR_TIMEOUT;
+    before = mac->frames.size();
+    sink.command("application start\n");
+    sink.terminal("cmd=application.start", "OPERATION_TIMEOUT");
+    assert(app.cliMaintenance && !app.traffic && mac->frames.size() == before);
+    installedState(Phase::STOPPED, 0, 1, 1);
+    FlowControlRecord flow{};
+    assert(app.phy->flowControlSnapshot(flow).ok() && !flow.reconciled && flow.macEffectPossible);
     sink.command("application start\n");
     sink.terminal("cmd=application.start", "OK");
+    assert(app.phy->flowControlSnapshot(flow).ok() && flow.reconciled && flow.pauseAbility == 2);
+    assert(mac->flowRequests.size() == 3 && !mac->flowEnabled);
     Host::deliverEvents();
 
     mac->errors["mac.stop"] = ESP_FAIL;
@@ -1101,6 +1112,16 @@ void cliNetwork() {
     sink.terminal("cmd=application.stop", "OK");
     Host::deliverEvents();
     assert(app.expectedStops.load() == 0 && !app.shutdownRequested.load());
+    // Forced mode has no pause advertisement to reconcile.
+    sink.command("configuration apply forced 10 half mdi 3\n");
+    sink.terminal("cmd=configuration.apply", "OK");
+    sink.command("application start\n");
+    sink.terminal("cmd=application.start", "OK");
+    assert(app.traffic && mac->flowRequests.size() == 3 && !mac->flowEnabled);
+    Host::deliverEvents();
+    sink.command("application stop\n");
+    sink.terminal("cmd=application.stop", "OK");
+    Host::deliverEvents();
     sink.command("connection end\n");
     sink.terminal("cmd=connection.end", "UNSUPPORTED");
     assert(app.consoleRetired && !app.cliMaintenance && mac->alive && Host::isLive(app.driver));

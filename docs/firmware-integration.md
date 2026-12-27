@@ -1,7 +1,7 @@
 # Mapping PHY evidence into firmware
 
 Use the [packaging guide](packaging.md) to select the portable CMake target or
-the pinned ESP32-P4 ESP-IDF component. Record the firmware source, SDK and
+the pinned ESP-IDF component for ESP32-P4 or ESP32-S31 (RMII). Record the firmware source, SDK and
 build identity separately from the library release version.
 
 Give each physical PHY one application owner, one `DP8382x::DP8382x` instance and one endpoint context. Bind the board-declared part, address and MAC interface after establishing board readiness. Route all requests for that instance through its owner, including cached reads. The owner can copy a snapshot and release ownership before delivering it to a display or network task. The [two-instance application](../examples/portable/basic/README.md) shows this boundary with an ordinary C++ event loop.
@@ -36,12 +36,14 @@ clock and absence of an active temporary mode. The example uses a fresh
 `persistentRestored` and a cleared barrier before detach. Keep the primary
 failure with its original token even after restoration passes.
 
-On P4, stop and fence the application before maintenance. If the controller was
+On either ESP-IDF target, stop and fence the application before maintenance. If the controller was
 quarantined, first establish external idle and re-arm its admission under the
 [native recovery contract](esp-idf.md#recovering-a-quarantined-shared-controller).
 Use the restoration route permitted by the current cleanup obligation. Once
-settings are verified, reconcile the stopped SDK state before starting, then
-require fresh resolved link and application readiness before admitting traffic.
+settings are verified, reconcile the stopped SDK state and apply flow control
+for negotiated profiles before starting. Require fresh mirror and resolved
+link evidence and application readiness before admitting traffic.
+[Native consumer checklist](esp-idf.md#consumer-checklist)
 
 ### Bus and resource lifetime
 

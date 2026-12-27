@@ -33,7 +33,6 @@ class _MeasuredCase(Campaign):
     def __init__(self, declaration, expected):
         self.telemetry = dict.fromkeys(("console", "transport", "health", "chip"))
         self.primary_case = None
-        self.before_restore = None
         self.telemetry_error = None
         self.telemetry_complete = False
         self.command_count = 0
@@ -79,8 +78,6 @@ class _MeasuredCase(Campaign):
         procedure = super().execute()
         step = next(procedure)
         while step is not None:
-            if step.cleanup and self.before_restore is None:
-                self.before_restore = super().cases()[0]["primary"]
             try:
                 answer = yield step
             except AssertionFailed as error:
@@ -89,7 +86,7 @@ class _MeasuredCase(Campaign):
                 step = procedure.throw(error)
             else:
                 step = procedure.send(answer)
-        self.primary_case = self.procedure_result()
+        self.primary_case = super().cases()[0]
         if self.primary_case["verdict"] == "PASS" and (
                 not self.primary_case["restoration"]["required"] or self.restoration == "PASS"):
             try:
@@ -101,17 +98,9 @@ class _MeasuredCase(Campaign):
                 self.telemetry_error = error
         yield None
 
-    def procedure_result(self):
-        # A saved apply can be the first report of device invalidation.
-        # Preserve its failure even when recovery stops partway through.
-        row, = super().cases()
-        if self.before_restore is not None and self.failed is None:
-            row["primary"] = self.before_restore
-        return row
-
     def result(self):
         if self.primary_case is None:
-            return self.procedure_result()
+            return super().cases()[0]
         row = self.primary_case.copy()
         if row["restoration"]["required"] and row["restoration"]["verdict"] != "PASS":
             return row
@@ -169,7 +158,8 @@ class SoakCampaign:
         case = self.current
         if (not step.cleanup and case.primary_case is None and case.failed is None and
                 case.effect_attempted and case.may_change and case.restoration == "NOT RUN"):
-            case.next = case.active.throw(AssertionFailed("soak primary duration expired", case.last,
+            # Expiry between commands has no failed reply of its own.
+            case.next = case.active.throw(AssertionFailed("soak primary duration expired", case.primary_record,
                                                          "INCONCLUSIVE"))
         self.stop_reason = "duration"
 

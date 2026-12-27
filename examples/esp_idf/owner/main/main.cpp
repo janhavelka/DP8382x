@@ -195,6 +195,7 @@ bool finish(OperationResult& result) {
 bool runFramework() {
   const auto state = phy->reconcileSdkState(deadline());
   if (!state.ok()) { show("reconciliation", state.coreStatus); accepted("reconciliation", state.sdkError); return false; }
+  if (!accepted("flow control", phy->setFlowControl(false, 0U, deadline()))) return false;
   if (!accepted("framework start", phy->start(deadline()))) return false;
   owner.frameworkRestarted();
   return true;
@@ -316,6 +317,9 @@ Status application(void*, Cli::ApplicationCommand command, uint64_t until, Cli::
         return Status::Error(Err::INVALID_CONFIG, "Verified 100/full raw profile required");
       const auto state = phy->reconcileSdkState(until);
       if (!state.ok()) return state.sdkError == ESP_OK ? state.coreStatus : Cli::applicationSdkStatus(state.sdkError);
+      // verifiedProfile requires the original no-pause advertisement.
+      const auto flow = phy->setFlowControl(false, 0U, until);
+      if (flow != ESP_OK) return Cli::applicationSdkStatus(flow);
       const auto error = phy->start(until);
       if (error != ESP_OK) { maintenanceReady = false; return Cli::applicationSdkStatus(error); }
       owner.finishMaintenance(upperNowUs());

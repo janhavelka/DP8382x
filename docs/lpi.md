@@ -109,12 +109,25 @@ force, drain MAC TX and establish current normal power, enabled local EEE
 with both bypass controls disabled, and a resolved 100 Mbit/s link. The
 partner advertisement can be zero. Entry sets and verifies force code 3 at
 04D1[14:13] before requesting TX LPI at bit 12. Stop clears and verifies the
-two controls in reverse order. Each bilateral call reserves eighteen frames
+two controls in reverse order. The final stop read must show all three bits
+clear together (mask `0x7000`). Each bilateral call reserves eighteen frames
 across four callbacks. After a successful stop, the MAC owner asserts
 Normal Inter-Frame for at least the returned `minimumNormalIfgUs` of 36 µs
 before sending data.
 [SNLS638C §§6.3.3–6.3.4 and table 7-92](reference/source/TI-DP83825I-SNLS638C.pdf),
 [SNLA328 p. 11](reference/source/TI-Energy-Efficient-Ethernet-SNLA328.pdf)
+
+`LpiResult::readbackValid` applies only to the final readback. If the second
+write or read fails, `eeeSnapshot()` retains the last valid control word as
+stale evidence. A contradictory final word remains available in the result
+with `CONFIG_MISMATCH` when transport succeeded. Either failure keeps the
+session `UNCERTAIN` and cleanup pending. Keep TX drained and admit a new
+stop with a fresh budget before resuming the MAC.
+
+In negotiated mode the driver owns only bit 12. Observing a nonzero force
+code in bits 14 and 13 marks the EEE policy dirty. A successful stop leaves
+those bits untouched and clears only the TX request. Keep traffic stopped
+until the separate configuration fault has been resolved and verified.
 
 ## DP83822 external MAC request
 

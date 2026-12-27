@@ -393,10 +393,18 @@ class CompiledSoakTests(unittest.TestCase):
                  "configuration apply an 15 asymmetric mdix 3", False),
                 ("owned-apply", "configuration apply an 9 symmetric auto 2",
                  "configuration apply an 15 asymmetric mdix 3", True),
+                ("10base-te", "configuration apply an 1 none auto 2",
+                 "configuration apply an 15 asymmetric mdix 3", False),
                 ("irq", "irq test-start", "irq test-stop", False)):
             with self.subTest(case=case, at_cleanup=at_cleanup):
                 run = f"clean-expiry-{case}-{at_cleanup}"
                 prefix = []
+                extra = ()
+                expire_after = target
+                if case == "10base-te":
+                    extra = ("--peer", "simulated-peer", "--cable", "simulated-cable", "--peer-profile", "an-10-half")
+                    # The simulator reports UNSUPPORTED just before the VOD read.
+                    expire_after = "application status"
 
                 @contextmanager
                 def expire(budget, cleanup):
@@ -405,13 +413,13 @@ class CompiledSoakTests(unittest.TestCase):
                         session = budget.session
                         sent = [cmd.text for cmd in session.commands[:session.issued]]
                         if (not prefix and not cleanup and target in sent and session.next and
-                                (session.next.cleanup if at_cleanup else sent[-1] == target)):
+                                (session.next.cleanup if at_cleanup else sent[-1] == expire_after)):
                             prefix.extend(sent)
                             budget.primary_end = time.monotonic()
                             raise runner.SoakDuration("primary expired after the correlated terminal")
 
                 with patch.object(runner.SoakBudget, "step", expire):
-                    code, result, _, error = self.run_case(case, run)
+                    code, result, _, error = self.run_case(case, run, extra)
                 self.assertEqual(code, 2, error)
                 self.assertTrue(prefix)
                 suffix = result["commands"][len(prefix):]
@@ -419,6 +427,7 @@ class CompiledSoakTests(unittest.TestCase):
                 self.assertEqual(suffix.count(restore), 1)
                 self.assertNotIn(target, suffix)
                 self.assertEqual(result["soak"]["stop_reason"], "duration")
+                self.assertEqual(result["cases"][0]["primary"], {"code": "OK", "detail": 0})
                 self.assertEqual(result["cases"][0]["restoration"]["verdict"], "PASS")
                 self.assertEqual(result["cases"][1]["verdict"], "NOT RUN")
                 self.assertEqual(result, runner.verify(self.folder / (run + ".json")))

@@ -1422,11 +1422,18 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
   uint16_t control = 0;
   bool prefix = true;
   bool resetObserved = false;
-  const bool verifiedAtEntry = !_polling && _settings.trust == ConfigurationTrust::VERIFIED;
+  bool independentMismatch = false;
+  const bool verifiedAtEntry = _settings.trust == ConfigurationTrust::VERIFIED;
+  const bool checkingProfile = !_polling && _config.medium == Medium::COPPER &&
+      _configuring && _operation.state == OperationState::RUNNING;
   // A configuration must not repair a PHY that lost its registers. Other
   // operations leave the comparison to the next observation.
   const bool compareMirror = _mirrorProved &&
       (!_polling || (_configuring && _operation.kind == OperationKind::CONFIGURE));
+  // An owning CR3 write retired the earlier whole-profile proof. A successful
+  // readback in this pass can already reveal a subsequent reset between polls.
+  const bool checkedMirror = checkingProfile && _configStep > ConfigStep::VERIFY_CR3 &&
+      _settings.cr3Valid && !_result.mismatch.valid;
   // The second baseline BMSR opens the measurement interval. Independent
   // reads can consume its latch even before the next poll submits the command.
   const bool trackAlcdLink = _cableWorking && _operation.kind == OperationKind::CABLE_START &&
@@ -1532,21 +1539,53 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
         _invalidateResetEvidence((receipt.value & 0x8000U) != 0U);
       }
       // Only power-up, RESET_N and a hard reset clear the swap bits. Other CR3 fields have other owners.
-      else if (address == cmd::REG_CR3 && compareMirror && ((receipt.value ^ _provedMirror) & 0x0060U) != 0U) {
+      else if (address == cmd::REG_CR3 &&
+               ((compareMirror && ((receipt.value ^ _provedMirror) & 0x0060U) != 0U) ||
+                (checkedMirror && ((receipt.value ^ _settings.rawCr3) & 0x0060U) != 0U))) {
         resetObserved = true;
         _invalidateResetEvidence(true);
       }
       // Independent reads can disprove a verified configuration, including a
       // delivered prefix followed by an error. Leave any retained operation
       // result and the desired profile intact for the caller.
-      if (verifiedAtEntry && !resetObserved) {
+      // Other features share CR1 and CR2 but do not own their copper link
+      // fields. Their RMW samples and readbacks can expose the same loss.
+      // Initialization samples the DP83822 medium before reapplying the
+      // profile, so its own CR2 preflight is outside this comparison.
+      const bool sharedControl = (address == cmd::REG_CR1 || address == cmd::REG_CR2) &&
+          !_configuring && _featureProcedureActive();
+      if (((verifiedAtEntry && (!_polling || sharedControl)) || checkingProfile) && !resetObserved) {
+        const bool hadMismatch = _result.mismatch.valid;
         _retainIndependentSettings(address, receipt.value);
+        independentMismatch |= !hadMismatch && _result.mismatch.valid;
       }
       if (address == cmd::REG_BMCR && (_qualityWorking || _analogWorking || (_electricalWorking &&
           (_operation.kind == OperationKind::COLLISION_START || _operation.kind == OperationKind::COLLISION_STOP)))) {
         _retainOwnedMode(receipt.value, &_result.mismatch);
       }
-      if (address == 0x030EU && _analogWorking) { _settings.rawVod = receipt.value; _settings.vodValid = true; }
+      if (address == 0x030EU && (_analogWorking || !_polling) &&
+          (_part->map == detail::RegisterMap::DP83826 || _part->map == detail::RegisterMap::DP83826A)) {
+        // SNLS647I table 8-81 and SNLS783A table 8-82. Compare against
+        // the applied termination, even if a new override awaits its write.
+        // Verify-only passes and the readback after an owned write check
+        // the intended override. A failed readback cannot become a baseline.
+        const bool verifyOverride = _analogWorking && _analog.desired.terminationOwned &&
+            (_analogVerifyOnly || (_analogStep == AnalogStep::VERIFY && _analogRow == 2U));
+        const auto expected = verifyOverride ? _analogVod3() : static_cast<uint16_t>(_settings.rawVod & 0xFFC0U);
+        const bool applied = _settings.vodValid && (_initialized || _configuring || verifiedAtEntry || _analogWorking);
+        if ((verifyOverride || applied) && (receipt.value & 0xFFC0U) != expected) {
+          independentMismatch = true;
+          _initialized = false;
+          _settings.trust = ConfigurationTrust::DIRTY;
+          _settings.observedStale = true;
+          _invalidateLink();
+          if (_operation.state == OperationState::RUNNING && !_result.mismatch.valid) {
+            _result.mismatch = {true, true, 31, 0x030E, 0xFFC0, expected, receipt.value};
+          }
+        }
+        _settings.rawVod = receipt.value;
+        _settings.vodValid = true;
+      }
       if (_config.variant == Variant::DP83825I && (address == 0x0467 || address == 0x17)) {
         if (address == 0x0467) { _straps.sor1 = receipt.value; _straps.sor1Valid = true; }
         else { _straps.rcsr = receipt.value; _straps.rcsrValid = true; }
@@ -1875,7 +1914,7 @@ void DP8382x::_retainEvidence(const MdioBatch& batch, const BatchResult& result,
     _finishOperation(configError(ConfigDetail::DEVICE_INVALIDATED));
   }
   const bool collisionStarting = _electricalWorking && _operation.kind == OperationKind::COLLISION_START;
-  if (!_polling && (((_sfdWorking || _interruptWorking || _wakeWorking || collisionStarting ||
+  if (!_polling && (independentMismatch || ((_sfdWorking || _interruptWorking || _wakeWorking || collisionStarting ||
       (_qualityWorking && !_qualityVerifyOnly) || (_analogWorking && !_analogVerifyOnly)) && _result.mismatch.valid) ||
       (_pinsWorking && _pinResult.mismatch.valid) ||
       (_interfaceWorking && _interfaceResult.mismatch.valid)) &&
@@ -2442,8 +2481,8 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     return _operation.status;
   }
   const bool finishingAlcd = _operation.kind == OperationKind::CABLE_START && _cableWorking && _p22Cable.alcd;
-  if (status.ok() && _result.persistentRestored && (finishingAlcd || _sfd.desiredValid || _eee.desiredValid || _wake.desiredValid || _pins.desiredValid || _interface.desiredValid || _quality.desiredValid || _analog.desiredValid) &&
-      !_otherControlsVerified(OperationKind::NONE)) {
+  // Every restoration tail must still agree with all earlier owners.
+  if (status.ok() && _result.persistentRestored && !_otherControlsVerified(OperationKind::NONE)) {
     status = configError(ConfigDetail::DEVICE_INVALIDATED);
     _result.persistentRestored = false;
     if (_result.reset == ResetKind::HARD) { _initialized = false; }
@@ -3241,6 +3280,7 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       _settings.trust = ConfigurationTrust::DIRTY;
       _settings.observedStale = true;
       _initialized = false;
+      _invalidateLink();
     }
   }
   if (!status.ok() && _initStep != InitStep::P22_INTERFACE_MODE) { return _finishOperation(status); }

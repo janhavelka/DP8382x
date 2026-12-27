@@ -1328,7 +1328,7 @@
       "source": "SNLA383 §3.1, SNLS505H tables 8-12/34/37..49/70..73/77/133..136",
       "conflict": "Script deliberately writes reserved bits and whole registers. Register 0107 is wholly reserved; 04D4 is reserved R/W and extends above the vendor range described in REGCR.",
       "decision": "Restrict every word to its ordered copper fixture profile. Coordinate other control owners, including 003F and optional EEE. Do not reuse values as defaults or independent writes.",
-      "nextEvidence": "Confirm reset/replay, applicability by silicon revision and interruptible cleanup before admitting an executing procedure."
+      "nextEvidence": "Confirm reset and replay by silicon revision, including interrupted cleanup, before claiming automatic restoration of the opaque settings."
     },
     {
       "id": "harmonics",

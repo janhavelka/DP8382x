@@ -259,9 +259,7 @@ void p25Modes() {
   }
   // Sections 6.3.3.2/6.3.4 support negotiated LPI. Table 7-92
   // additionally permits force code 3 only with a separately configured peer.
-  for (uint8_t force : {uint8_t{0},uint8_t{3}}) {
-    Controller bus;
-    Driver phy;
+  const auto prepareLpi=[](Driver& phy,Controller& bus,bool bilateral) {
     p25Board(bus,true,true,true);
     ready(phy,bus);
     OperationToken token;
@@ -269,13 +267,18 @@ void p25Modes() {
     policy.enabled=policy.maintenanceAdmitted=true;
     CHECK(phy.startConfigureEee(policy,budget(),token).inProgress());
     CHECK(drain(phy,bus,token).ok() && take(phy,token).kind==OperationKind::EEE_CONFIGURE);
-    bus.mmd7[0x3D]=force ? 0 : 2; // No negotiated EEE for the bilateral case.
+    bus.mmd7[0x3D]=bilateral ? 0 : 2; // No negotiated EEE for the bilateral case.
     LinkSnapshot link;
     PowerSnapshot power;
     EeeSnapshot eee;
     CHECK(phy.readLinkStatus(link,{1000000,11}).ok() && link.linkUp);
     CHECK(phy.readPowerStatus(power,{1000000,7}).ok() && power.state==PowerState::NORMAL_INDICATED);
-    CHECK(phy.readEeeStatus(eee,{1000000,31}).ok() && eee.negotiatedValid && eee.negotiated==(force==0));
+    CHECK(phy.readEeeStatus(eee,{1000000,31}).ok() && eee.negotiatedValid && eee.negotiated==!bilateral);
+  };
+  for (uint8_t force : {uint8_t{0},uint8_t{3}}) {
+    Controller bus;
+    Driver phy;
+    prepareLpi(phy,bus,force==3);
     LpiResult lpi;
     LpiOptions options;
     options.macTxQuiesced=options.maintenanceAdmitted=true;
@@ -298,6 +301,9 @@ void p25Modes() {
     CHECK(phy.startLpi(options,lpi,{1000000,18}).ok());
     CHECK(bus.ext[0x4D1]==(force ? 0x70C2 : 0x10C2));
     CHECK(bus.frames-start==(force ? 18U : 9U) && phy.operationSnapshot().cleanupOwed);
+    EeeSnapshot active;
+    CHECK(phy.readEeeStatus(active,{1000000,31}).ok());
+    CHECK(active.trust==ConfigurationTrust::VERIFIED && !active.negotiatedValid);
     const auto exitStart=bus.frames;
     bus.delayedClock=bus.clocks+2;
     CHECK(phy.stopLpi(lpi,{bus.now+240U+1U+cost,18}).is(Err::OPERATION_TIMEOUT));
@@ -314,6 +320,76 @@ void p25Modes() {
       }
       CHECK(n==4);
     }
+  }
+  // SNLS638C table 7-92. Reserved and foreign force codes disprove the
+  // persistent policy. A negotiated session owns only the TX request.
+  for (uint16_t foreign : {uint16_t{0x2000},uint16_t{0x4000},uint16_t{0x6000}}) {
+    for (bool dwell : {false,true}) {
+      Controller bus;
+      Driver phy;
+      prepareLpi(phy,bus,false);
+      LpiResult result;
+      if (dwell) { CHECK(phy.startLpi({true,true,0,false},result,{1000000,9}).ok()); }
+      bus.ext[0x4D1]|=foreign;
+      if (dwell) {
+        CHECK(phy.stopLpi(result,{1000000,9}).ok());
+        CHECK(result.forcedLpi==ForcedLpi::OFF && result.readbackValid);
+        CHECK(phy.operationSnapshot().cleanupOwed && !phy.operationSnapshot().temporaryMayBeActive);
+      } else {
+        EeeSnapshot observation;
+        CHECK(phy.readEeeStatus(observation,{1000000,31}).ok() && !observation.negotiatedValid);
+      }
+      CHECK(bus.ext[0x4D1]==(0x00C2U|foreign));
+      CHECK(phy.eeeSnapshot().control==bus.ext[0x4D1]);
+      CHECK(phy.eeeSnapshot().trust==ConfigurationTrust::DIRTY);
+    }
+  }
+  const auto checkRecovery=[](Driver& phy,Controller& bus,const LpiResult& failed) {
+    CHECK(failed.forcedLpi==ForcedLpi::UNCERTAIN && failed.warning && failed.minimumNormalIfgUs==0);
+    CHECK(phy.operationSnapshot().temporaryMayBeActive && phy.operationSnapshot().cleanupOwed);
+    const auto frames=bus.frames;
+    LpiResult retry;
+    CHECK(phy.stopLpi(retry,{1000000,17}).is(Err::OPERATION_TIMEOUT));
+    CHECK(bus.frames==frames && phy.lpiSnapshot().lastResult.status.is(failed.status.code));
+    CHECK(phy.stopLpi(retry,{1000000,18}).ok() && retry.minimumNormalIfgUs==36);
+    CHECK(retry.readbackValid && retry.control==0x00C2 && retry.forcedLpi==ForcedLpi::OFF);
+    CHECK(!phy.operationSnapshot().temporaryMayBeActive && !phy.operationSnapshot().cleanupOwed);
+  };
+  const LpiOptions bilateral{true,true,3,true};
+  // Either direction first verifies 60C2. A later timeout must leave that
+  // intermediate observation in EEE evidence only, never as the final result.
+  for (bool stop : {false,true}) {
+    for (unsigned offset=9;offset<18;++offset) {
+      Controller bus;
+      Driver phy;
+      prepareLpi(phy,bus,true);
+      LpiResult result;
+      if (stop) { CHECK(phy.startLpi(bilateral,result,{1000000,18}).ok()); }
+      bus.failFrame=static_cast<int>(bus.frames+offset);
+      const auto status=stop ? phy.stopLpi(result,{1000000,18}) : phy.startLpi(bilateral,result,{1000000,18});
+      CHECK(status.is(Err::MDIO_TIMEOUT) && result.status.is(Err::MDIO_TIMEOUT));
+      CHECK(result.primary.is(Err::MDIO_TIMEOUT) && result.primary.detail==-33033 && result.release.ok());
+      CHECK(result.attemptedFrames==offset+1 && result.completedFrames==offset && result.mutationCompleted);
+      CHECK(!result.readbackValid && !phy.lpiSnapshot().lastResult.readbackValid);
+      const auto eee=phy.eeeSnapshot();
+      CHECK(eee.controlValid && eee.stale && eee.control==0x60C2);
+      checkRecovery(phy,bus,result);
+    }
+  }
+  // SNLS638C table 7-92. The final stop word must show both force bits and
+  // TX LPI clear together, even though bit 12 already passed the first check.
+  for (uint16_t mask : {uint16_t{0x1000},uint16_t{0x2000},uint16_t{0x4000}}) {
+    Controller bus;
+    Driver phy;
+    prepareLpi(phy,bus,true);
+    LpiResult result;
+    CHECK(phy.startLpi(bilateral,result,{1000000,18}).ok());
+    bus.corruptFrame=static_cast<int>(bus.frames+17);
+    bus.corruptMask=mask;
+    CHECK(phy.stopLpi(result,{1000000,18}).is(Err::CONFIG_MISMATCH));
+    CHECK(result.status.is(Err::CONFIG_MISMATCH) && result.primary.ok() && result.release.ok());
+    CHECK(result.readbackValid && result.control==(mask|0x00C2U));
+    checkRecovery(phy,bus,result);
   }
   // SNLS638C 6.3.6..8 and tables 7-20, 7-25 and 7-75. Check both
   // normal roles and the order of IEEE down, deep entry and explicit exit.

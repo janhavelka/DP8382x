@@ -33,6 +33,15 @@ stop when the observation withdraws SDK agreement. An optical observation can
 withdraw live settings trust while a completed operation awaits delivery.
 Taking that token returns the original status and mismatch evidence.
 
+Independent Clause 22 or DEVAD 31 alias reads can also expose a change to the
+copper controls in CR1 or CR2. The driver compares the same fields it verified
+when applying the profile, including DP83822 fast timing and effective parallel
+detection. A change to an owned field marks the cached link stale and withdraws
+profile trust. Other owners may still change their own fields. On DP83826 the
+next forced 100/half observation then leaves duplex unresolved until the
+profile passes verification again. The copper link read plan stays at eleven
+frames. Shared register samples from other procedures use the same checks.
+
 Initialization and accepted identity are required; verified settings are not
 required merely to observe link. OP-14 admits the call between operation polls
 and while a result is pending. It rejects callback reentry, reset WAIT, the
