@@ -768,9 +768,18 @@ template<Variant grade> void aInterface() {
     const auto rcsr=d.evidenceSnapshot().samples[static_cast<unsigned>(EvidenceSource::RCSR)];
     CHECK((rcsr.observedOnes&0xCU)==0xCU && (rcsr.observedZeros&0xCU)==0xCU);
     OperationToken verify; const auto before=b.mutations;
+    const auto start=b.frames, firstCall=b.calls;
     CHECK(d.startVerify(budget(),verify).inProgress() && drain(d,b,verify).ok());
     CHECK(take(d,verify).persistentRestored && b.mutations==before);
     CHECK(b.frames-b.firstFrame[b.calls-9]==19 && b.trace[b.frames-19].target==0);
+    // VERIFY must reserve the entire interface pass before its first read.
+    const auto prefix=b.frames-start-19, prefixCalls=b.calls-firstCall-9;
+    const auto next=b.frames, nextCall=b.calls;
+    CHECK(d.startVerify(budget(prefix+18),verify).inProgress());
+    const auto denied=drain(d,b,verify);
+    CHECK(denied.is(Err::OPERATION_TIMEOUT) && denied.detail==static_cast<int32_t>(TimeoutDetail::FRAME_BUDGET));
+    CHECK(b.frames==next+prefix && b.calls==nextCall+prefixCalls && b.mutations==before);
+    CHECK(!take(d,verify).mutationAttempted);
   }
   auto profile=settings(); profile.clockOutput=ClockOutput::RECOVERED;
   profile.isolationOwned=true; profile.observePin31=true;

@@ -152,16 +152,26 @@ void optional() {
   cfg.accuracyAid=false;
   // GPIO2 and LED0 with no accuracy aid. Preflight 9/3, three masked
   // updates with readbacks 27/6, literal and proof 8/2, restart and poll 2/2.
-  for (unsigned scenario=0; scenario<3; ++scenario) {
+  // Reinstalling an existing INTR/PWRDN policy adds 27 frames in 15 calls.
+  for (bool withIrq : {false,true}) for (unsigned scenario=0; scenario<3; ++scenario) {
     Bus bus; Driver phy; ready(phy,bus,Variant::DP83822I);
+    if (withIrq) {
+      InterruptSettings irq;
+      irq.globalEnable=irq.maintenanceAdmitted=irq.pinAvailable=true;
+      irq.misr1Mask=3; irq.misr2Mask=2;
+      CHECK(phy.startConfigureInterrupts(irq,budget(),t).inProgress());
+      CHECK(finish(phy,bus,t).status.ok());
+      bus.trace.clear();
+    }
+    const auto frames=withIrq ? 73U : 46U, calls=withIrq ? 28U : 13U;
     auto allowance=budget();
-    allowance.io.maxFrames=scenario==0 ? 45U : 46U;
-    if (scenario==1) allowance.io.deadlineUs=bus.now+1+46*4+13*(8+2)+11;
+    allowance.io.maxFrames=scenario==0 ? frames-1 : frames;
+    if (scenario==1) allowance.io.deadlineUs=bus.now+1+frames*4+calls*(8+2)+11;
     const auto before=bus.calls;
     CHECK(phy.startConfigureDp83822Sfd(cfg,allowance,t).inProgress());
     const auto outcome=finish(phy,bus,t);
     if (scenario==2) {
-      CHECK(outcome.status.ok() && bus.trace.size()==46 && bus.calls==before+13);
+      CHECK(outcome.status.ok() && bus.trace.size()==frames && bus.calls==before+calls);
     } else {
       CHECK(outcome.status.is(Err::OPERATION_TIMEOUT) && outcome.status.detail==0);
       CHECK(bus.calls==before && bus.trace.empty() && !outcome.mutationAttempted);

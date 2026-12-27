@@ -719,6 +719,30 @@ void timing() {
 }
 void aWake() {
   CHECK(test::aGrade());
+  // Before identification, reserve ID, detector control, six credential
+  // words, selector and MISR2. An installed IRQ policy adds verification
+  // of its own. The later mutation costs depend on preflight.
+  for (bool withIrq : {false,true}) for (bool shortFrames : {true,false}) {
+    Controller bus; Driver driver; ready(driver,bus);
+    OperationToken token;
+    auto policy=settings();
+    if (withIrq) {
+      InterruptSettings irq;
+      irq.maintenanceAdmitted=irq.pinAvailable=irq.globalEnable=true;
+      irq.misr2Mask=2;
+      CHECK(driver.startConfigureInterrupts(irq,budget(),token).inProgress());
+      CHECK(drain(driver,bus,token).ok()); take(driver,token);
+      policy.pinAvailable=true; policy.route=WakeRoute::INTERRUPT;
+    }
+    const auto calls=bus.calls;
+    const auto frames=withIrq ? 45U : 35U, callbacks=withIrq ? 16U : 10U;
+    const auto limit=shortFrames ? budget(frames-1) : budget(frames,bus.now+1+frames*4+callbacks*8);
+    CHECK(driver.startConfigureWake(policy,limit,token).inProgress());
+    const auto status=poll(driver,bus,token);
+    CHECK(status.is(Err::OPERATION_TIMEOUT) && bus.calls==calls);
+    CHECK(status.detail==static_cast<int32_t>(shortFrames ? TimeoutDetail::FRAME_BUDGET : TimeoutDetail::BOUND_ADMISSION));
+    CHECK(!take(driver,token).mutationAttempted);
+  }
   for (bool detector:{false,true}) {
     Controller bus; Driver driver; ready(driver,bus);
     auto policy=settings(); policy.pinAvailable=true; policy.route=WakeRoute::LED0;

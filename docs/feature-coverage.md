@@ -21,7 +21,11 @@ AE with the corresponding unprefixed, `e_`, `ai_` and `ae_` names.
 `p25_diagnostics` and `p22_loop_bist_loopback` exercise ordinary stop on
 the other maps, including IF optical reverse loopback. `p22_fiber_operations`,
 `p22_power_pins_sfd`, `p22_eee`, `p25_functional_modes` and the DP83826
-`eee_ownership_timing` suites check procedure budgets.
+`eee_ownership_timing` suites check procedure budgets. On AI and AE,
+`interface`, `pins_a_pins` and `wol_a_wake` use the grade prefix and
+check admission before interface verification, pin replay and wake identification.
+`p22_wol` and `p22_power_pins_sfd` include the cost of restoring installed
+interrupt masks after wake acknowledgement and SFD configuration.
 `pins_replay` and `power_policy` exercise
 link settings shared with pin and power controls.
 `cli_hil_campaign` covers fresh mirror checks

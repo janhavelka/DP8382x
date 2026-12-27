@@ -20,6 +20,22 @@ void p25Modes() {
       CHECK(bus.hard==(shortBy==0U?1U:0U));
     }
   }
+  // EXTENDED_REACH has 90 frames in 40 calls left at HARD admission.
+  // Include both the HARD wait and script restart interval at equality.
+  {
+    Controller bus; Driver driver; p25Board(bus,true,true,true); ready(driver,bus);
+    OperationToken token;
+    const auto first=bus.frames;
+    CHECK(driver.startInitialize({ResetKind::HARD,FunctionalMode::EXTENDED_REACH},budget(99),token).inProgress());
+    for (unsigned i=0;i<5;++i) CHECK(poll(driver,bus,token).inProgress());
+    CHECK(bus.frames==first+9);
+    const auto calls=bus.calls;
+    bus.now=1000000-(4+2000+10+90*4+40*8);
+    const auto denied=poll(driver,bus,token);
+    CHECK(denied.is(Err::OPERATION_TIMEOUT) && denied.detail==static_cast<int32_t>(TimeoutDetail::BOUND_ADMISSION));
+    CHECK(bus.calls==calls && bus.hard==0);
+    CHECK(!take(driver,token).mutationAttempted);
+  }
   // A completed external PCS reset observation invalidates a pending dependent operation
   // even if the controller then fails to release. The vendor mode remains established.
   for (bool releaseFails : {false,true}) {

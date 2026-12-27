@@ -111,12 +111,20 @@ void p22Wake() {
     magic.pinAvailable=true; magic.route=WakeRoute::INTERRUPT;
     configured(driver,bus,magic);
     CHECK(bus.ext[0x4A0]==0x0181 && bus.words[19]==2);
+    // ACK must also cover reinstalling the DP83822 interrupt masks after
+    // the consuming reads. One frame short must prevent even the ID read.
     const auto first=bus.frames;
-    CHECK(driver.acknowledgeWake(budget(),token).inProgress() && drain(driver,bus,token).ok()); take(driver,token);
+    CHECK(driver.acknowledgeWake(budget(25+27),token).inProgress() && drain(driver,bus,token).ok()); take(driver,token);
     for (unsigned i=first;i<bus.frames;++i) {
       if (semantic(bus.trace[i]) && bus.trace[i].target==0x4A0) CHECK(bus.trace[i].value==0x0981);
     }
     CHECK(writes(bus,first,0x4A0)==1 && bus.words[19]==2 && driver.interruptSnapshot().trust==ConfigurationTrust::VERIFIED);
+    const auto before=bus.calls;
+    CHECK(driver.acknowledgeWake(budget(25+26),token).inProgress());
+    const auto denied=poll(driver,bus,token);
+    CHECK(denied.is(Err::OPERATION_TIMEOUT) && denied.detail==static_cast<int32_t>(TimeoutDetail::FRAME_BUDGET));
+    CHECK(bus.calls==before);
+    CHECK(!take(driver,token).mutationAttempted);
   }
   // Fail each frame in an entire rekey, including every selector, target
   // write and readback. The fake applies an ambiguous target before timeout.

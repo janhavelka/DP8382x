@@ -650,8 +650,22 @@ void aPins() {
   CHECK(d.configurePins(profile,result,{1000000,frames-1U}).is(Err::OPERATION_TIMEOUT));
   CHECK(b.frames==before && d.configurePins(profile,result,{1000000,frames}).ok());
   CHECK(result.transactions==calls && result.attemptedFrames==frames);
-  OperationToken t; CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
-  CHECK(drain(d,b,t).ok()); take(d,t);
+  // HARD preflight, reset, reidentification and VOD use 32 frames in
+  // 12 calls. Reserve RCSR, clock status, eight indirect updates with
+  // readbacks and one direct update with readback before touching RCSR.
+  CHECK(frames==80 && calls==20);
+  OperationToken t;
+  const auto start=b.frames, firstCall=b.calls;
+  CHECK(d.startInitialize({ResetKind::HARD},budget(32+79),t).inProgress());
+  const auto denied=drain(d,b,t);
+  CHECK(denied.is(Err::OPERATION_TIMEOUT) && denied.detail==static_cast<int32_t>(TimeoutDetail::FRAME_BUDGET));
+  CHECK(b.frames==start+32 && b.calls==firstCall+12);
+  CHECK(take(d,t).cleanupOwed);
+  const auto retry=b.frames, retryCall=b.calls;
+  CHECK(d.startInitialize({ResetKind::HARD},budget(32+80),t).inProgress());
+  CHECK(drain(d,b,t).ok());
+  CHECK(b.frames==retry+32+80 && b.calls==retryCall+12+20);
+  CHECK(take(d,t).persistentRestored && !d.operationSnapshot().cleanupOwed);
   CHECK(b.ext[0x460]==0x5A42 && (b.ext[0x469]&0x700U)==0x700U);
   for (unsigned pin=1;pin<=3;++pin) {
     for (unsigned control=0;control<3;++control) {
