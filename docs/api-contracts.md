@@ -1042,7 +1042,10 @@ An explicit functional mode in `InitializeOptions` starts from a HARD reset.
 The default mode needs no table writes. The other three selections execute
 SNLS638C tables 6-5 to 6-7 through the same bounded initializer. A failed
 table prefix needs a new HARD allowance. Before issuing HARD, the owner
-reserves the script, waits, link profile and owned feature restoration. Use the three-output `takeResult`
+reserves the script, waits, link profile and owned feature restoration.
+Cancelling a loopback, BIST or cable start before any mutation leaves no
+diagnostic restoration to reserve, even if BIST saved the packet settings.
+Use the three-output `takeResult`
 overload to keep the frozen prefix and restart evidence. A completed table
 does not measure link reach. `EEE_PCS` targets DEVAD 3 offset 0. The PHY
 can lose IEEE state independently of the programmed vendor words. An

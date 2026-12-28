@@ -545,7 +545,7 @@ The API, shared CLI and executing host test below identify the owner for each le
 | `fast_drop` | startConfigureQuality | `controls quality` | `p25_profiles` | CR3 enables and collector-owned FLDS |
 | `link_options` | startConfigure | `configuration apply` | `p25_core` | Copper advertisement and pair selection |
 | `repeater` | configureInterface | `controls interface` | `p25_profiles` | Two followers with a shared external reference |
-| `functional_mode` | startInitialize / functionalModeSnapshot | `connection initialize` | `p25_functional_modes` | Default and tables 6-5 through 6-7 from HARD baseline |
+| `functional_mode` | startInitialize / functionalModeSnapshot | `connection initialize` | `p25_functional_modes` | Default and tables 6-5 through 6-7 from HARD baseline. Admission after cancelled and active loopback, BIST and cable starts |
 | `eee` | startConfigureEee / readEeeStatus / startInitialize | `eee configure` | `p25_functional_modes` | Table 6-7, six IEEE tuples, PCS clock and reset |
 | `legacy_lpi` | startLpi / stopLpi | `lpi start` | `p25_functional_modes` | Negotiated and bilateral entry. Bilateral exit requires all three EEECFG3[14:12] bits clear in the final read. MAC owns the 36 us exit interval |
 | `power` | startConfigurePower / readPowerStatus | `power configure` | `p25_functional_modes` | IEEE down, active sleep, PLL and deep-control readback. Actual current and clock recovery need Q15 |

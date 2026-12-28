@@ -1,6 +1,63 @@
+// HARD/DEFAULT with AN takes 42 frames in 28 callbacks. Only retained
+// sessions need saved fields restored after the profile.
+void p25DiagnosticBounds() {
+  struct Case { OperationKind kind; unsigned frames, calls; };
+  const Case cases[] = {{OperationKind::LOOPBACK_START,51,34},
+                        {OperationKind::BIST_START,56,38},
+                        {OperationKind::CABLE_START,99,42}};
+  for (const auto& entry : cases) for (bool cancel : {true,false}) {
+    Controller bus;
+    Driver driver;
+    p25Board(bus,true,true,true);
+    ready(driver,bus);
+    OperationToken token;
+    if (entry.kind == OperationKind::LOOPBACK_START) {
+      LoopbackOptions options;
+      options.mode = LoopbackMode::MII;
+      options.speed = LinkSpeed::MBPS_10;
+      options.maintenanceAdmitted = true;
+      CHECK(driver.startLoopback(options,budget(),token).inProgress());
+    } else if (entry.kind == OperationKind::BIST_START) {
+      BistOptions options;
+      options.loopback.maintenanceAdmitted = true;
+      CHECK(driver.startBist(options,budget(),token).inProgress());
+      // Save IPG and packet length before cancellation, without a write.
+      CHECK(poll(driver,bus,token).inProgress());
+      CHECK(poll(driver,bus,token).inProgress());
+    } else {
+      bus.words[16] = 0;
+      CableSettings options;
+      options.maintenanceAdmitted = options.peerQuiet = options.allowHardResetExit = true;
+      options.recipe = CableRecipe::RAW;
+      options.runMask = 1;
+      CHECK(driver.startCableTest(options,budget(),token).inProgress());
+    }
+    if (cancel) { CHECK(driver.cancel(token).ok()); }
+    else { CHECK(drain(driver,bus,token).ok()); }
+    const auto prior = take(driver,token);
+    CHECK(prior.status.is(cancel ? Err::CANCELLED : Err::OK));
+    CHECK(prior.cleanupOwed == !cancel && prior.temporaryMayBeActive == !cancel);
+    CHECK(prior.mutationAttempted == !cancel);
+
+    const InitializeOptions init{ResetKind::HARD,FunctionalMode::DEFAULT};
+    const auto frames = cancel ? 42U : entry.frames;
+    CHECK(driver.startInitialize(init,budget(frames-1),token).inProgress());
+    const auto denied = drain(driver,bus,token);
+    CHECK(denied.is(Err::OPERATION_TIMEOUT) && denied.detail == static_cast<int32_t>(TimeoutDetail::BOUND_ADMISSION));
+    CHECK(take(driver,token).cleanupOwed == !cancel && bus.hard == 0);
+
+    const auto first = bus.frames, firstCall = bus.calls;
+    CHECK(driver.startInitialize(init,budget(frames),token).inProgress());
+    CHECK(drain(driver,bus,token).ok());
+    CHECK(take(driver,token).persistentRestored && !driver.operationSnapshot().cleanupOwed);
+    CHECK(bus.hard == 1 && bus.frames-first == frames && bus.calls-firstCall == (cancel ? 28U : entry.calls));
+  }
+}
+
 // Independent wire transcription from SNLS638C tables 6-5 through 6-7.
 // Selectors belong to one controller callback. The 001F restart is direct.
 void p25Modes() {
+  p25DiagnosticBounds();
   // Include identification, mode writes and the independently counted 24-frame AN replay.
   for (auto entry : {std::pair{FunctionalMode::DEFAULT,42U}, std::pair{FunctionalMode::EXTENDED_REACH,99U},
                      std::pair{FunctionalMode::EXTENDED_REACH_EEE,195U}}) {

@@ -152,7 +152,12 @@ value is nominal. [A procedure ledger](registers/dp83826a-procedures.json)
 Enabling selects EXTENDED_REACH_EEE. Disabling selects DEFAULT. The
 functional-mode reservation before HARD includes the first reset poll,
 the selected script and its restart wait when present, identity and board
-checks, applicable policy replay and saved diagnostic settings. See the
+checks, applicable policy replay and saved settings for outstanding
+diagnostic sessions. With DEFAULT, an AN profile and no other owned
+features, the complete initialization takes 42 frames in 28 callbacks
+when the first reset poll clears. Restoring loopback adds 9 frames in
+6 callbacks. BIST with both packet settings saved adds another 5 in 4.
+Cable restoration instead adds 57 frames in 14 callbacks. See the
 [functional-mode contract](api-contracts.md#dp83825i-functional-mode-and-feature-ownership).
 
 ## DP83822I, H, IF and HF on copper

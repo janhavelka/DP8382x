@@ -1749,6 +1749,8 @@ public:
   /// reset domain even if release or timing then fails; that error remains primary.
   /// On DP83826 grades, an owned EEE policy upgrades the request to one effective HARD;
   /// result.reset reports it and the shared-bus silence floor applies.
+  /// DP83825I functional mode reserves diagnostic restoration before HARD
+  /// only for sessions that still require it.
   Status startInitialize(const InitializeOptions& options, const OperationBudget& budget,
                          OperationToken& token) noexcept;
   /// @brief Advance at most one complete owned batch; return while waiting or short of slice.

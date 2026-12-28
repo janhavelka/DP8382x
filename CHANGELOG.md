@@ -64,6 +64,8 @@ published.
 
 ### Fixed
 
+- DP83825I functional mode no longer reserves extra HARD reset budget
+  after a loopback, BIST or cable start ends before mutation.
 - Loopback and BIST stop check the persistent mode again in their last
   BMCR sample. A contradiction keeps restoration outstanding.
 - After an interrupted DP83826 termination write, a raw word inconsistent

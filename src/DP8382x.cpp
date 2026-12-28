@@ -2619,7 +2619,11 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
   _pinsWorking = false; _interfaceWorking = false; _qualityWorking = false; _analogWorking = false; _electricalWorking = false;
   _wakeWorking = false;
   _loopWorking = false;
-  if (_startingLoopback() && !_operation.cleanupOwed && !_operation.temporaryMayBeActive) { _loopSession = _bistSession = false; }
+  // An effect-free start leaves no saved fields to budget for a later HARD.
+  if (_startingLoopback() && !_operation.cleanupOwed && !_operation.temporaryMayBeActive) {
+    _loopSession = _loopRestoreTail = false;
+    _bistSession = _bistRestoreTail = false;
+  }
   if (!_operation.temporaryMayBeActive) {
     if (_operation.kind == OperationKind::COMPLIANCE_START) { _electrical.complianceSession = false; }
     if (_operation.kind == OperationKind::COLLISION_START) { _electrical.collisionSession = false; }
@@ -2637,7 +2641,9 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
     }
     _result.cable = _cable.result;
   }
-  if (_operation.kind == OperationKind::CABLE_START && !_operation.temporaryMayBeActive) { _cableSession = false; }
+  if (_operation.kind == OperationKind::CABLE_START && !_operation.temporaryMayBeActive) {
+    _cableSession = _cableRestoreTail = false;
+  }
   _eeeWorking = false;
   _powerWorking = false;
   _interruptWorking = false;
