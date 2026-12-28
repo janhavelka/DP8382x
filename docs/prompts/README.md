@@ -15,7 +15,7 @@ order and excludes prompts 81–83, accepted before the migration.
 | [84](84-usb-console.md) | The example console also runs on USB Serial/JTAG | 81 | Done |
 | [85](85-board-profiles.md) | Both examples, the link fixture and the test runner fit the current P4X and S31 boards | 82, 83, 84 | Done |
 | [86](86-consumer-handoff.md) | Consumers get a source list, open hardware cases and a commit to pin | 81, 82, 83, 84, 85 | Done |
-| [87](87-audit-follow-up.md) | Correct restoration checks, document budget rules, cover portable headers and investigate Windows fixture failures | 86 | Open |
+| [87](87-audit-follow-up.md) | Correct restoration checks, document budget rules, cover portable headers and investigate Windows fixture failures | 86 | Done |
 
 The [SDK update](https://github.com/janhavelka/DP8382x/actions/runs/51825465900),
 [S31 acceptance](https://github.com/janhavelka/DP8382x/actions/runs/51859245972)
