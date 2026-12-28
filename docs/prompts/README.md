@@ -43,9 +43,12 @@ with the evidence needed to resume. A blocked prompt stops its dependents.
 
 ## Rules for every prompt
 
-- Prompts 81–86 used `cb6c4d6` as their reference. Prompt 87 uses
-  `d197838`. Find the code again before changing it. If a stated fact
-  is no longer true, follow the source and say so.
+- Prompts 81–86 used `cb6c4d6` as their reference. For
+  [prompt 87](87-audit-follow-up.md#resume-from-the-december-28-review),
+  resume the blocked review with subagents enabled. Keep `bd0015b` as
+  the original AgentCore base. The audit used `d197838`. Find the code
+  again before changing it. If a stated fact is no longer true, follow
+  the source and say so.
 - [AGENTS.md](../../AGENTS.md) governs Git, the pinned SDK wrapper, tests and
   documentation. Update the affected guides and CHANGELOG with each change.
 - Run the applicable [local checks](../../CONTRIBUTING.md#local-verification),
