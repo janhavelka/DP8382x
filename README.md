@@ -2,15 +2,14 @@
 
 [![CI](https://github.com/janhavelka/DP8382x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/janhavelka/DP8382x/actions/workflows/ci.yml)
 
-DP8382x is a portable C++17 driver for selected Texas Instruments 10/100
-Ethernet PHYs. The core uses application-supplied MDIO and clock callbacks.
-The native adapter integrates the same driver with ESP-IDF v6.1.1
-(`051e4c4e`) on ESP32-P4 and ESP32-S31. S31 support is limited to RMII
-software and firmware link checks.
+DP8382x is a C++17 driver for Texas Instruments DP83826, DP83825I and
+DP83822 10/100 Ethernet PHYs. Use the [portable core](#portable-c-quick-start)
+with your own MDIO and clock callbacks, or the [native ESP-IDF adapter](#native-esp-idf-quick-start)
+on ESP32-P4 and ESP32-S31.
 
-The library is **unreleased**. Host tests, CMake consumers, and native
-firmware links verify the supported software paths. Physical qualification
-has not started. [Changelog](CHANGELOG.md) · [Qualification status](docs/qualification.md)
+**Unreleased.** Host tests exercise the driver with simulated hardware.
+Firmware builds check that the examples link. Physical qualification has
+not started. [Changelog](CHANGELOG.md) · [Qualification status](docs/qualification.md)
 
 ## Supported devices
 
@@ -22,10 +21,10 @@ has not started. [Changelog](CHANGELOG.md) · [Qualification status](docs/qualif
 | DP83822I, DP83822H | 0 | MII, RMII or RGMII, copper |
 | DP83822IF, DP83822HF | 0 | MII, RMII or RGMII on copper. Forced 100BASE-FX half/full duplex on MII or RMII. |
 
-The native adapter accepts MII and RMII and rejects RGMII on both targets.
-S31 MII has no link or test evidence. The board
-declares the exact ordering suffix, PHY address, interface, medium, and clock
-wiring. Each profile has its own set of available operations and evidence limits.
+The board declares the exact ordering suffix, PHY address, interface, medium
+and clock wiring. Several parts share the same PHY ID. The native adapter
+accepts MII and RMII on both targets. RGMII is portable only. S31 firmware
+link checks cover RMII only, and S31 MII remains untested.
 [Device guide](docs/variants.md) · [Feature coverage](docs/feature-coverage.md)
 
 ## Portable C++ quick start
@@ -41,20 +40,23 @@ ctest --test-dir build/portable-basic -V --output-on-failure --no-tests=error
 ```
 
 The example initializes two simulated PHYs on one controller and restores a
-profile after a deliberately unacknowledged write. For your own application,
-link `DP8382x::DP8382x` from `add_subdirectory` or an installed CMake package.
+profile after a deliberately unacknowledged write. To use the library in
+your own CMake project, add the source directory and link the exported target.
+
+```cmake
+add_subdirectory(path/to/DP8382x)
+target_link_libraries(my_app PRIVATE DP8382x::DP8382x)
+```
+
+For an installed package, replace `add_subdirectory` with
+`find_package(DP8382x CONFIG REQUIRED)`. Library tests are off by default.
 [Example guide](examples/portable/basic/README.md) · [CMake consumption](docs/packaging.md#portable-cmake)
 
 ## Native ESP-IDF quick start
 
-If you copy sources into your application, use the [component file list and SDK pin](docs/packaging.md#copying-the-native-component).
-Follow the [consumer checklist](docs/esp-idf.md#consumer-checklist) for
-board setup, start, mirror verification, recovery and RX lifetime.
-The [P4X and S31 hardware cases](docs/hardware-validation.md#p4x-and-s31-fixtures)
-remain NOT RUN.
-
-On Windows, use the [pinned side-by-side SDK](scripts/README.md#esp-idf-builds).
-Start with an empty build directory to use the shipped board-disabled settings.
+Use **ESP-IDF v6.1.1** at `051e4c4e`. On Windows, build with the
+[side-by-side SDK wrapper](scripts/README.md#esp-idf-builds) and an empty
+build directory. The shipped defaults leave board operation disabled.
 
 ```bat
 scripts\idf.cmd -C examples/esp_idf/basic -B C:\esp\build\dp8382x-basic -D IDF_TARGET=esp32p4 -D SDKCONFIG=C:/esp/build/dp8382x-basic/sdkconfig build
@@ -66,10 +68,16 @@ and `SDKCONFIG`. The [examples](examples/esp_idf/README.md) select the
 copper and primary USB Serial/JTAG. Keep both board gates closed until
 the assembly, supplies, clocks, reset, straps and chip revision are verified.
 
-`dp8382x_basic` demonstrates ordinary Ethernet and DHCP. `dp8382x_owner`
-provides bounded raw frame handoff for an application with its own
-protocol stack, including EtherCAT. Reusable native teardown remains gated
-on RX task quiescence. [Native examples](examples/esp_idf/README.md) · [Adapter guide](docs/esp-idf.md) · [Board bring-up](docs/hardware-validation.md#first-physical-run)
+`dp8382x_basic` demonstrates Ethernet and DHCP. `dp8382x_owner` hands raw
+frames to an application with its own protocol stack, including EtherCAT.
+After installation, **retain the driver, MAC, PHY and callback resources until
+system restart**. The SDK cannot prove the RX task has released them.
+[RX lifetime](docs/esp-idf.md#rx-lifetime-gate) · [Board bring-up](docs/hardware-validation.md#first-physical-run)
+
+For your own application, use the [component file list](docs/packaging.md#copying-the-native-component)
+and [consumer checklist](docs/esp-idf.md#consumer-checklist). Declare copper
+routing in `Config::portMirror` and allow 11 MDIO frames per copper link
+observation. A lost mirror requires initialization before restarting traffic.
 
 ## Integration and documentation
 

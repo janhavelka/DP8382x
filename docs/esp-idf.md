@@ -144,18 +144,12 @@ own unregister. Glue deletion has no independent deadline, as unregister can
 wait for the longest default-loop handler. The first primary and cleanup
 errors stay separate from the native lifecycle journal.
 
-The native adapter in [Phy.h](../include/DP8382x/esp_idf/Phy.h) uses the existing
-C++17 core through the public `esp_eth_phy_t` interface. Its baseline is
-**ESP-IDF v6.1.1, commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`, ESP32-P4 and ESP32-S31**.
-The component metadata selects that release and both targets. This is a selected
-integration baseline, not a tested range of SDK releases or MACs. Executing
-results and remaining gates belong to the [prompt 39 report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-esp-idf-link-bounds.md)
-and [2026-11-18 corrections](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-2026-11-18.md),
-followed by the [second-round review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-round2-2026-11-18.md)
-and [third-round corrections](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/37-39-native-fixes-round3-2026-11-18.md);
-the [source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/39-native-source-audit.md) records
-the inspected inputs. Those records used v6.1. The next section gives the
-differences in v6.1.1. A linked image does not establish physical operation.
+The [native adapter](../include/DP8382x/esp_idf/Phy.h) exposes the C++17 core
+through `esp_eth_phy_t`. The component targets ESP32-P4 and ESP32-S31 on
+**ESP-IDF v6.1.1, commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`**.
+See the [verification layers](#reproducible-build-and-verification-layers)
+for host and image checks and the [qualification record](qualification.md)
+for open RX lifetime, timing and hardware requirements.
 
 ## Changes from ESP-IDF v6.1 to v6.1.1
 
@@ -780,8 +774,8 @@ A timeout on the final LEDCR data write can leave the target changed as well.
 The latter invalidates configuration trust and retains the desired profile.
 After the owner establishes controller idle, a successful read can report the
 target value. SDK restart still requires verified settings and reconciliation.
-The [transaction regression map](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/53-regression-transaction-ownership.md)
-identifies the tests for both outcomes.
+The pinned host test `native_raw_accepted_write_timeouts` in the development
+checkout exercises both outcomes.
 
 ### Recovering a quarantined shared controller
 

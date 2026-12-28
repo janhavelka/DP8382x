@@ -132,7 +132,7 @@ the fixture hash, platform and tool versions, exit status and timestamps for
 each attempt. On Windows nine of the ten simulation suites use `RUN_SERIAL`.
 Changing to the CI setting of `-j 2` still respects that property.
 
-The [December 25 and 26 audit](../docs/functional-audit-2026-12-25.md)
+The [December 25 and 26 audit](../docs/qualification.md#verification-records)
 recorded intermittent failures. On December 27 the ten simulated suites
 passed together on the `bd0015b` Release fixture with Windows 11 build 26300,
 GCC 15.1, MinGW Makefiles and CPython 3.11.7. This covered serial deadlines

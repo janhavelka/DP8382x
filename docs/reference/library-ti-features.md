@@ -219,7 +219,7 @@ all reserved/conflicting branches. IO_CFG1[6] is a runtime override;0308[0] is
 a legitimate read-only resulting CLKOUT/LED status, not a writable strap.
 BICSR1 counter-clear command, not an ordinary counter read, affects PRBS LED
 indication. Independent pin masks and source extrema are in
-[the vectors](../register-vectors.md#stage32-independent-ledgpio-literals).
+[the vectors](../register-vectors.md#independent-ledgpio-literals).
 
 The interface analysis rechecked original SNLS647I tables 8-19/41/73/84 visually and the pinned
 TI Zephyr source at `450af1144b8caeb58724bcbae081b409f6bf5c3a` (Apache-2.0).

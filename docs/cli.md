@@ -145,10 +145,10 @@ configuration apply forced <10|100> <half|full> <pair> <flags>
 `configuration validate` checks the profile against the board's declared part, medium and port mirror without calling the owner. `configuration apply` runs the same check first. AN modes are a nonzero
 mask with bits 1 = 10/half, 2 = 10/full, 4 = 100/half and 8 = 100/full. Pause
 is `none`, `symmetric`, `asymmetric` or `both`. Pair selection is `auto`,
-`mdi` or `mdix`. Flags are a 0–7 mask. Bit 1 enables robust routing, bit 2
+`mdi` or `mdix`. Flags use a 0–7 mask, with [additional bits on DP83822](#dp83822-copper). Bit 1 enables robust routing, bit 2
 enables coupled pair/polarity mirroring and bit 4 requests extended full
 duplex. A board that declares `port_mirror=mirrored` requires bit 2 and one that
-declares `normal` rejects it, both with [`PORT_MIRROR`](forced-settings.md#port-mirror-declaration). Both DP83826I and DP83826E require robust routing for forced profiles. Forced 10 cannot enable
+declares `normal` rejects it, both with [`PORT_MIRROR`](forced-settings.md#port-mirror-declaration). All four DP83826 grades require robust routing for forced profiles. Forced 10 cannot enable
 extended duplex. The native stopped route also rejects extended forced
 half duplex because it cannot publish a qualified SDK link mode.
 
@@ -167,10 +167,11 @@ C22 addresses have five bits. Register 0x1F is distinct from its reset
 command mask 0x8000. Direct reads reject selectors 0x0D/0x0E, consuming or
 latched fields, reserved holes and procedure-only addresses. Vendor MMD
 DEVAD 31 inherits the same rules for aliases. The additional safe EEE
-tuples are 3:0x0014, 7:0x003C and 7:0x003D. No other DEVAD/offset is inferred
-from a printed EEE address. Dumps report blocked rows as skipped and issue
+tuples are 3:0x0014, 7:0x003C and 7:0x003D. DP83825I and DP83822 also
+allow 3:0x0000. DP83822 requires verified startup for raw reads and uses
+typed procedures for changes. Dumps report blocked rows as skipped and issue
 no frame for them. Read-clear and follow-up observations stay with the
-typed collector and its later CLI route.
+typed collector.
 
 On I/E, raw LEDCR writes may set only 0x0692. A write replaces the entire owned
 subset. The vendor mask form preserves other admitted stable bits. On AI/AE,
@@ -192,18 +193,20 @@ isolated or powered-down state.
 
 ### Lifecycle and ownership
 
-`reset-kind` is `none`, `pcs`, `hard` or `restart`. NONE still programs and
-verifies mandatory VOD and replays owned settings. PCS uses BMCR `0x00` bit
-`0x8000`; HARD uses PHYRCR `0x1F` bit `0x8000`; restart uses PHYRCR `0x1F` bit
-`0x4000`. The restore plan and quiet floor stay with the existing owner. An
-owned EEE replay can select HARD even with a different request, so check both
-reset fields. A successful initialization is followed by a separate link
-observation for current link evidence. Native restart also requires the
-application's stopped SDK reconciliation and start path.
+`reset-kind` is `none`, `pcs`, `hard`, `restart` or `eee-pcs`. The last option
+is available on DP83825I and DP83822. PCS sets BMCR[15], HARD sets PHYRCR[15],
+RESTART sets PHYRCR[14] and EEE_PCS sets DEVAD 3 offset 0 bit 15.
 
-Initialization and end require maintenance. Each initialization, reset or replay
-gets one 5 s deadline and a 512-frame allowance. End on a portable binding is
-local and bus-silent once results and cleanup obligations are settled. The
+NONE skips the reset command and replays owned settings. On DP83826, even
+NONE programs and verifies mandatory VOD. Owned EEE on these grades can
+select HARD regardless of the request. Check the requested and effective
+reset fields. After initialization, request a fresh link observation. Native
+restart also requires stopped SDK reconciliation and application start.
+
+Initialization and end require maintenance. Initialization, reset and replay
+have a 5 s deadline and allow 2,048 frames on DP83822 or 512 on other parts.
+End on a portable binding is local and bus-silent once results and cleanup
+obligations are settled. The
 native bridge requires the application's quiesce/teardown hook. That hook owns
 stop/fencing and retained resources. It receives an absolute deadline or zero
 when the CLI cannot provide one. A missing hook returns `INVALID_CONFIG`.
@@ -279,7 +282,7 @@ terminal uses the run fields and counts actual attempts.
 
 | Command family | Input and effect |
 | --- | --- |
-| `diagnostics loopback-start mode speed [flags [fifo]]` | `mii`, `pcs-in`, `pcs-out`, `digital`, `analog`, `reverse`, `external`. Use `10` or `100` Mbit/s. Select the single flag for the path. Flags 1 enables 100M MII line transmission, 2 analog termination, 4 live peer, 8 external path and 16 digital with HARD exit. Ordinary MII/PCS use zero. PCS input requires 10M and digital requires 100M. Reverse FIFO codes 0–3 select 4/5/6/8 nibbles. |
+| `diagnostics loopback-start mode speed [flags [fifo]]` | `mii`, `pcs-in`, `pcs-out`, `digital`, `analog`, `reverse`, `external`. Use `10` or `100` Mbit/s. Flag 1 enables 100M MII line transmission, 2 analog termination, 4 live peer, 8 external path and 16 digital with HARD exit. Ordinary MII/PCS use zero. Except on DP83822, PCS input requires 10M and digital requires 100M. See the part-specific flags below. Reverse FIFO codes 0–3 select 4/5/6/8 nibbles. |
 | `diagnostics loopback-stop`, `diagnostics loopback-status` | Stop with the existing restoration procedure, or copy retained activity and effects. Digital exit can require HARD. |
 | `diagnostics bist-start mode counter bytes ipg observe-us speed [path [flags]]` | `off`, `single`, `checker`, `both`. Counter mode `saturate` or `wrap`. Packet length 0–2047 bytes and IPG 0–1020 bytes in multiples of four. Give the minimum observation interval as a positive uint64 in µs. The core checks that the interval fits when added to the activation time. Speed `10` or `100`. Path `line` has flag 0. Use the corresponding loopback flag for `digital`, `analog` or `external`. |
 | `diagnostics bist-read [none\|single\|stimulus\|both]`, `diagnostics bist-stop`, `diagnostics bist-status` | Explicit capture consumes a BIST error sample. Optional evidence requests require separate application confirmation. Stop restores the saved settings. Status only copies the last evidence. |
@@ -288,6 +291,16 @@ terminal uses the run fields and counts actual attempts.
 | `diagnostics cable-autorun off\|on`, `diagnostics cable-autorun-read`, `diagnostics cable-autorun-status` | Configure one hardware link-loss TDR policy. An explicit acquisition returns raw hardware results without waiting for a known trigger. Status copies policy. |
 | `diagnostics compliance-start mode mdi\|mdix pattern flags`, `diagnostics compliance-stop` | Modes `tx100`, `nlp10`, `prbs10`, `pattern10` and source-gated `count100`. Pattern is zero except `pattern10` codes 0–13 and gated `count100` codes 0–31. Flags 3 requests the identified stimulus fixture and admitted HARD exit. Stop and persistent reapply use separate receipts. |
 | `diagnostics collision-start 10\|100 3`, `diagnostics collision-stop`, `diagnostics calibration-recover 1`, `diagnostics electrical-status` | Collision requires MII and proven COL/TX_EN control. Recovery requires distinct attestation for the CDCR contingency and HARD. Status copies retained effects and validity. |
+
+For [reverse loopback](loopback.md), DP83825I requires flags 6 for a live
+peer and termination. Other parts use 4. Digital loopback uses flag 16 on
+DP83826, 0 or 16 on DP83825I and 0 on DP83822. DP83822 copper accepts PCS
+input and digital loopback at either speed.
+
+DP83822 [BIST](bist.md) accepts `generator` instead of `single`. Use
+`raw=N` for an IPG code from 0 to 255. The additional paths are
+`analog-guide` with flags 18, `partner-guide` with 16 and `partner-reverse`
+with 20. Only `partner-guide` accepts `diagnostics bist-read peer`.
 
 Exact raw field ranges, measurement limits and stop semantics are maintained
 with the corresponding procedures. [Loopback](loopback.md), [BIST](bist.md),
@@ -305,9 +318,11 @@ detail together. `SOURCE_GATE` identifies an unmet procedure prerequisite
 such as missing exact-part evidence or unconfirmed board routing. It may
 accompany `INVALID_CONFIG` or `UNSUPPORTED`. A confirmed silicon exclusion
 such as BASIC mode without LED2 uses `UNSUPPORTED` without that detail.
-Cooperative commands have a 5 s original deadline and up to 512 frames.
-An untimed cache query does no I/O. Terminal acquisitions have a 2 s deadline
-and up to 64 frames, with narrower collector limits where specified.
+Cooperative feature commands have a 5 s deadline and allow 2,048 frames
+on DP83822 or 512 on other parts. A scheduled feature read has 2 s and
+64 frames, except for DP83822 `wol read`, which allows 256 frames for the
+pattern and masks. Individual collectors can impose lower limits. Cache
+queries are unscheduled and perform no I/O.
 
 ## Typed controls
 
@@ -447,8 +462,9 @@ prior receipt cannot deny or replace fresh evidence.
 A successful row requires a fresh batch receipt. A missing or invalid
 receipt stops the range and leaves only a known prefix of the frame count.
 
-The typed operation uses a 5 s exclusive deadline, 512 frames, 1 ms
-scheduled poll interval and 4096 stalled core polls. Follow
+Profile apply and verification use a 5 s exclusive deadline, 2,048 frames
+on DP83822 or 512 on other parts, a 1 ms scheduled poll interval and a
+limit of 4,096 stalled core polls. Follow
 `workPending()` even when the console has nothing to send. Application
 scheduling must continue serving an admitted token and permit delivery of a
 terminal result after transient contention. It must keep maintenance and
@@ -547,7 +563,7 @@ write/operation receipt. They never invent successful ordinary read output.
 | Command | Additional fields in a successful record |
 | --- | --- |
 | `help` | None. The human help remains optional output. |
-| `session`, `version`, `local board` | `nonce library firmware tree sdk target backend clock variant interface address console baud`. Non-session commands use `nonce=none`. The address is 0–31, and the interface is MII or RMII. `baud` is the UART rate where applicable. Zero denotes an unavailable or inapplicable rate. Board builds add `board_profile` (`p4x` or `s31`) independently of `target` and `backend` (`dp8382x_basic` or `dp8382x_owner`). Copper sessions add `port_mirror`, the board declaration `unspecified`, `normal` or `mirrored`. |
+| `session`, `version`, `local board` | `nonce library firmware tree sdk target backend clock variant interface address console baud`. Non-session commands use `nonce=none`. The address is 0–31, and the interface is MII, RMII or (portable DP83822 copper only) RGMII. `baud` is the UART rate where applicable. Zero denotes an unavailable or inapplicable rate. Board builds add `board_profile` (`p4x` or `s31`) independently of `target` and `backend` (`dp8382x_basic` or `dp8382x_owner`). All three copper replies add `port_mirror`, the board declaration `unspecified`, `normal` or `mirrored`. |
 | `local color`, `local quiet` | The setting's name with value 0 or 1. |
 | `local console` | `queued dropped_human stalled_writes`. The first is processor queue bytes, the other two are saturating uint32 counts. The native builds add `input_queued output_queued lines_queued input_dropped input_gaps lines_dropped lines_truncated uart_stalls output_backpressure`. The first three are queue depths in bytes, bytes and lines. The other values are uint32 totals modulo 2³². `input_dropped` counts discarded bytes or one for a gap of unknown size. `uart_stalls` retains its schema-1 name for zero-progress pump writes on either transport. `output_backpressure` counts short or refused writes from processor to pump. |
 | `application status` | The basic network view uses `installed traffic maintenance retired shutdown carrier ip events`. The raw owner view reports its phase, generation, readiness, restart and maintenance state, frame accounting and retained SDK errors. |
@@ -555,7 +571,7 @@ write/operation receipt. They never invent successful ordinary read output.
 | `capabilities` | `valid modes interfaces copper fiber gigabit`. Masks are the portable `LINK_*` and `INTERFACE_*` values and zero if invalid. |
 | `cached health` | `health initialized successes failures consecutive last_error last_detail last_ok_valid last_ok_us last_error_valid last_error_us`. Health names are UNINIT, READY, DEGRADED and OFFLINE. Counts are uint32. |
 | `cached link` | `valid stale up resolved speed_mbps duplex negotiation pause_valid pause_rx pause_tx observed_valid observed_us`. A current result requires valid=1 and stale=0. Unresolved fields use 0 or `unknown`; duplex is `half` or `full` when resolved. Negotiation is `disabled`, `in_progress`, `complete` or `unknown`. Observed time may be historical. |
-| `cached settings` | `trust desired_valid desired_mode desired_modes desired_speed_mbps desired_duplex observed_valid observed_stale observed_mode observed_modes observed_speed_mbps observed_duplex`. Mode is `an`, `forced` or `unknown`. Only the active mode's corresponding data applies. Observed staleness is independent of desired intent. Copper sessions add `observed_pair_swap observed_polarity_swap`, CR3 bits 5 and 6 of the last configuration readback, or 0 while `observed_valid=0`. |
+| `cached settings` | `trust desired_valid desired_mode desired_modes desired_speed_mbps desired_duplex observed_valid observed_stale observed_mode observed_modes observed_speed_mbps observed_duplex`. Mode is `an`, `forced` or `unknown`. Only the active mode's corresponding data applies. Observed staleness is independent of desired intent. All three copper replies add `observed_pair_swap observed_polarity_swap`, CR3 bits 5 and 6 of the last configuration readback, or 0 while `observed_valid=0`. |
 | `cached operation` | `slot token slot_status slot_detail cleanup_owed temporary slot_deadline_us`. Slot is `idle`, `running` or `result_pending`. An occupied slot carries its own token and deadline. The query's terminal outcome does not advance that slot. |
 | `cached transport` | `batches attempted completed stopped clock_invalid controller_reusable`. Counts are uint32 and can include application startup or other owner traffic. |
 | `owner status` | The same payload as `cached operation`. |
@@ -575,8 +591,8 @@ In the raw-frame application, `phase` is `unconfigured`, `waiting`, `ready`,
 frames. `tx` and `txd` count queued and dropped submissions. `dma`, `txdenied`,
 `txbp`, `txdown` and `txfailed` count DMA queue acceptance, admission denials,
 backpressure, cached link-down and other SDK failures. `txattempted` qualifies
-the SDK transmit history. `txfirst` and `txsdk` carry the signed first and
-latest SDK error evidence. Use `owner status` for the PHY's operation slot.
+the SDK transmit history. `txfirst` retains the first SDK transmit error.
+`txsdk` gives the latest transmit result, including zero on success. Use `owner status` for the PHY's operation slot.
 
 ### Lifecycle, link and run payloads
 
@@ -747,7 +763,7 @@ For example, a successful session after boot 42 has these bytes followed by
 CRLF:
 
 ```text
-@DP8382X schema=1 boot=42 req=1 type=session cmd=session op=0 state=terminal primary=OK detail=0 cleanup=none cleanup_detail=0 time_valid=1 time_us=7600 deadline_valid=0 deadline_us=0 reason=none nonce=host-87 library=0.1.0 firmware=unknown tree=unknown sdk=unknown target=host backend=sim-mdio clock=simulated variant=DP83826I interface=RMII address=1 console=host-stdio baud=0
+@DP8382X schema=1 boot=42 req=1 type=session cmd=session op=0 state=terminal primary=OK detail=0 cleanup=none cleanup_detail=0 time_valid=1 time_us=7600 deadline_valid=0 deadline_us=0 reason=none nonce=host-87 library=0.1.0 firmware=unknown tree=unknown sdk=unknown target=host backend=sim-mdio clock=simulated variant=DP83826I interface=RMII address=1 console=host-stdio baud=0 port_mirror=unspecified
 ```
 
 An invalid line at request 2 produces:
@@ -761,8 +777,8 @@ An invalid line at request 2 produces:
 Send `session <new-nonce>` and require its exact echoed nonce, a valid session
 record, the expected identity and schema. The reply's boot and request number
 seed the host counter. The nonce is echoed verbatim and is not stored as
-processor state. Every other record correlates by boot/request and, for future
-operations, by token. A record with another boot or request belongs to older
+processor state. Match replies to the boot and request IDs. For an accepted
+operation, also match the token. A record with another boot or request belongs to older
 or unrelated work. A new boot requires a new synchronization before sending an
 ordinary command.
 
@@ -784,9 +800,8 @@ handshake for serial attachment to an already-running console. The
 snapshots, timed live observations and independently correlated cleanup.
 Both paths preserve paired raw and JSON evidence.
 
-Feature campaign correlation follows the command tables. Typed cached
-queries are unscheduled. Scheduled READ uses up to 2 s and 64 frames.
-Scheduled WRITE, START, OBSERVE and RESET use up to 5 s and 512 frames.
+Feature campaigns use the [typed command budgets](#typed-diagnostics).
+WRITE, START, OBSERVE and RESET use the cooperative allowance.
 Cooperative success requires an admitted token and a matching terminal;
 direct reads and writes terminate with `op=0`. A rejected command may
 terminate before admission. A terminal failure can retain valid partial

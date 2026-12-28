@@ -3242,7 +3242,7 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       if (status.ok()) { status = anchored; }
     }
   }
-  if (_electricalWorking) { return _advanceElectrical(status, called, batch); }
+  if (_electricalWorking) { return _advanceElectrical(status, called); }
   if (_analogWorking) {
     status = _advanceAnalog(status, called, batch);
     if (status.inProgress()) { return _operation.status; }

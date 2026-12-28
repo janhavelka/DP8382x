@@ -13,7 +13,6 @@
 #include "esp_eth_netif_glue.h"
 #include "esp_event.h"
 #include "esp_netif.h"
-#include "esp_netif_ip_addr.h"
 #include "esp_system.h"
 #include "freertos/task.h"
 #include <array>

@@ -44,8 +44,8 @@ See the [AI/AE coverage matrix](feature-coverage.md).
 | ENHANCED LED2 | Source-owned mux setup/readback; MII also requires `colUnused`. RMII has no MII COL consumer. |
 | BASIC LED2, LED0/LED3 mux mutation | BASIC LED2 rejects. No LED0/LED3 mux write API exists; their tables mark mux read-only. |
 
-Stage 32 integrates [pin dependencies](led-gpio.md). The IRQ source owner now
-configures/restores its low mux field after disabling global delivery, with one
+The IRQ source owner checks [pin dependencies](led-gpio.md) and
+configures or restores its low mux field after disabling global delivery, with one
 masked readback. A matching pin-profile entry never writes the route twice.
 Configuration rejects a different retained pin owner, and cannot move away from
 a still-declared INTERRUPT dependency. VERIFY and stimulus operations require
@@ -96,7 +96,7 @@ earlier event's epoch. A contradictory RXFS read withdraws known attribution
 even if a later release or deadline check fails.
 
 Raw/external mutation, reset uncertainty and WoL control changes withdraw this
-context. WoL can select wake automatically; its stage-31 owner must use the same
+context. WoL can select wake automatically. Its owner must use the same
 invalidation/drain path. DP83822 default/W1S rules are not imported into DP83826I.
 The RXFS SFD interpretation gate remains explicit; raw status stays available.
 

@@ -310,8 +310,7 @@ Status DP8382x::_finishElectricalReset() noexcept {
   _operation.cleanupOwed=true; _initialized=false;
   return _finishOperation(Status::Ok());
 }
-Status DP8382x::_advanceElectrical(Status status,bool called,const MdioBatch& batch) noexcept {
-  (void)batch;
+Status DP8382x::_advanceElectrical(Status status,bool called) noexcept {
   const auto& receipt=_transport.lastBatch;
   if (called && _electricalStep==ElectricalStep::CAL_READ && _result.failingBatch.completedFrames>0U) {
     _electrical.rawCdcr=receipt.frames[0].value; _electrical.cdcrValid=true;

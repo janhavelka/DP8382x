@@ -44,34 +44,22 @@ Use unmodified ESP-IDF v6.1.1 at
 the pin changes. The [last comparison](esp-idf.md#changes-from-esp-idf-v61-to-v611)
 lists the differences from v6.1. No SDK support range is implied by this source selection.
 
-Use `struct PhyHandle { esp_eth_phy_t phy; Phy* owner; };`, recover by a checked
-first-member cast and one layout static_assert. Do not include the generic PHY
-base header or cast private Ethernet driver storage. The application owns one
-wrapper, core and borrowed actual MAC. Address is immutable: set_addr accepts
-the identical address only; retarget by deletion and recreation.
+The adapter embeds `esp_eth_phy_t` as the first member of `PhyHandle`.
+A static assertion checks layout and offset before the callbacks recover the
+owner. Each owner has one core instance and borrows an actual MAC. The PHY
+address is immutable. `set_addr` accepts only the configured address.
 
-| Callback or entry | Executing behavior |
-| --- | --- |
-| set_mediator, get_addr | Local guarded storage; no MDIO |
-| reset_hw, init, deinit | Local no-action success under lifecycle guards; the owner does board readiness before install and typed initialization afterward |
-| autonego_ctrl(G_STAT) during install | Return declared desired AN without MDIO |
-| reset, pwrctl | ESP_ERR_NOT_SUPPORTED; use the explicit typed owner route |
-| autonego_ctrl, speed, duplex, pause, loopback controls | One terminal batch with no wait, or reject and direct to the typed route; no callback token/poll loop |
-| get_link | Same core collector and retained projection; framework timer is the only running-mode poller |
-| set_link(DOWN) | Administrative stop projection, no PHY status read; unsolicited UP rejects |
-| raw mediator register hooks | Unconditional ESP_ERR_NOT_SUPPORTED with zero MAC frames |
-| del | Owned deletion only after completed resource/callback disposition |
-| custom_ioctl | Null; typed owner requests expose extensions |
-| set_master_mode, get_master_mode | Null; no 1000BASE-T, so the SDK returns ESP_ERR_NOT_SUPPORTED |
+During installation, `reset_hw` and `init` acknowledge board preparation
+without MDIO. The initial `autonego_ctrl(G_STAT)` reports enabled. After
+configuration, stopped public controls reconcile the SDK cache with the
+verified profile. Restart uses a three-frame AN command and readback.
+Framework loopback, power, reset and raw register access reject. Use the
+typed owner routes for supported operations.
 
-The native owner implements AN/forced configuration, NONE/PCS/HARD/RESTART,
-core polling/result delivery, stopped policy-checked raw access and explicit discovery (up to 64
-identity frames, never selecting an address). SDK RESTART shares the core's
-three-frame terminal AN restart/readback; it has no wait or operation token.
-EN/DIS and speed/duplex/pause callbacks acknowledge verified shared-core settings
-only within their exact public-control owner/task reservation; loopback rejects.
-The [callback table](esp-idf.md#local-entry-and-framework-callbacks)
-is the current implementation availability map for the responsibility matrix below.
+The [callback table](esp-idf.md#local-entry-and-framework-callbacks) gives the
+admission and error rules for each entry. In particular, installed `deinit`
+closes admission and returns `ESP_ERR_INVALID_STATE`. Only a never-installed
+owner can be destroyed. See the [RX lifetime gate](esp-idf.md#rx-lifetime-gate).
 
 No generic base reset, power, discovery, MMD or AN polling procedure executes.
 All public widths are validated before narrowing. Vendor MMD REGCR values are
@@ -127,18 +115,17 @@ init/control needs no raw PHY hook route; a new MAC/SDK must re-audit that fact.
 | --- | --- | --- |
 | Board readiness | Supplies, pins, address, clocks, power/reset timing and shared silence | `prepareBoard` completes before `install`; confirm REF_CLK for MAC initialization |
 | Bind/end/invalidation/result | Serialized core local calls under OP rules | Same core, plus retained native resources/callback lifetime |
-| Initialization/reset/replay | startInitialize selects NONE/PCS/HARD/RESTART | Same core after install under shared logical silence, separate public SDK reconciliation before restart |
+| Initialization/reset/replay | `startInitialize` selects NONE, PCS, HARD, RESTART or part-specific EEE_PCS | Same core after install under shared logical silence, separate public SDK reconciliation before restart |
 | Verify/configure | startVerify and startConfigure | AN/forced configure reuses core; stopped reconcileSdkState acknowledges verified mode through public controls without another chip procedure |
 | Live link and events | Explicit core collector; passive copied snapshots | Implemented initial STARTING and timer RUNNING `get_link`; core collector and unlocked mediator publication, event-only retry |
 | Interrupt configuration/service | Same collector owns consumed samples | No independent SDK or raw interrupt reader |
 | Diagnostics and temporary stimulus | Source-admitted sessions, later stop/restoration and barrier | Stopped/maintenance owner also coordinates MAC and fixture |
-| Power/EEE/WoL/LED/interface/clock | Exact typed procedures, configuration trust and source gates | Same procedures; no imaginary SDK commands |
+| Power/EEE/WoL/LED/interface/clock | Exact typed procedures, configuration trust and source gates | Uses the same core procedures where exposed |
 | Raw C22/MMD/CLI | Core policy, complete transactions and invalidation | Stopped reads/LEDCR writes/RMW, explicit BMCR maintenance and collector acquisition use core/direct MAC batches. The CLI uses these owner routes. |
 | SDK lifecycle/notification | Not applicable | Implemented install/start/stop/fence/retire and one retained lifecycle record; never-installed destroy only, reusable installed teardown BLOCKED |
 | DMA, IP/EtherCAT, retry policy | Application/backend owns them | Existing MAC/framework and application stack own them |
 
-No public entry is implemented merely by appearing in this matrix. Exact source
-gates and acceptance cases remain in the feature matrix.
+See [feature coverage](feature-coverage.md) for per-device restrictions and tests.
 
 ## 5. SDK cache, notifications and raw reconciliation
 
@@ -241,23 +228,18 @@ effects uncertain. Stop and reconcile. Retrying UP blindly can rebuild DMA descr
    Enter terminal MAINTENANCE only after stop succeeds; failed retirement returns
    the actual error and keeps stop retries admitted. A forbidden raw uninstall
    atomically closes admission because the SDK may already have deleted its timer.
-8. Prompts 37 and 42 must independently derive and test a public-API quiescence
-   route before enabling reusable destruction. A changed SDK baseline requires
-   explicit source re-audit, not a private cast or fork. Until such a route is
-   established, report reusable teardown BLOCKED and the retained-resource
-   terminal route separately. No delayed callback may access released storage.
 
-The blocking evidence is in pinned `esp_eth_mac_esp.c`: set_mediator at 200,
-RX task at 600 (mediator call at 630), and task deletion in free_driver_obj at
-804; `esp_eth.c` uninstall at 274 frees the driver at 295. A scheduled test must
-pause RX after it selects the old mediator but before callback entry, run stop,
-and resume RX; zero application callback count must never authorize a free.
-This is a source/lifetime gate, not a physical-only Q13 limitation. Q13 measures
-stop/traffic behavior only after a safe software lifetime route is established.
-The HAL FIFO-flush timeout remains a separate unobservable SDK limitation.
-If a future baseline includes upstream d2ed96d2, re-audit the timer fence and
-unarmed-stop behavior independently; that timer change alone does not close RX
-lifetime safety.
+The host tests `pinned_driver_raw_rx_lifetime` and
+`pinned_driver_glue_rx_lifetime` pause the simulated RX task after it loads
+the mediator. Both deliver a frame after stop and event delivery, even
+though no application callback was active at stop. The tests keep all
+referenced resources alive. Only the harness can prove that its controlled
+RX task has finished.
+
+The [pinned SDK comparison](esp-idf.md#changes-from-esp-idf-v61-to-v611)
+records the timer behavior. A change to timer stop requires a new fence
+review. RX task lifetime and the hidden HAL FIFO-flush result remain
+independent limits.
 
 ### Failure and two-instance walkthrough
 
@@ -300,23 +282,14 @@ transmit mutex is disabled, use one sending task. RX callbacks own each buffer o
 every return, including error, and free it. Context has static lifetime through
 MAC deletion and drops/frees after session end without blocking.
 
-## 8. Source selection, API documentation and acceptance
+## 8. Source selection and verification
 
-Separate portable host, pinned-driver-on-host, SDK link, package, remote CI and
-physical evidence. Run the pinned-driver host tests and link the board-disabled
-examples and RMII fixtures for both targets. The opt-in host target, off for consumers, takes
-supplied esp_eth.c and its public header set, validates git blob hashes, and
-compiles actual driver source with the adapter against small SDK/platform fakes
-and an instrumented MAC. Model pinned timer return codes, including stop on an
-unarmed timer. It proves install/start/stop/uninstall/ioctl routing, not real
-timer concurrency, MAC hardware or timing. Missing source is NOT RUN, no success stub.
+The pinned host build checks the SDK source identities and compiles the
+Ethernet driver against an instrumented MAC and platform fakes. It exercises
+lifecycle and ioctl routing, including an unarmed timer stop. The board-disabled
+firmware builds check linkage on both targets. Neither measures hardware or
+scheduling latency.
 
-Retain source references in [library-sdk](reference/library-sdk.md), public Doxygen,
-literal core tests, adverse lifecycle cases and exact result identities. The
-2026-11-07 draft re-opened pinned source: esp_eth.c blob
-76dab829d2099a574a07aeceeaa82491950fe07c, esp_timer.h blob
-e48a213634d3e2cd6ba1dec657687a756d48c291, esp_eth_mac_esp.c blob
-6448fcd6de4669ddf1e836c992ca8a1accc9dd96. Install lines 200-271, stop 323-344,
-uninstall 274-298, MAC set_link 401-419/stop 727-742 and timer activity 430-444 were
-re-read. The rest of this route retains the audit's source-reviewed decision;
-no native build, execution or board measurement was performed for these drafts.
+See the [SDK source review](reference/library-sdk.md), [host and firmware
+checks](../CONTRIBUTING.md#local-verification) and [qualification record](qualification.md)
+for the scope of each result.

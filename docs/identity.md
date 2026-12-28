@@ -1,7 +1,9 @@
 # Exact identity and foundational capabilities
 
 DP83822I, H, IF and HF accept the same two words, `2000 A240`, at
-revision 0. Declare copper, MII/RMII/RGMII, and UNKNOWN operating mode.
+revision 0. Declare UNKNOWN operating mode. Copper supports MII, RMII or
+RGMII. IF/HF also admit [fiber](api-contracts.md#dp83822if-and-hf-optical-profiles)
+with MII or RMII.
 The portable probe retains partial reads and permits an explicit retry.
 A successful probe also admits `captureDp83822Straps` for both strap words.
 `strapSnapshot()` exposes word validity, staleness and the completion timestamp.
@@ -10,9 +12,10 @@ the IF and HF declarations report fiber capability. With current identity,
 `observeDp83822Medium` reads CR2 in one frame. The owner can inspect
 `dp83822MediumSnapshot()` without I/O, including a stale raw word after
 a release or deadline failure. Set `Config::dp83822Led1Mode` to the board's
-functional strap level (1 or 4) for copper initialization. The probe requires board-established SMI readiness and a
-declared MDC rate of at most 25 MHz, or zero to use the board timing
-contract. [SNLS505H sections 4, 6.9 and tables 8-3/4](reference/source/TI-DP83822-SNLS505H.pdf)
+functional strap level (1 or 4) for initialization. The probe requires
+board-established SMI readiness and a declared MDC rate of at most 25 MHz,
+or zero to use the board timing contract.
+[SNLS505H sections 4, 6.9 and tables 8-3/4](reference/source/TI-DP83822-SNLS505H.pdf)
 
 DP83825I requires ID1 `2000` and ID2 `A140` (SNLS638C table 7-6).
 Its model is 20, revision is zero, and the operating-mode field stays
@@ -67,7 +70,8 @@ models. The shared source record identifies the ordering-grade differences.
 Numbers above are hexadecimal. The OUI is `(ID1 << 6) | ((ID2 & FC00) >> 10)`,
 model is `(ID2 & 03F0) >> 4` and revision is `ID2 & 000F`. The independent literal
 tests include both OUI portions and every model/revision encoding. Protocol PHY
-addresses 0–31 are valid inputs, separately from the part's three address straps.
+addresses run from 0 to 31. The strap maximum is 7 for DP83826 grades,
+3 for DP83825I and 31 for DP83822.
 Reading a plausible ID at a configured address does not locate or select a device
 elsewhere on the bus, nor prove how that address was strapped.
 
@@ -113,12 +117,12 @@ hardware, link-up, managed recovery, SDK support or qualification. Invalid
 capabilities mean unknown, not unsupported. The [feature matrix](feature-coverage.md)
 tracks implemented and qualified layers separately.
 
-Existing owner-attested LEDCR/MISR/WoL maintenance before the first probe remains
-available. Once a probe fails or is rejected, all five maintenance write routes
+On DP83826I/E, owner-attested LEDCR/MISR/WoL maintenance is available
+before the first probe. Once a probe fails or is rejected, all five maintenance write routes
 return its retained status before callbacks, including WoL's preharvest reads.
 Invalidation does not erase that rejection; accepted reprobe or explicit rebind
 does. A stale previously accepted identity still allows this narrow maintenance
-exception, while capabilities remain invalid. It cannot authorize future typed
+exception, while capabilities remain invalid. It cannot authorize typed
 feature writes that require fresh identity and initialization.
 
 Identity uses the same `_execute` admission path as raw reads. OP-14 rejects it
@@ -126,10 +130,11 @@ during a reset wait or a pending hard-reset quiet floor, including after a faile
 or cancelled reset. The application owns external readiness and shared-bus silence;
 the core enforces these operation guards at its transaction boundary.
 
-Prompt 16 extends the same admission guard with a persistent hard-reset floor.
-HARD withdraws mode-derived permissions and reaccepts identity after completion;
-RESTART retains register identity while refreshing live observations. An observed
-already-active configuration reset also requires refreshed identity before the
+HARD withdraws mode-derived permissions and requires identity acquisition
+after completion. RESTART preserves identity on DP83826 and DP83822.
+DP83825I requires fresh identity and strap evidence after RESTART.
+See [reset evidence by device](initialization.md#reset-evidence-by-device).
+An already-active configuration reset also requires refreshed identity before the
 requested reset command. Reconciliation stays at the configured PHY address;
 changed reachability returns its actual failure without implicit scanning.
 

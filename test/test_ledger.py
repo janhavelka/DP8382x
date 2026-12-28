@@ -1,7 +1,7 @@
 """Executing research-ledger checks; no driver or hardware behavior is claimed.
 
 Literal numeric expectations were independently derived from SNLS647I original
-PDF tables by the prompt-3 reviewer. Never generate these constants from JSON.
+PDF tables. Never generate these constants from JSON.
 """
 
 from __future__ import annotations
@@ -109,7 +109,7 @@ class LedgerTests(LedgerCliCase):
                 self.assert_cli(json.dumps(self.data), "MMD aliases require", exit_code=1)
 
     def test_each_core_procedure_is_required(self):
-        # Fixed prompt-3 outcomes, independent of the validator's required set.
+        # Fixed core outcomes, independent of the validator's required set.
         required = ("identify", "direct_access", "mmd_access", "pcs_reset",
                     "hard_reset", "restart", "external_reset", "initialize_10base",
                     "configure_an", "configure_forced", "next_page_exchange", "observe_link")

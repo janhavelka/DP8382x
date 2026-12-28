@@ -2603,7 +2603,7 @@ private:
   void _setElectricalStep(ElectricalStep step) noexcept;
   void _beginComplianceActivation() noexcept;
   MdioBatch _electricalBatch() const noexcept;
-  Status _advanceElectrical(Status status, bool called, const MdioBatch& batch) noexcept;
+  Status _advanceElectrical(Status status, bool called) noexcept;
   Status _finishElectricalReset() noexcept;
   void _retainElectricalEffects(const MdioBatch& batch, bool called) noexcept;
   enum class QualityStep : uint8_t { PREFLIGHT, APPLY, VERIFY, COMPLETE };

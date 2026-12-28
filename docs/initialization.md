@@ -1,15 +1,18 @@
 # Initialization and reset operations
 
-DP83822I/H/IF/HF copper initialization checks revision 0, captures SOR1/SOR2
+DP83822I/H/IF/HF initialization checks revision 0, captures SOR1/SOR2
 under one controller lock, reads CR2[14], and checks the board declaration.
+The straps describe the declared boot medium. A different target medium on
+IF/HF requires a verified [medium transition](api-contracts.md#dp83822if-and-hf-optical-profiles).
 NONE also reads BMCR, PHYRCR and MMD 3 offset 0000 for active resets.
-With an empty owned profile this takes 17 frames and writes only MMD selectors.
+On copper with no owned profile or transition, this takes 17 frames and
+writes only MMD selectors.
 VERIFY checks all three reset registers. HARD writes C22 1F = 8000, enforces
 SMI silence, then reacquires identity, straps and live medium. C22 1F = 4000
 restarts digital logic while retaining registers. The mapping to the prose
 "soft reset" in section 7.4.4.2 is inferred. BMCR[15] resets PCS. MMD 3
 0000[15] resets MMD 3, MMD 7 and PCS. Both retain vendor registers and
-startup rechecks the copper configuration before replay. Cancelled or
+startup rechecks the board configuration before replay. Cancelled or
 uncertain commands retain their cleanup obligation. On the native adapter
 allow 200 ms from power-on, at least 10 microseconds of RESET_N assertion, and 2 ms
 from release to SMI readiness plus any longer declared idle MDC period.
@@ -18,8 +21,10 @@ The application owns clock stability, preamble and board evidence.
 
 DP83825I checks the declared ID followed by vendor 31:0467 and direct
 RCSR (17h). `strapSnapshot()` and the operation result retain SOR1 and RCSR
-with separate validity flags. NONE, PCS, HARD and RESTART use this part's
-default functional mode. No VOD programming or verification is required.
+with separate validity flags. The default functional mode requires no
+table writes. See [functional modes](api-contracts.md#dp83825i-functional-mode-and-feature-ownership)
+for explicit selection, retained state and `EEE_PCS` reset restrictions.
+DP83825I requires no VOD setup.
 After each reset the owner reacquires identity and clock role before replaying
 persistent settings. VERIFY checks both role sources even with no profile.
 If recapture stops partway, the operation result retains the latest returned
@@ -44,11 +49,8 @@ An observed HARD reset invalidates the capture and requires a fresh pair.
 The core implements exact-address DP83826I/E and DP83826AI/AE initialization with `ResetKind::NONE`,
 `PCS`, `HARD` or `RESTART`. Every path accepts identity, captures raw straps,
 checks BMCR and PHYRCR for active commands, then writes and verifies mandatory
-VOD settings. Initialization
-can succeed with cable down. It proves this implemented procedure completed;
-link-profile replay is implemented in stages 17–18 and
-[passive health](health.md) in stage 21. Initialization callbacks count as
-managed transactions even before initialization completes, and
+VOD settings. Initialization can succeed with cable down. Callbacks count
+toward [managed health](health.md) even before initialization completes, and
 hardware qualification requires measured fixtures. The
 [reset-effects table](device-behavior.md#reset-domains-and-readiness) distinguishes
 the settings, identity and strap domains of every trigger.
@@ -67,7 +69,7 @@ check the procedure without deriving expected traces from production constants.
 
 ## Board readiness and ownership
 
-Before first probing, the application waits at least 50 ms after both supplies
+On DP83826I/E, the application waits at least 50 ms after both supplies
 reach final level. If the clock is absent during ramp, SNLS647I Figure 7-1 (p18)
 recommends holding RESET_N low and releasing at least 100 us after clock
 stabilization. Alternatively, §7.6 footnote 2 (p17) requires an additional RESET_N
@@ -89,17 +91,20 @@ returns IN_PROGRESS with a nonzero object-lifetime token. A rejected start leave
 the caller token and state unchanged. Each `pollOperation` runs at most one batch:
 
 1. Read both identity words in one batch and accept the declared exact part.
-2. Capture vendor SOR1. On DP83825I, collect direct RCSR next. On DP83826,
-   read SOR2 in a second complete indirect batch.
-3. Read BMCR and PHYRCR separately. Wait out any active command, withdrawing
-   identity/configuration knowledge when its reset domain requires it. NONE also
+2. On DP83822 read SOR1 and SOR2 in one batch, then CR2. On DP83825I read
+   SOR1 and direct RCSR separately. On DP83826 read SOR1 and SOR2 in
+   separate indirect batches.
+3. Read BMCR and PHYRCR separately. DP83822 also checks DEVAD 3 offset 0000.
+   Wait out any active command. Withdraw identity and configuration evidence
+   when the reset domain requires it. NONE also
    refreshes identity/straps after an observed configuration reset. This prevents
    a restoration from proceeding while an earlier failed HARD is still active.
-4. Issue the selected single literal command: PCS `W(00,8000)`, HARD
-   `W(1F,8000)` or RESTART `W(1F,4000)`. There is no sampled-word RMW.
-   After the appropriate wait, PCS polls BMCR bit 8000; HARD/RESTART poll PHYRCR
-   bits C000 so neither PHYRCR command may remain active. Refresh identity and
-   straps at the configured address. An already-active configuration reset also
+4. If a command is required, issue the selected literal write. PCS writes
+   `8000` to BMCR, HARD writes `8000` to PHYRCR and RESTART writes `4000`
+   to PHYRCR. EEE_PCS writes `8000` to DEVAD 3 offset 0000. After the wait,
+   poll the same register for mask `8000` clear, or `C000` for PHYRCR so
+   neither command may remain active. Refresh identity and straps at the
+   configured address. An already-active configuration reset also
    requires fresh identity acceptance before issuing the requested command.
 5. For DP83826 I/E or AI/AE, issue the mandatory VOD write and separate verification read.
    PCS retains vendor registers; it cannot substitute for this write. Readback
@@ -114,13 +119,25 @@ retaining its destructive samples through the collector; an unowned interface
 adds no RCSR mutation. CDCR calibration recovery is a separate explicit route.
 Raw LED/IRQ/WoL maintenance does not create desired intent.
 
-An accepted or uncertain PCS or HARD reset invalidates initialized, identity and configuration
-knowledge even when a later read fails. `commandAccepted` records command frame
-completion; `protocolComplete` requires the later in-budget clear observation.
-An independently returned active PCS/HARD indication also invalidates that
-knowledge before a later release, deadline or clock error terminates the poll.
-The error stays primary; observing reset does not claim a driver-issued mutation.
-An observed RESTART retains initialization and settings, but invalidates link/history.
+### Reset evidence by device
+
+An accepted or possibly applied reset interrupts link and event continuity.
+The driver also acts on a delivered active reset indication, even if a later
+release or deadline check fails. The error stays primary. Observing a reset
+does not claim a driver-issued command.
+
+| Reset | Effect before reinitialization and replay |
+| --- | --- |
+| HARD on any part | Withdraw initialization, identity, strap and configuration proof. |
+| BMCR PCS on DP83826 or DP83825I | Withdraw initialization, identity, strap and configuration proof even though vendor settings may survive. |
+| BMCR PCS on DP83822 | Withdraw initialization and profile proof. Retain identity and strap evidence. |
+| RESTART on DP83826 | Retain identity, initialization and settings. Subsequent mandatory setup or replay can still withdraw readiness. |
+| RESTART on DP83825I | Withdraw initialization, identity, strap and configuration proof. |
+| RESTART on DP83822 | Withdraw initialization and retain identity and straps. |
+| EEE_PCS on DP83825I or DP83822 | Withdraw readiness and EEE evidence. This command targets PCS and MMDs 3 and 7. |
+
+`commandAccepted` records command frame completion. `protocolComplete`
+requires the later in-budget clear observation.
 Selectors do not count as target mutation. A failed/late target write remains
 possible hardware state; no read retroactively turns its earlier failure into
 success. Partial ID/strap words survive with explicit validity/staleness; a later
@@ -208,19 +225,19 @@ loopback stop before its HARD write leaves restoration owed. Earlier loopback
 control writes alone impose no shared reset interval. The [portable consumer](../test/consumer/main.cpp)
 executes it with a clearly simulated controller. The [test guide](../test/README.md)
 records local commands. Backend/SDK timing and physical reset/link behavior remain
-NOT RUN until the later adapter and admitted fixture campaigns.
+NOT RUN pending admitted fixture campaigns.
 
-## Negotiated replay after stage 17
+## Persistent profile and diagnostic restoration
 
-When an admitted desired negotiated profile exists, every initialization kind
-continues from mandatory VOD verification into the shared advertisement/BMCR
-apply and stable readback path. It always restores NP=0 and restarts AN; transient
+On DP83826 grades, an admitted negotiated profile continues from mandatory
+VOD verification into the shared advertisement/BMCR apply and stable readback
+path. It always restores NP=0 and restarts AN; transient
 page progress and pages are never replayed. Initialization can finish with cable
 down and does not implicitly wait for negotiation. Only complete owned replay
 clears the restoration barrier. See [configuration](negotiation.md).
 
-Stage 18 expands that replay to all owned robust/routing/mirror/extension fields
-and forced mode. Forced desired intent never accesses ANAR; it preserves any
+Replay includes all owned robust crossover, routing, mirror and extension
+fields. Forced desired intent never accesses ANAR; it preserves any
 inactive advertisement and neutralizes AN commands in BMCR. Every reset kind
 restores the complete admitted profile after mandatory VOD, with fresh readback.
 This includes the [port mirror](forced-settings.md#port-mirror-declaration), which
@@ -228,13 +245,13 @@ power-up, RESET_N and HARD clear. A link observation or a configuration that fin
 it lost requires this initialization.
 No forced profile is invented when the caller has never admitted one.
 
-[Loopback sessions](loopback.md) now retain a temporary barrier across result
+[Loopback sessions](loopback.md) retain a temporary barrier across result
 consumption. Only owning stop or HARD initialization is admitted while it is set;
 PCS/NONE/RESTART cannot promise vendor stimulus removal. HARD reuses the saved
 ordinary-field restore tail and clears temporary knowledge only after full
 verification, including isolation that BASIC straps may reload.
 
-Stage 24 extends this same HARD-restoration tail with saved BIST packet/IPG.
+HARD restoration also replays saved BIST packet and IPG settings.
 Those values are captured before any loopback companion mutation. A failed BIST
 start/acquire requires owning stop or HARD; no earlier measurement is erased or
 converted into a restoration success. See [BIST](bist.md).
@@ -249,27 +266,28 @@ provides the conditional clear-then-HARD procedure for quiesced diagnostics.
 The [cable guide](cable.md#stop-cancellation-and-restoration) covers blocked
 stops, external reset, RAW ownership and the saved SNLA428 controls.
 
-Stage 26 adds explicitly owned autorun policy to the shared restore order,
-after every persistent profile and temporary saved-field tail. Unowned CR1
-policy is untouched; owned enable or disable adds one RMW/readback. Failed or
-cancelled final replay keeps initialization incomplete and prior effects visible.
-`startVerify` checks this policy without changing it. Future power transitions
-extend the same path; no enable operation authorizes automatic reset or recovery.
+## Owned feature replay
 
-Prompt 27 adds explicitly owned interrupt policy as the final shared replay tail,
-after diagnostic saved state and autorun. Unowned IRQ policy adds no frames.
-BASIC preserves PHYSCR OE; ENHANCED validates the declared pin 21 role. Replay
-never restores transient test 1. Readback or identity failure leaves initialization
-incomplete and the original effects/result intact. Alternate pin muxes are
-validated, not implicitly programmed; prompt 32 extends the same dependency order.
-See [interrupt ownership](interrupts.md).
+After profile and saved diagnostic fields, the shared restoration path checks
+owned EEE advertisement, then handles cable autorun, interface, quality,
+analog settings, pins, wake, [SFD outputs](interface-clock.md#dp83822-mii-delimiter-outputs),
+interrupts and power in that order. Each part uses only its applicable owners.
+An unowned policy adds no replay. Failed or cancelled replay keeps initialization
+incomplete and prior effects visible.
 
-## Owned power replay
+An owned [autorun policy](cable.md) adds one CR1 RMW/readback whether enabled
+or disabled. `startVerify` checks this policy without changing it. Enabling
+autorun does not authorize automatic reset or recovery.
 
-Stage 28 adds [power preparation and replay](power.md). With explicit owned power
-policy, non-HARD initialization reads live BMCR/PHYSCR and clears/verifies PLL
-disable before resetting retained vendor state; HARD reloads it itself. Mandatory
-VOD and other persistent owners run before final power replay. Power failure
+[Interrupt replay](interrupts.md) on DP83826 preserves PHYSCR OE in BASIC
+and validates the declared pin 21 role in ENHANCED. It never restores
+transient test 1. The IRQ owner restores its alternate mux and checks for
+conflicts with any retained pin profile.
+
+With an owned [power policy](power.md), non-HARD initialization reads live
+BMCR/PHYSCR. If PLL disable is active, it clears and verifies that bit before
+resetting retained vendor state. HARD reloads it through reset. Mandatory DP83826 VOD
+and other persistent owners run before final power replay. Power failure
 retains earlier initialization effects and OP-9 debt; no retry or silent wake.
 
 On DP83826 grades, an explicitly owned [EEE policy](eee.md) selects one
@@ -289,7 +307,7 @@ Acknowledgement is transient and is never restored. Clock/pin incompatibility
 retains failed restoration and cleanup debt.
 
 
-Owned [pin profiles](led-gpio.md) now replay through the shared tail before
+Owned [pin profiles](led-gpio.md) replay through the shared tail before
 WoL/IRQ activation and final power policy. Source/value preparation precedes
 clock release, mux and final force enable. IRQ/WoL source owners restore their
 own routes; the pin profile is a checked dependency, not a second mux writer.
@@ -297,7 +315,7 @@ NONE/PCS/HARD/RESTART and existing power/diagnostic recovery retain this same
 sequence. Read-only VERIFY detects changed owned fields without repair.
 
 
-Owned [interface/clock settings](interface-clock.md) now replay after mandatory
+Owned [interface/clock settings](interface-clock.md) replay after mandatory
 VOD/link work and before pin, WoL, IRQ and final power policy. NONE/PCS/HARD/RESTART
 share the same procedure; reset-loaded defaults never replace admitted desired
 intent. RCSR replay/readback consumes RC samples through the collector. Optional
@@ -306,23 +324,22 @@ covers reassertion after reset. Non-HARD owned PLL shutdown is cleared by existi
 power preparation before interface mutation; VERIFY makes no such writes.
 Readiness remains false through mutating interface and pin restoration, including
 failure/cancellation after mandatory VOD verification. Only full successful
-restoration republishes it. RESTART's command alone still preserves readiness;
-its subsequent mandatory setup and replay must complete independently.
+restoration republishes it.
 
-Owned quality profiles now replay after interface restoration and before pins,
+Owned quality profiles replay after interface restoration and before pins,
 WoL/IRQ and final power policy. The same finite pass restores detector thresholds
 before causes and preserves unrelated settings. Read-only verification performs
 no detector disable or threshold write. [Quality controls](quality.md) retain
 partial effects and require a separately admitted restoration after failure.
 
-Stage 35 analog replay follows mandatory VOD setup, interface and quality replay.
+On DP83826, analog replay follows mandatory VOD setup, interface and quality replay.
 Explicit termination tuning may then replace the owned baseline fields; every
 initialization still writes/verifies the baseline first. `startVerify` compares
 the admitted desired override. Compliance HARD stop and calibration recovery
 leave readiness false and cleanup owed until a separate initialization completes
 all persistent tails. See [electrical controls](electrical.md).
 
-The [prompts 34-35 audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/34-35-independent-audit.md)
+The [quality and analog audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/34-35-independent-audit.md)
 verifies analog handoff to each later owner and their combined profile. A
 finished analog phase no longer remains selected while pin/WoL/IRQ/power replay
 is pending. External reset/POR notifications clear current electrical session

@@ -41,9 +41,10 @@ The shared board header rejects other consoles. UART0 is a separate
 transport test build only. GPIO37 and GPIO38 carry I2C on P4X.
 
 Boot output and session identity report `console=usb-serial-jtag baud=0`.
-Check `target=esp32p4 board_profile=p4x` or `target=esp32s31 board_profile=s31`,
-`port_mirror=mirrored` and the project-specific backend `dp8382x_basic`
-or `dp8382x_owner`. See [console service](../../docs/cli.md#console-service)
+Check that `target=esp32p4` pairs with `board_profile=p4x` or
+`target=esp32s31` with `board_profile=s31`. In the session reply, also check
+`port_mirror=mirrored` and `backend=dp8382x_basic` or `backend=dp8382x_owner`.
+See [console service](../../docs/cli.md#console-service)
 for loss counters and the limits of USB connection detection.
 
 The examples share the same owner-routed [CLI](../../docs/cli.md). On a

@@ -6,7 +6,8 @@ to choose an exact part, revision, interface, and medium.
 
 | Task | Guide |
 | --- | --- |
-| Bind an MDIO controller and schedule the portable driver | [Architecture](architecture.md), [API contracts](api-contracts.md), [initialization and reset](initialization.md) |
+| Bind an MDIO controller and schedule the portable driver | [Architecture](architecture.md), [API contracts](api-contracts.md), [ownership decisions](design-decisions.md), [initialization and reset](initialization.md) |
+| Match a board declaration to silicon | [Identity](identity.md), [device behavior](device-behavior.md), [register map](register-map.md) |
 | Integrate the native Ethernet stack or own raw frames | [ESP-IDF](esp-idf.md), [firmware integration](firmware-integration.md), [application ownership](ethercat-integration.md) |
 | Select link modes and validate the negotiated or forced result | [Negotiation](negotiation.md), [forced settings](forced-settings.md), [link observation](link-observation.md), [configuration verification](reconciliation.md), [health](health.md) |
 | Access registers and collect events | [Direct and indirect access](direct-access.md), [side effects](side-effect-access.md), [interrupts](interrupts.md), [event counters](event-counters.md) |
@@ -15,5 +16,4 @@ to choose an exact part, revision, interface, and medium.
 | Use the console or verify fixture artifacts | [CLI](cli.md), [offline and serial runner](hil-runner.md) |
 | Prepare a board and qualify behavior | [Qualification status](qualification.md), [P4X and S31 board profiles](board-profiles.md), [hardware validation](hardware-validation.md) |
 | Check feature and register evidence | [Feature coverage](feature-coverage.md), [register ledgers](registers/README.md), [literal vectors](register-vectors.md), [TI reference archive](reference/README.md) |
-| Continue the planned driver changes | [Prompts](prompts/README.md) |
 | Build a consumer package or check a repo change | [Packaging](packaging.md), [contributor workflow](../CONTRIBUTING.md) |

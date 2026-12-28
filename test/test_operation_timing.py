@@ -1,9 +1,4 @@
-"""Executable prompt-8 timing design vectors, not a PHY operation implementation.
-
-Synthetic callback bounds exercise the arithmetic in docs/api-contracts.md.
-State/token/result scenarios remain acceptance recipes for the first real driver
-consumer. No stub reports successful hardware behavior here.
-"""
+"""Independent arithmetic checks for the timing bounds in docs/api-contracts.md."""
 
 import unittest
 
@@ -12,7 +7,7 @@ UINT64_MAX = (1 << 64) - 1
 
 
 def checked_add(left, right):
-    """Use unbounded Python integers to check the proposed uint64 wire-free math."""
+    """Check unsigned 64-bit time addition using Python's unbounded integers."""
     total = left + right
     if left < 0 or right < 0 or total > UINT64_MAX:
         raise OverflowError("time representation overflow")
@@ -70,7 +65,7 @@ class OperationTimingDesignTests(unittest.TestCase):
         # The first poll never stalls; each batch resets the consecutive count.
         for frames in range(5):
             for limit in range(1, 6):
-                polls, stalled = 1, 0
+                polls = 1
                 for _ in range(frames):
                     polls += limit - 1  # Spend all nonterminal wait polls.
                     polls += 1          # A batch resets the stall counter.

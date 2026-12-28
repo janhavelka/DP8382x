@@ -37,11 +37,11 @@ latches. The typed six-source pass adds no implicit RXFS or ANER acquisition.
 | FCSCR | Low-byte saturating false-carrier counter | Reading clears it. A saturated sample is a lower bound, not a wrap delta. |
 | RECR | Full raw read-clear word | DP83822 accumulates the count with a lower bound at FFFFh, per SNLS505H table 8-21. Original DP83826 has conflicting width and saturation descriptions and Q16 remains open. Keep raw samples on the other parts without a derived sum. |
 | PHYSTS/BMSR | Current bits mixed with latched history/mirrors | Preserve raw/one/zero evidence; event collection alone does not resolve current link. |
-| ANER/10BTSCR | Page/polarity history with clearing dependencies | Captured during all admitted reads and future source-specific RMW/readback. |
+| ANER/10BTSCR | Page/polarity history with clearing dependencies | Captured during all admitted reads and source-specific RMW/readback. |
 | RCSR | Raw RMII word including conflicting RC fields | No fault-polarity/rearm interpretation; Q17 remains open. |
 | RXFS | Raw filter/wake status and source selector | SFD configuration-reference gate remains. An observed selector does not establish its earlier event epoch. |
 
-MISR2's shared polarity-or-WoL bit is unclassified without stage-27 owned selector
+MISR2's shared polarity-or-WoL bit is unclassified without owned selector
 evidence. No extra RXFS read is added merely to label it. The [interrupt owner](interrupts.md)
 establishes qualified selection with whole-word writes and a crossing-history
 drain. Each collector sample retains its context and separate sticky attributed/
@@ -112,17 +112,17 @@ service cannot lose it merely because the MISR event was already consumed.
 `clearEvidence` discards these host requests and the cached IRQ aggregate too.
 
 Chip receive/false-carrier samples are distinct from actual MDIO frame counts in
-`transportSnapshot()`, and from [managed health](health.md) implemented in prompt 21. Explicit collector
+`transportSnapshot()`, and from [managed health](health.md). Explicit collector
 acquisition is diagnostic traffic and does not alter the managed failure streak. Cable
 traffic errors do not imply an MDIO failure; successful MDIO cannot prove clean
 Ethernet traffic or application readiness.
 
-See [independent literals](register-vectors.md#prompt-20-event-and-counter-vectors),
+See [independent literals](register-vectors.md#event-and-counter-vectors),
 [source audit](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-source-review.md) and
 [implementation verification](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-event-counter-acquisition.md).
 Physical event/counter, Q16 and Q17 measurements remain NOT RUN.
 
-Stage 24 adds BISCR and BICSR1 to the same raw collector. BICSR1 reads alone
+The same raw collector handles BISCR and BICSR1. BICSR1 reads alone
 do not capture/reset the live counter; only the owning BIST procedure issues the
 command/read pair. A possible clear without returned data retains history loss.
 No FCSCR accumulation rules transfer to BIST. Cached [BIST views](bist.md) and
@@ -136,12 +136,12 @@ stale, including a completed read followed by a failed batch release. The
 next complete link acquisition can publish the new state.
 [DP83822 counter and link dispositions](registers/dp83822.json)
 
-EEE status and wake errors extend this collector in stage 29. The wake-error word
+The collector also handles EEE status and wake errors. The wake-error word
 is retained raw; saturation or history loss cannot become an exact accumulated
 physical rate. Reset marks prior host evidence discontinuous. [EEE](eee.md)
 provides the separate complete aggregate and bounded acquisition contract.
 
-Stage 34 quality configuration reuses this collector for PHYSTS, FLDS, RCSR and
+Quality configuration reuses this collector for PHYSTS, FLDS, RCSR and
 every 10BTSCR prerequisite/RMW/readback. Polarity and jabber/next-page evidence
 remain available through existing samples; no new counter acquisition path is
 introduced. Raw MSE is nondestructive and has its own [staged snapshot](quality.md).

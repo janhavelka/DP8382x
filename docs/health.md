@@ -33,8 +33,8 @@ Raw Clause 22/MMD access, `readIdentity`, `acquireEvidence`, `collectEvents`,
 `modifyInterruptEnables` and `modifyWakeControl` are diagnostic/maintenance
 traffic. They update transport and collector evidence, not managed health. A raw
 call made while an operation is running does not inherit that operation's
-managed classification. Future typed persistent features extend the existing
-internal classification; temporary session stimulus/stop remains transport-only.
+managed classification. The operation owner determines the classification,
+including any shared restoration steps.
 
 | Callback result | Health accounting |
 | --- | --- |
@@ -62,7 +62,7 @@ transaction merely because no target frame ran.
 | Successful bind/rebind or local end | New local health evidence, UNINIT; refused teardown/rebind preserves everything. |
 | Start/poll initialization before completion | Callbacks count, but state remains UNINIT while initialization is false. |
 | Successful complete initialization | Current initialization permits state projection; no link claim. |
-| Accepted reset or external invalidation | PCS/HARD attempts or possible effects and external invalidation withdraw initialization, projecting UNINIT. RESTART and a NONE reapply retain prior initialization under OP-13. Counters/error history survive. |
+| Reset or external invalidation | PCS, EEE_PCS, HARD and external invalidation withdraw initialization, projecting UNINIT. RESTART preserves readiness only on DP83826. A NONE reapply follows OP-13. Counters and error history survive. See [reset effects](initialization.md#reset-evidence-by-device). |
 | Managed failure | Increment failure total and streak; retain cause and timestamp validity. |
 | Later managed success, including separately admitted restoration | Increment success total, clear streak; preserve lastError and both earlier operation results. |
 | Raw/probe/session-stop success or release alone | Cannot reset managed streak or repair configuration trust. |
@@ -100,8 +100,8 @@ and PHYSTS table 8-34. These sources define transactions and observations, not
 software health policy. Host tests establish accounting and lifecycle behavior;
 controller timing and physical fault rates remain NOT RUN.
 
-Stage 23 classifies loopback start and stop, including stop's initialization
-and desired-profile replay, as RAW. The separate explicit `startInitialize(HARD)`
+Loopback start and stop are RAW, including initialization and desired-profile
+replay during stop. The separate explicit `startInitialize(HARD)`
 escape remains managed. Temporary-state barriers never follow health state.
 
 BIST start/acquire/stop are RAW, including shared stop replay. Counter errors
@@ -112,8 +112,8 @@ acquisition is RAW; policy enable is not a physical trigger, and uncertain cable
 freshness is not an MDIO failure. An owning diagnostic stop remains RAW through
 its final persistent autorun replay, while explicit initialization stays managed.
 
-Prompt 27 classifies persistent interrupt configuration and its initialization/
-verification tails as managed batches. Deferred service and test stimulus
+Persistent interrupt configuration and its initialization and verification
+steps are managed batches. Deferred service and test stimulus
 start/stop remain RAW diagnostic traffic. Counter requests and IRQ events are
 collector evidence; neither a pin test nor an empty event pass proves physical
 interrupt delivery or managed recovery.

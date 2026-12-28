@@ -271,7 +271,7 @@ void compositions() {
   CHECK(cmd::composeWakeControl(0xFFFF, 0x1000, 0, true) == 0xE7FFU);
   CHECK(evidenceBit(static_cast<EvidenceSource>(255)) == 0U);
   CHECK(evidenceBit(EvidenceSource::COUNT) == 0U);
-  CHECK(ALL_EVIDENCE == 0x7FFFU); // Prompt 29 adds DEVAD-qualified EEE status/error evidence.
+  CHECK(ALL_EVIDENCE == 0x7FFFU); // Includes DEVAD-qualified EEE status/error evidence.
 
   // Re-derived from rendered SNLS647I table 8-49 p74, table 8-85 pp87-88,
   // and table 8-89 pp90-91. These literals do not use the ledger as an oracle.

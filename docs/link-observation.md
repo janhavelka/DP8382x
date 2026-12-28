@@ -49,7 +49,7 @@ persistent hard-reset quiet floor and an active typed next-page exchange. The
 last restriction prevents stealing ANER page evidence from the exchange owner.
 The backend must honor the shared controller owner across every PHY address.
 
-Stage 20 [event/counter acquisition](event-counters.md) extends the same collector.
+[Event and counter acquisition](event-counters.md) uses the same collector.
 A link read can update per-source partial history and stale a previously complete
 counter aggregate; cached link/counter readers consume neither. Chip error counts
 remain separate from MDIO activity and [passive managed health](health.md).
@@ -76,7 +76,7 @@ Current/final BMSR and both PHYSTS words must agree on link and AN completion,
 including agreement between BMSR and PHYSTS at each bookend. Applicable resolved
 PHYSTS mode must also agree. Detected change returns BUSY/OBSERVATION_CHANGED,
 leaves ordinary output unchanged and marks the previous aggregate stale.
-The independent [literal vectors](register-vectors.md#prompt-19-link-observation-vectors)
+The independent [literal vectors](register-vectors.md#link-observation-vectors)
 give exact masks. This checks consistency, not simultaneous sampling: a change
 which returns to the same state between observations can remain unseen.
 
@@ -192,7 +192,7 @@ event queue or a guarantee that every physical flap was observed.
 SNLS647I tables 8-19/20/23/24/25/29/34/43 and IEEE 802.3 Table 28B-3.
 [Host tests](../test/link.cpp) inject each read failure and read-boundary change,
 exercise independent pause literals, clock/budget boundaries and shared ownership.
-The [stage report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-link-observation.md) separates host,
+The [link observation report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-link-observation.md) separates host,
 portable-consumer, SDK and physical results. Q11, real cable/partner behavior,
 MDIO timing and hardware qualification remain NOT RUN. The original DP83826I/E
 `forced_physts` gate leaves its forced-mode PHYSTS bits raw. DP83822 copper

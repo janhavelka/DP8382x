@@ -54,7 +54,8 @@ probe. This application does not probe a peer on its own; `reachability` prints
 LAN can run `ping -n 3 <assigned-ip>` on Windows during a running interval.
 Record its target, replies and timeouts separately from the assigned address.
 DHCP failure is IP evidence even if MDIO and link are healthy.
-A valid 10/half link does not satisfy this application's 100/full policy.
+The `profile100full` field compares the current resolved link with the
+startup policy. It reports `no` for 10/half.
 
 ## Shared CLI
 
@@ -72,6 +73,9 @@ verified settings, `application start` reconciles the stopped SDK state.
 For autonegotiation it also checks the current pause advertisement through
 `setFlowControl` with MAC pause disabled. A flow-control failure leaves the
 framework stopped for an explicit retry. Forced mode skips this AN-only step.
+The basic example can restart with a different verified profile, including
+forced 10/half. The [raw-frame owner](../owner/README.md) requires its original
+100/full-only advertisement before restarting.
 `cached link`, `health` and `cfg` copy retained evidence.
 Peer reachability remains a separately requested fixture measurement.
 
@@ -120,9 +124,10 @@ I/O) and acts on its obligations:
 
 The final output reports the primary and cleanup causes, why the session
 ended and whether a core result is still owed. Historical lifecycle errors
-can first be observed at a later successful call. Before start or restart,
-the owner attempts up to three cached journal reads with up to two one-tick
-yields. It withholds the transition if it cannot confirm the previous journal.
+can first be observed at a later successful call. Before each automatic start
+in the demonstration cycle, the owner attempts up to three cached journal
+reads with up to two one-tick yields. It withholds the transition if it
+cannot confirm the previous journal.
 It checks for an unexpected STOP only after that confirmation, so a STOP
 delivered during a yield still withholds the start.
 
@@ -185,9 +190,9 @@ the exact image and console, confirm a reset-silent attachment, and use
 `application stop` before stopped-owner cases. Confirm
 `application status` shows installed maintenance with traffic disabled.
 Record the cable and peer's exact mode and pause policy for link tests. The
-example's application admission uses 100/full. Other legal PHY profiles can
-be exercised in stopped maintenance with a matching peer. Check restored
-configuration and application readiness before a later start.
+example starts with 100/full. Change profiles only in stopped maintenance
+and use a matching peer. Check restored configuration and application
+readiness before a later start.
 
 The stock image leaves the feature attestation hook unset. The
 [diagnostic and control fixture cases](../../../docs/hardware-validation.md#feature-fixtures)

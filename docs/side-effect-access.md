@@ -1,13 +1,14 @@
 # Side-effect-aware register access
 
-Stage 15 applies OP-14 at the same transaction boundary: raw writes reject
-running work, retained results and cleanup barriers; raw reads/collector reject
-reset WAIT. The historical `configurationDirty` latch is independent of the
+Under OP-14, running operations, retained results and cleanup obligations
+block raw writes. Reset WAIT blocks raw reads and collector calls. DP83822
+requires initialization for raw reads and uses typed procedures for changes.
+The historical `configurationDirty` latch is independent of the
 current `isInitialized` result and is not cleared by verifying mandatory VOD.
 See [initialization](initialization.md) for invalidation and restoration.
 
-Stage 13 provides explicit destructive acquisition and narrow mixed-register
-maintenance on the bounded transport. The [ledger](registers/dp83826i.json) remains
+Explicit destructive acquisition and narrow mixed-register maintenance use
+the bounded transport. The [ledger](registers/dp83826i.json) remains
 the complete field/access/encoding/reset catalogue. Named addresses and masks in
 [CommandTable.h](../include/DP8382x/CommandTable.h) are checked against it; neither
 a name nor a readable word authorizes a raw write. Unknown reset bits stay unknown.
@@ -28,9 +29,10 @@ uses those routes and displays copied `evidenceSnapshot()` for destructive
 sources. It never refreshes destructive state implicitly. Selectors, CDCR,
 all-reserved entries and procedure-only addresses remain rejected; CDCR's rescal
 follow-up makes it unsuitable for an ordinary dump despite having no RC fields.
-The stable source-implied EEE reads use DEVAD 3 offset 0x0014 and DEVAD 7
-offsets 0x003C and 0x003D. The two destructive D2 tuples below require the
-collector. All five wire offsets retain the physical Q1 gate.
+Stable EEE reads use DEVAD 3 offset 0x0014 and DEVAD 7 offsets 0x003C and
+0x003D. DP83825I and DP83822 also permit reading DEVAD 3 offset 0x0000.
+EEE status and errors require the collector. The five source-implied DP83826
+offsets still need Q1 physical verification.
 
 `acquireEvidence(mask, output, budget)` is an explicit consuming operation. The
 mask selects from fifteen common sources, plus `REGISTER_12` on DP83825I.
@@ -72,8 +74,8 @@ success. On error use the cached snapshot and its per-source validity/staleness;
 `lastRequested` identifies the acquisition, not which sources succeeded.
 
 Each source retains the latest exact word, sample count and unions of observed
-ones and zeros. The zero union preserves latched-low history. Stage 20 adds sourced
-event unions/coalescing and explicit sample-count overflow. FCSCR contributes
+ones and zeros. The zero union preserves latched-low history. The collector records
+coalesced event unions and explicit sample-count overflow. FCSCR contributes
 its low byte to `sampledSum`. On DP83822, RECR and the EEE wake-error word
 also have full-width sums. Hardware saturation, host overflow and history loss
 have separate flags. The
@@ -147,12 +149,12 @@ prerequisites and gates; no generic access is granted by their presence in the m
 latest acquisition or admitted mixed-update outcome, not per-sample validity;
 a comparison-only WoL exit leaves it unchanged. Consult each sample explicitly.
 
-Prompt 16 applies the persistent HARD quiet floor to every frame, including raw
+The persistent HARD quiet floor applies to every frame, including raw
 reads, the collector and later operations. A timed call can sample the clock to
 reject or expire the floor before MDIO. Cached access remains clock-silent; the
 shared owner must also exclude other PHY addresses. See [initialization](initialization.md).
 
-Stage 17's [typed exchange](negotiation.md) is another consumer of this collector.
+The [typed exchange](negotiation.md) is another consumer of this collector.
 It retains ANER events immediately and associates base/next payload validity
 separately. Public ANER acquisition is excluded during an owning exchange so it
 cannot steal a protocol event. Other admitted raw reads remain serialized.
@@ -166,16 +168,17 @@ never replayed into writes: capture uses a literal command plus owned IPG.
 Public acquisition cannot interleave those sources with an executing BIST
 operation; cached evidence remains available. See [BIST](bist.md).
 
-Stage 29 adds `EEE_STATUS` and `EEE_ERRORS` to the same collector. Their MMD 3
+The same collector handles `EEE_STATUS` and `EEE_ERRORS`. Their MMD 3
 namespace is distinct from vendor aliases; safe dumps must not consume them.
 See [EEE acquisition](eee.md) for current/latched/RC interpretation, retained
 partial words, possible history loss and source-implied Q1 qualification.
 
-Stage 31 uses the same RXFCFG1 W0C composer for typed [WoL procedures](wake-on-lan.md)
-and raw maintenance. Every control write harvests RXFS/MISR2 first. Raw changes
-withdraw typed trust; unchanged stable settings skip writes, explicit acknowledgement
-does not. The bit 6 name remains no permission for custom pattern matching.
-
+Typed [WoL procedures](wake-on-lan.md) and admitted raw maintenance share
+the RXFCFG1 composer. On DP83826 grades and DP83825I, bit 11 acknowledges
+with zero. On [DP83822](wake-on-lan.md#dp83822i-h-if-and-hf), the typed
+procedure acknowledges with one. Every control write harvests RXFS/MISR2 first. Raw changes withdraw
+typed trust. An unchanged raw maintenance request skips the write unless it
+explicitly acknowledges an event. Bit 6 does not authorize pattern matching.
 
 [Pin profiles](led-gpio.md) reuse the stable-field transaction path and exclude
 reserved LEDCFG2 fields and PHYCR[5]. Raw/external mutations withdraw pin proof;
@@ -185,7 +188,7 @@ capture/clear command affects the PRBS_ERROR indication; an ordinary BICSR1 read
 is not that command. No LED-owned destructive reader is introduced.
 
 
-Stage 33 [interface updates](interface-clock.md) route both RCSR RMW reads and
+[Interface updates](interface-clock.md) route both RCSR RMW reads and
 masked readback through the single collector. RC[3:2] are retained before a later
 error and written as zero, while reserved bit 6 remains preserved. A timeout after
 a possibly consuming read records history loss. Raw samples never become decoded

@@ -164,12 +164,12 @@ in 8.3.14.2. Digital's full companion sequence comes from 8.3.14.4. The selected
 SNLA423A scripts on pages 18/20 add restart to reverse/analog; no extra restart
 is imposed on MII/PCS. Table 8-40's reverse selector wins over the note's reserved
 bit example. Analog `030B=3380` remains unadopted because its field is outside
-the documented range. Lack of later BIST lock will be inconclusive, not grounds
-to invent a gain value. The `loopback_recipe` conflict and Q8 remain open for
+the documented range. A missing BIST lock remains inconclusive and cannot
+justify a different gain value. The `loopback_recipe` conflict and Q8 remain open for
 exact-part clarification or measured traces. Source/host coverage proves no
 termination, MAC, peer, packet delivery or electrical quality.
 
-Stage 24 now composes BIST with these same digital/analog/external paths; other
-BIST interactions remain source-gated. Its owning stop additionally disables and
+BIST uses these same digital, analog and external paths. Other BIST
+interactions remain source-gated. Its owning stop additionally disables and
 checks generator activity and restores saved packet/IPG. Plain stopLoopback
 cannot bypass that owner. See [BIST sessions](bist.md).

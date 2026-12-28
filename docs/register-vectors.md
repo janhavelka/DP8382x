@@ -5,9 +5,8 @@ the independent reviewer read the ledger. They are not generated from ledger
 values or vendor macros. See [the original PDF](reference/source/TI-DP83826I-E-SNLS647I.pdf)
 and [source review](reference/analysis/dp83826i-core.md). The executing
 [unit suite](../test/test_ledger.py) compares research records with independent
-literals and checks malformed records. It is not a fake driver implementation,
-transport test or hardware result. Future driver tests must reuse these oracles
-against real executing behavior and inject failures at every frame boundary.
+literals and checks malformed records. For executing behavior and fault injection see the
+[host driver suites](../test/README.md). Neither suite measures hardware.
 
 Run the ledger suites with `python -B -m unittest discover -s test -p "test*ledger.py" -v`.
 The primary-part CLI cases run the verifier on temporary ledger files. Each
@@ -87,13 +86,13 @@ Hold one transaction lock over all four frames. The value decomposes into MDI
 termination 4, MDI enable 1, MDIX termination 4, MDIX enable 1 under masks
 `F000/0800/0780/0040`. Table 8-81 marks all four fields **R/W**, so their combined
 writable mask is `0xFFC0`; no access exception is needed. Inject failure before and after
-each accepted frame in the future driver suite. No later phase may execute after
+each accepted frame in driver tests. No later phase may execute after
 a failed selector. A failed final write retains possible target effects. Repeat
 all selection phases on the next explicitly admitted transaction.
 
 ## Atomic stable MMD modification
 
-Prompt 12's independent original-PDF review of 8.3.11.1/.4/.5 and table 8-42
+Independent review of 8.3.11.1/.4/.5 and table 8-42
 derives five physical frames: `W0D=001F`, `W0E=0018`, `W0D=401F`, `R0E`, `W0E`.
 The selected nonincrementing data address persists under one controller lock.
 No second control/address setup is needed inside this transaction; every next
@@ -169,7 +168,7 @@ pause/asymmetric fields; columns are partner fields.
 Forced, half-duplex, incomplete or stale AN does not have a negotiated-pause
 result; do not replace invalidity with a claimed successful zero resolution.
 
-## Prompt 19 link observation vectors
+## Link observation vectors
 
 Independent original-source review: SNLS647I tables 8-19/20/23/24/25/29/34/43 and
 IEEE Table 28B-3, recorded in the [review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/19-source-review.md).
@@ -210,10 +209,10 @@ bound, not the completion upper bound; unchanged cached reads consume nothing.
 
 ## Read effects and failure vectors
 
-### Prompt 20 event and counter vectors
+### Event and counter vectors
 
 Independently reviewed original SNLS647I tables 8-33/34/36..39/41/44/91 are
-identified in the [stage 20 review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-source-review.md).
+identified in the [event and counter review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/20-source-review.md).
 The literal default trace is `R(10), R(0F), R(12), R(13), R(14), R(15)` in one
 six-frame transaction. No source is read again to prove an empty interrupt bank.
 
@@ -266,7 +265,7 @@ partition tests, which cannot detect a wrong access label. Timing vectors also
 preserve the two reset-only nominal signaling/clock intervals without inventing
 power-up applicability or an unstated reset edge.
 
-## Prompt-4 independent diagnostic vectors
+## Independent diagnostic vectors
 
 These literals were derived from the original SNLS647I tables and reviewed
 separately from the integrated JSON. The executing research suite is
@@ -322,14 +321,14 @@ table locations, complete access/reset partitions and conflicts.
   intervals run from the qualifying failure to link-loss indication and do not
   specify host polling latency.
 
-Future driver tests must inject failure and cancellation at each admitted
+Driver tests must inject failure and cancellation at each admitted
 transaction, including the capture write before its read, and preserve primary
 versus cleanup outcomes. Test finite timeout and frozen-clock work limits,
 unavailable fixtures, wrong speed/interface, stale done, counter wrap, missing
-checker lock and incomplete restoration. These are planned acceptance vectors;
-the present tests validate research structure and independently sourced literals.
+checker lock and incomplete restoration. Ledger tests cover the research
+structure and independently sourced literals.
 
-## Prompt 5 independent power, wake and interface vectors
+## Independent power, wake and interface vectors
 
 The [power review](reference/analysis/dp83826i-power.md) and
 [pin review](reference/analysis/dp83826i-pins.md) derive these literals
@@ -414,7 +413,7 @@ expected values from the JSON. These are research tests, not executing PHY code.
   `0x0013` is SNLA266B's repeated-one example. Preserve bits 15:5. Stop/reset
   must precede profile restore.
 
-Future host acceptance must reject unsupported pin/mode/code combinations with
+Host tests must reject unsupported pin/mode/code combinations with
 zero I/O, preserve each accepted or uncertain multiword prefix, retain consumed
 events, and test every primary/cleanup failure and cancellation boundary.
 Freeze the fake clock to prove count bounds independently of elapsed time.
@@ -472,12 +471,11 @@ metres or good cable. This derives only transmit-A; raw B/cross capture is separ
 The note's MATLAB indexing, undefined temporary and 5.2/5.35 discrepancy are not
 copied as implementation. Q7 fixtures must compare recipes and physical distance.
 
-## Stage 15 independent initialization regressions
+## Independent initialization regressions
 
 Original SNLS647I table 8-19 (pp54–55), 8.3.13 (p40), table 8-81 (p86) and
-8-87/88 (pp89–90) were independently reopened for prompt 15. These literal
-expectations originated in `test/operations.cpp`, not generated from driver masks;
-stage 16 adds the PHYRCR precheck described below:
+8-87/88 (pp89–90) supply the independent literals checked in
+[operations.cpp](../test/operations.cpp).
 
 - PCS command is exactly `W(00,8000)` after a separate BMCR check. Completion
   requires a later `R(00)` with bit `8000` clear. Sticky `8000` ends by caller
@@ -488,9 +486,10 @@ stage 16 adds the PHYRCR precheck described below:
   word `4000+0800+0200+0040=4A40`. Readback `4A7F` passes; `8400` and `4A00` fail.
 - Capture uses complete vendor reads of `0467` and `0468`, retaining both raw
   words without interpreting BASIC mode through ENHANCED strap labels.
-- NONE with no active reset takes `2+4+4+1+4+4=19` frames. PCS clear on its first
-  completion observation adds command/read and renewed ID/straps:
-  `2+4+4+1+1+1+2+4+4+4+4=31` frames. Selector failure cannot imply target effect.
+- With no owned profile or active reset, NONE takes `2+4+4+1+1+4+4=20`
+  frames including the BMCR and PHYRCR prechecks. PCS clear on its first
+  completion observation adds command/read and renewed ID/straps, for
+  `20+1+1+2+4+4=32` frames. Selector failure cannot imply target effect.
 
 Independent OP-6 policy arithmetic is separate from silicon facts. With fixed
 50 us, per-frame 100 us, lag 10000 us and poll interval 1000 us, one-frame bound
@@ -502,16 +501,16 @@ sample to prove reset look-ahead is rechecked at actual submission.
 
 No arithmetic vector establishes controller timing or physical reset domains.
 The source/implementation review and qualification limits are in the
-[stage report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/15-initialize-pcs-reset.md).
+[initialization report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/15-initialize-pcs-reset.md).
 
-## Stage 16 independent reset vectors
+## Independent reset vectors
 
 Original SNLS647I table 8-48 (p73) independently gives HARD `W(1F,8000)` and
 RESTART `W(1F,4000)`, reserved 13:0 neutral zero. Read `1F`, never address 8000;
 requested bit clear with the other command set is not readiness. C22 address 8000
-still rejects before callbacks. Full current no-wait traces are NONE20 and
-PCS/HARD/RESTART 32 frames: stage 16 adds one PHYRCR precheck to stage 15's historical
-19/31 counts above. `test/reset.cpp` compares actual literals and all failure positions.
+still rejects before callbacks. With no owned profile, HARD and RESTART each
+take the same 32 frames as PCS when the first completion poll succeeds.
+[reset.cpp](../test/reset.cpp) compares actual literals and all failure positions.
 
 For fixed 50us/frame 100us/lag 10000us with requested polling 1000us, HARD OP-6
 reservation is `40000+150+2000+150=42300us`; equality rejects, one us more admits.
@@ -525,7 +524,7 @@ A success receipt missing its command frame retains possible reset and the quiet
 floor. A valid zero-attempt BUSY/error remains effect-free. These are transport
 contract regressions, not physical reset measurements. Q5 remains NOT RUN.
 
-## Stage 17 independent negotiation and page vectors
+## Independent negotiation and page vectors
 
 Original SNLS647I tables 8-19/23 independently map the four API choices to
 wire 0020/0040/0080/0100. Selector is always 0001. For 100/full alone the four
@@ -558,7 +557,7 @@ controller tests prove software traces, not physical Clause 28 handshake or wire
 timing. [The source review](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/17-source-review.md) records
 original evidence and Q10 qualification boundaries.
 
-## Stage 18 independent forced/crossover vectors
+## Independent forced/crossover vectors
 
 Original SNLS647I tables 8-19/28/29/30/43 yield forced BMCR owned 3100 values
 0000/0100/2000/2100 for 10 half/10 full/100 half/100 full. Preserve 4CFF, neutralize
@@ -588,7 +587,7 @@ additional owned controls increase the two-page trace from 23 to 39 frames and t
 duplicate-page trace from 25 to 41. Physical robust-manual/mirror interaction and
 partner compatibility remain Q11 NOT RUN; loopback restore tests execute at 23.
 
-## Executing loopback vectors (stage 23)
+## Executing loopback vectors
 
 Independent SNLS647I 8.3.14/table 8-19/table 8-40 vectors: BISCR low 5 is 01 PCS
 input 10, 02 PCS output, 04 digital 100, 08 analog, 10 reverse (hex). MII combines
@@ -616,7 +615,7 @@ frame/release/cancel boundary. It checks manual MDIX and robust/mirror profile
 restoration, FIFO variants, physical-effect uncertainty and separate results.
 These are host protocol vectors; Q8/Q5/Q11 measured traces remain NOT RUN.
 
-## Executing BIST vectors (stage 24)
+## Executing BIST vectors
 
 SNLS647I tables 8-40/45/46 independently give modes 0000/1000/2000/3000;
 wrap 4000 is separate. IPG 7D means 500 bytes, capture 807D preserves it, and
@@ -628,7 +627,7 @@ read data, never a pending command. Zero/wrap and unproved repeat-latch interval
 remain inconclusive. `test/bist.cpp` uses independent literals for every mode,
 field boundary, indivisible capture, fault and restoration.
 
-## Executing manual cable vectors (prompt 25)
+## Executing manual cable vectors
 
 `test/cable.cpp` independently transcribes SNLA428 table 2-1 and SNLS647I
 tables 8-54/56..60, rather than deriving expectations from production arrays.
@@ -645,7 +644,7 @@ One-busy/one-done fixtures prove 426 frames/128 callbacks for all six rows,
 Failure injection covers every frame and cancellation boundary without retries,
 including partial nonconsuming result reads, explicit reread and failed HARD tail.
 
-## Executing autorun vectors (prompt 26)
+## Executing autorun vectors
 
 Independent table 8-28 literals in `test/autorun.cpp` verify old 00A2 ->01A2 on
 enable and old 03F3 ->02F3 on disable; preserve FEFF, compare 0100 only. Policy
@@ -656,7 +655,7 @@ Hardware updates at every read/handoff position never become a generation proof.
 Owned reset replay adds 3 frames/two callbacks last; verify adds one read only.
 No policy ownership adds no frames. These are software bounds, not silicon times.
 
-## Prompt 27 independent interrupt vectors
+## Independent interrupt vectors
 
 Original SNLS647I tables 8-35..37/91 and pin tables, independently checked against
 the original PDF by the source reviewer:
@@ -678,7 +677,7 @@ the original PDF by the source reviewer:
 `test/interrupts.cpp` embeds its own literal fake and assertions, not a lookup of
 production masks. Q9 must independently qualify wire/pin latching and delivery.
 
-## Prompt 28 independent power vectors
+## Independent power vectors
 
 Original SNLS647I p29 section 8.3.6, p55 table 8-19, p65 table 8-35 and p69 table 8-40
 were reviewed independently of production constants. PHYSCR `0108 -> 6108`
@@ -697,7 +696,7 @@ checks independent literal frames, pin assertion during RMW and accepted-write
 failure before separate PCS preparation. No DPD inverse vector is invented.
 
 
-## Prompt 29 independent EEE oracles
+## Independent EEE oracles
 
 Re-derived from original SNLS647I pp26-27 and 35, with the source-implied
 field comparisons identified below. These literals are independent of production
@@ -785,7 +784,7 @@ invented 10Mbps EEE advertisement bit. Current link and prior LPI history also
 remain different evidence. All physical Q1/Q2 checks remain NOT RUN.
 
 
-## Stage 30 independent forced TX LPI vectors
+## Independent forced TX LPI vectors
 
 Derived from original SNLS647I p27 section 8.3.4 and p15 NOM timing column,
 independently of production constants. DEVAD 31, wire 04D1:
@@ -806,7 +805,7 @@ independently of production constants. DEVAD 31, wire 04D1:
 [The LPI guide](lpi.md) owns the software/physical evidence distinction and Q2 plan.
 
 
-## Stage 31 independent Wake-on-LAN literals
+## Independent Wake-on-LAN literals
 
 Original SNLS647I tables 8-90..97 pp91-93 establish these vectors independently
 of production codecs and the ledger. API octet 0 is first transmitted:
@@ -830,7 +829,7 @@ of production codecs and the ledger. API octet 0 is first transmitted:
 qualification; neither fake acknowledgements nor pulse arithmetic prove host wake.
 
 
-## Stage32 independent LED/GPIO literals
+## Independent LED/GPIO literals
 
 SNLS647I detailed tables 8-42/43/49/73..78/85/89, independently reviewed from the
 original PDF, supply the test oracles. `test/pins.cpp` does not derive expectations
@@ -859,7 +858,7 @@ The test models BMSR consumption clearing LINK_LOST and BICSR1 capture/clear
 changing PRBS indication. These are source-effect oracles, not measured LEDs.
 
 
-## Stage 33 independent interface and isolation literals
+## Independent interface and isolation literals
 
 Audit 32-33 adds the independent pin prerequisite R(17): mask 0020 must be 0020
 for declared RMII or 0000 for MII before an LED2/3 profile can mutate. GPIO3's
@@ -889,7 +888,7 @@ Original SNLS647I tables 8-19/28/29/35/41/73/84 supply these independent vectors
   read-only pass 19/9. MMD RMW is five indivisible frames then four-frame readback.
   RC values 0000/000C stay raw history and do not establish a fault count.
 
-## Stage 34 independently transcribed quality vectors
+## Independently transcribed quality vectors
 
 Original SNLS647I tables 8-28/29/30/35/44/51/52/53/72 give these
 independent literals, checked by `test/quality.cpp` without production masks:
@@ -909,7 +908,7 @@ Physical maxima 10us modes 1-4/11us mode 5 require footnote 5's energy/RX condit
 for modes 2/3/5 and the source recipe. Override codes are explicit raw settings,
 not a closed `fld_threshold_recipe` gate or measured latency.
 
-## Stage 35 independent electrical literals
+## Independent electrical literals
 
 Original SNLS647I tables 8-19/47/48/50/73/76/79..83/86 and SNLA266B
 tables 5-1/2/4/5 independently establish these vectors:

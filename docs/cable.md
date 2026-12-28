@@ -322,11 +322,12 @@ application traffic quiesced under the same maintenance owner.
 Every shared initialization replays an explicitly owned flag, including disabled
 intent, after persistent profile and temporary diagnostic saved-field restoration.
 It adds three frames in two callbacks. Initialization/restoration cannot become
-complete until this final replay/readback succeeds. Unowned policy adds no frames
+complete until this replay/readback succeeds. Unowned policy adds no frames
 and is never implicitly enabled. `startVerify` and ordinary `startConfigure`
 check owned policy with one additional read, without rewriting it. Reset/raw
 invalidation keeps desired intent while staling observed/trusted evidence; rebind
-or end discards local ownership. Future power operations extend this same replay.
+or end discards local ownership. An owned [power policy](power.md) follows autorun in
+the [restoration order](initialization.md#owned-feature-replay).
 
 Failed/late policy mutation retains possible effects and the OP-9 cleanup barrier.
 Cancellation performs no cleanup I/O. Take the frozen result, then explicitly

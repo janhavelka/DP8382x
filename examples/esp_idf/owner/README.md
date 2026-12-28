@@ -80,7 +80,10 @@ Both the board gate and `CONFIG_DP8382X_ENABLE_TEST_FRAME` default off. With
 both enabled for a dedicated fixture, `application send` queues one 60-byte frame, using the
 actual MAC source and destination `02:00:00:00:00:2A`. The single owner task
 submits it at most once. `application status` displays application drops, DMA acceptance,
-backpressure, cached link-down and the first and latest SDK transmit errors.
+backpressure, cached link-down, the first SDK transmit error (`txfirst`) and
+the latest SDK transmit result (`txsdk`). Check `txattempted` before using
+the result. A later successful transmit sets `txsdk` to zero and preserves
+`txfirst`.
 If transmit returns cached link-down, the application reports that the
 framework must restart and withdraws the current generation. Release it and
 wait for any pending PHY result, then stop and request verified restoration

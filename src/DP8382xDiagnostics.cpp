@@ -289,7 +289,6 @@ Status DP8382x::_advanceLoopback(Status status, bool called, const MdioBatch& ba
       _result.failingBatch.effectPossible = _result.failingBatch.effectPossible || uncertain;
     }
     if (completed != 0U && batch.frames[0].kind == FrameKind::READ) {
-      const auto value = receipt.frames[0].value;
       if (_loopStep == LoopStep::READ_BMCR) { _loopSavedBmcr = value; }
       if (_loopStep == LoopStep::READ_BISCR) { _loopSavedBiscr = value; }
       if (_loopStep == LoopStep::READ_PHYSCR) { _loopSavedPhyscr = value; }

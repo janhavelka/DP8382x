@@ -50,8 +50,8 @@ OK alone is success; IN_PROGRESS means admitted work. Preserve signed backend
 detail, static non-null messages and raw invalid reports. Local details never
 overwrite backend errors. Unknown enums reject before callbacks. Messages are
 diagnostic text, never branch keys. CONFIG_MISMATCH uses a separate typed record.
-No unused BOARD_PREREQUISITE, LINK_MODE, FEATURE, TOKEN_EXHAUSTED or RETIRE_REQUIRED
-detail is introduced. A 64-bit object-lifetime token needs no exhaustion branch.
+`UNSUPPORTED` distinguishes an unavailable interface, feature or medium through
+`UnsupportedDetail`.
 
 ## Identity, capabilities and link intent
 
@@ -63,10 +63,11 @@ failed or late batch marks them stale and has no valid capture timestamp.
 Only success publishes a current pair. `observeDp83822Medium` independently
 reads Clause 22 CR2[14] under the same owner after identity acceptance.
 `dp83822MediumSnapshot()` exposes the raw word and its validity and staleness.
-An admitted failure replaces the current observation. Startup checks both
-sources against declared copper and checks interface, address, test straps
-and an explicitly declared RMII clock role. An absent LED_1 attestation
-allows the standalone probe and observations. Initialize requires mode 1 or 4.
+An admitted failure replaces the current observation. Startup checks the
+boot medium against the straps and the live medium against the
+[declared transition](#dp83822if-and-hf-optical-profiles). It checks the
+interface, address, test straps and declared RMII clock role.
+An absent LED_1 attestation allows the standalone probe and observations. Initialize requires mode 1 or 4.
 
 `decodeDp83822Straps(capture, output)` accepts a current pair of valid SOR
 words captured from a known DP83822. It performs no I/O. An incomplete or
@@ -77,20 +78,20 @@ Other fields still report the latched selections. LED_1 modes 2 and 3 also
 select a test mode, but neither latch records that pin. Board evidence is
 required. [Exact-part strap tables](reference/source/TI-DP83822-SNLS505H.pdf)
 
-[Config.h](../include/DP8382x/Config.h) defines shipped variant/interface/link
-values and pure validation. [DP8382x.h](../include/DP8382x/DP8382x.h) now ships
-IdentityAcceptance, DeviceIdentity, Capabilities, readIdentity, identitySnapshot
-and capabilities. The [identity guide](identity.md) documents current acquisition,
-partial evidence, negative-evidence maintenance admission and invalidation.
-These declarations are maintained in the header, not duplicated as future APIs.
+[Config.h](../include/DP8382x/Config.h) defines the variant, interface and link
+settings and their bus-free validation. See [DP8382x.h](../include/DP8382x/DP8382x.h)
+for `DeviceIdentity`, `IdentityAcceptance`, `Capabilities` and their accessors
+`readIdentity`, `identitySnapshot` and `capabilities`. See the [identity guide](identity.md)
+for admission after a failed probe, partial evidence and invalidation.
 
 `isValidVariant` accepts the four DP83826 grades, DP83825I and the four
-DP83822 grades. DP83822 bindings admit the two-word identity probe on a
-declared copper interface. A binding copies the
-declared ordering part and selects its private profile. Other casts and
-`UNKNOWN` reject before callbacks. `isValidPhyAddress` accepts the protocol
-range 0..31. `strapAddressMax(variant, maximum)` returns 7 for either
-original part, 3 for DP83825I and 31 for DP83822. An unknown declaration preserves the output.
+DP83822 grades. A binding copies the declared ordering part and selects its
+private profile. Other casts and `UNKNOWN` reject before callbacks. The
+two-word identity probe also applies to DP83822IF/HF on
+[fiber](#dp83822if-and-hf-optical-profiles).
+`isValidPhyAddress` accepts the protocol range 0..31.
+`strapAddressMax(variant, maximum)` returns 7 for all DP83826 grades,
+3 for DP83825I and 31 for DP83822. An unknown declaration preserves the output.
 
 DP83826I/E source acceptance is explicitly OUI `0x080028`, model `0x11` BASIC or
 `0x13` ENHANCED, revision **1 only**, under a private exact-part accepted-revision lookup. This is the
@@ -110,13 +111,11 @@ unchanged on an unsuccessful higher-level acquisition. Partial raw evidence has
 individual validity; `decodedValid=false`, acceptance UNASSESSED.
 
 Accepted DP83826I/E capabilities are copper, all four 10/100 modes, MII and RMII;
-fiber/gigabit/RGMII are absent. These values describe silicon evidence, not
-implemented feature coverage or a physical qualification. Future feature
-capabilities are added with typed behavior; the feature coverage guide already
-covers every documented family. Interface selection and captured SOR straps
-are distinct: Config declares the MAC wiring; decoded identity does not prove
-the strapped interface. Raw strap words and reset provenance belong to the
-initialization result when implemented, never a guessed identity field.
+fiber/gigabit/RGMII are absent. These values describe silicon capabilities.
+See [feature coverage](feature-coverage.md) for implementation and qualification.
+`Config` declares the MAC wiring. Decoded identity cannot prove the strapped
+interface. The [initialization result](initialization.md) retains raw strap
+evidence and reset provenance separately.
 
 `validateLinkSettings` checks every enum (including inactive fields), mask and
 cross-field condition without transport. It returns `INVALID_PARAM/ENUM_VALUE`
@@ -143,8 +142,9 @@ as does either declaration on fiber. Core and native configuration use this over
 is an owner opt-in with no partner-evidence preflight; forced 10 plus extension
 rejects. No Config Boolean proves the partner. Next-page NP=1 belongs only to one admitted exchange epoch; it is not a persistent Advertisement field. Source-gated operations reject before mutation.
 On DP83826 I/E and AI/AE, startInitialize writes and verifies VOD_CFG3=0x4A40
-for every ResetKind, including NONE. DP83825I uses its default functional mode
-and verifies SOR1[3] and RCSR[7] against the declared RMII clock role.
+for each admitted reset kind, including NONE. DP83825I verifies SOR1[3]
+and RCSR[7] against the declared RMII clock role. See
+[functional mode selection](#dp83825i-functional-mode-and-feature-ownership).
 
 ## Borrowed transport and direct-call budgets
 
@@ -304,8 +304,7 @@ validity flags, threshold, transport totals, chip counters, desired settings,
 trust, collector history and pending results. No I/O, clock read or recovery.
 Successful replacement binding/local end starts a new binding's local evidence
 after required result delivery and barrier disposition; it is not this statistics reset.
-Prompt 21 implements these health methods over prompt 11 transport accounting;
-see [passive health](health.md) for the executing classification and lifecycle table.
+See [passive health](health.md) for the executing classification and lifecycle table.
 
 Cached accessors return value copies without callbacks (including clock), I/O,
 polling, acknowledgement or retry. Age is computed externally from a timestamp
@@ -339,8 +338,8 @@ external change or mismatch invalidated that comparison. Observed fields are
 not desired fields merely because equal. Partial words belong in retained
 procedure evidence; do not assemble a new observed tuple from mixed epochs.
 Desired intent survives invalidation and temporary diagnostics; raw writes never
-silently update it. Later feature stages extend typed snapshots/owned fields
-alongside behavior, rather than claiming this link tuple covers all chip state.
+silently update it. Other features retain their own typed snapshots
+and owned fields.
 
 `observed` is a decoded canonical **active-policy** view. Inactive forced members
 in AN mode and the canonical inactive advertisement in forced mode make no
@@ -386,15 +385,18 @@ bind validates a temporary Config before replacing state and calls neither clock
 nor transport. Invalid enum/address/transport/threshold/interface declarations
 leave the old binding intact. Null context is legal. bind establishes no identity,
 readiness or hardware configuration; end is local and idempotent while unbound.
-OP-12 governs both once operations exist. The lifetime token counter survives both.
+OP-12 governs both. The lifetime token counter survives both.
 
 Direct methods terminate synchronously and never return IN_PROGRESS. Width and
-policy checks occur before callbacks. Plain raw reads may run before initialization;
-the existing LEDCR maintenance subset additionally permits pre-initialization
-writes under exact-part/address/electrical owner admission. Stage 13 adds explicit
-destructive acquisition and narrow mixed-register maintenance consumers through
-the single collector. It does not expose unrestricted reset, session or raw
-destructive access. Other typed features acquire their admission with their code.
+policy checks occur before callbacks. DP83822 requires valid board evidence
+and initialization for raw Clause 22 and MMD reads. Its identity, strap and
+medium probes have separate entry points. Use typed procedures on DP83822
+for changes, including BMCR, IRQ and wake controls. Other parts admit safe
+raw reads before initialization. DP83826I/E also admit the LEDCR maintenance
+subset under exact-part, address and electrical owner checks.
+Explicit destructive
+acquisition and narrow mixed-register maintenance use the single collector.
+Raw access excludes resets, session commands and destructive reads.
 Ordinary outputs remain unchanged on failure. OP-14 defines operation interleaving.
 
 Selectors REGCR/ADDAR, holes, reserved-only words, procedure-only words and CDCR
@@ -413,7 +415,7 @@ changing desired intent. The immediate transport receipt is replaced by the next
 batch; collector and operation evidence have independent retention. No hidden
 retry, selector cleanup, scan or reset repairs a failed call.
 
-The stage 13 maintenance routes are acquireEvidence(sourceMask, output, budget),
+The maintenance routes are acquireEvidence(sourceMask, output, budget),
 evidenceSnapshot(), modifyInterruptEnables(register, mask, value, budget) and
 modifyWakeControl(mask, value, acknowledge, budget), with exact declarations owned
 by the shipped header. Acquisition accepts the common `ALL_EVIDENCE` sources
@@ -426,8 +428,8 @@ bit 6 and writes zero to bit 11 only for explicit acknowledgement.
 Both maintenance routes require the owner's exact-part/address and safe-use
 admission even before typed initialization; raw access remains restricted.
 
-Stage 20 ships `collectEvents(CounterSnapshot&, const IoBudget&)`, passive
-`counterSnapshot()` and bus-silent `clearEvidence()`. Public headers own the
+Use `collectEvents(CounterSnapshot&, const IoBudget&)` for acquisition.
+`counterSnapshot()` and `clearEvidence()` perform no I/O. Public headers own the
 value declarations; the [event/counter guide](event-counters.md) owns their
 partial-history and reset/discard contract. Collection reuses `acquireEvidence`
 for one PHYSTS/FLDS/MISR1/MISR2/FCSCR/RECR batch. Ordinary output is unchanged
@@ -510,7 +512,7 @@ the portable query to invent one or label valid link-down a failure.
 The single [feature coverage matrix](feature-coverage.md) owns feature/procedure
 IDs, implementation owners, field-to-command routes, tests and physical cases.
 Its field groups distinguish reads, collector acquisitions, commands and
-source-gated requests for the same register. Stage 13's policy
+source-gated requests for the same register. The [access policy](side-effect-access.md)
 table classifies every ledger address; masks and legal encodings remain sourced
 and mechanically checked, with destructive status owned by one collector.
 
@@ -519,17 +521,19 @@ and mechanically checked, with destructive status owned by one collector.
 [DP8382x.h](../include/DP8382x/DP8382x.h) owns the shipped operation declarations:
 OperationToken, OperationKind/State/Phase, ResetKind, OperationBudget,
 InitializeOptions, StrapEvidence, ConfigurationMismatch, BatchSummary,
-OperationResult and OperationSnapshot. Stage 15 implements startInitialize,
-pollOperation, takeResult, cancel, abandonCleanup, invalidateDeviceState,
-operationSnapshot and isInitialized. See the [initialization guide](initialization.md)
-and compiling [owner example](../examples/portable/Initialize.h).
+OperationResult and OperationSnapshot. See the [initialization guide](initialization.md)
+and [owner example](../examples/portable/Initialize.h) for `startInitialize`,
+`pollOperation`, `takeResult`, `cancel`, `abandonCleanup`,
+`invalidateDeviceState`, `operationSnapshot` and `isInitialized`.
 
-INITIALIZE with NONE/PCS/HARD/RESTART and the retained
-busQuietUntilUs/busQuietValid floor are implemented through stage 16. Stage 17
-implements CONFIGURE and SettingsSnapshot for negotiated ANAR/BMCR plus mandatory
-VOD; stage 18 adds forced modes and all owned CR1/PHYCR/CR3/CR2 controls.
-Stage 22 implements VERIFY in the same slot and OperationBudget. EXTERNAL_POWER_ON
-remains a local invalidation attestation, not a hard-reset operation. See
+INITIALIZE accepts NONE, PCS, HARD or RESTART subject to part and mode
+restrictions. DP83825I and DP83822 also support EEE_PCS. HARD establishes a
+retained `busQuietUntilUs` floor when `busQuietValid` is set. CONFIGURE and
+VERIFY share the operation slot and `OperationBudget` with initialization.
+On DP83826 grades, `SettingsSnapshot` tracks the negotiated or forced profile.
+This includes the applicable ANAR and BMCR fields and the owned CR1, PHYCR,
+CR3 and CR2 controls. VERIFY also checks mandatory VOD.
+`EXTERNAL_POWER_ON` records local invalidation without issuing a reset. See
 [reconciliation](reconciliation.md) for the exact finite read plan, retained
 mismatch semantics and explicit initialization replay. No separate reset/recover
 alias or automatic escalation exists.
@@ -694,13 +698,16 @@ retains normalized release evidence independently of the operation status.
   successful `bind` resets local knowledge, including `temporaryMayBeActive`; the owner carries any known hardware state across it. `end`
   and a replacing `bind` discard the local hard-reset floor. The shared owner holds all PHYs through the captured deadline.
   If the anchor failed, resuming requires trusted external timing or disposition. Both lifecycle calls are local.
-- **OP-13 Initialized.** Successful completion of initialization sets it. Admission returns IN_PROGRESS. It clears when a PCS or HARD reset is attempted or possibly applied,
-  or independently observed active, even if that read's release or timing later fails,
-  when `invalidateDeviceState` runs, or on abandon. `startInitialize({NONE})` on an initialized object leaves it set unless identity or
-  verification fails, or a mandatory-initialization write is possibly applied and unverified, so link polling continues through a
-  reapply. On original DP83826 the RESTART command retains registers (table 8-48). Later
-  restoration steps can withdraw readiness. DP83822 also withdraws readiness on RESTART. An owning stop that
-  completes the full identity, mandatory and replay procedure sets it.
+- **OP-13 Initialized.** Admission returns IN_PROGRESS. Successful initialization
+  sets the flag. An attempted, possibly applied or independently observed active
+  PCS, EEE_PCS or HARD reset clears it, including on a later release or timing
+  failure. Invalidation and abandonment also clear it. On DP83826, RESTART
+  alone preserves initialization, but later replay steps can withdraw it.
+  RESTART clears initialization on DP83825I and DP83822.
+  See [reset effects](initialization.md#reset-evidence-by-device).
+  A NONE reapply preserves prior initialization until identity or verification
+  fails or a mandatory write may have taken effect without verification.
+  An owning stop that completes identity, mandatory setup and replay sets it.
   On DP83826 a delivered VOD_CFG3 contradiction also clears initialization,
   even on release or deadline failure. After an interrupted override the
   independent sample must contradict both possible values. The [analog
@@ -781,7 +788,8 @@ If the owner stops polling no core work runs or wall-clock completion is promise
 
 ### Readiness and source-specific procedure anchors
 
-Board ownership covers RESET_N, supplies and clocks. SNLS647I 7.6 and 8.3.11
+The following timing figures apply to DP83826I/E. See [initialization](initialization.md)
+for other parts. The board owns RESET_N, supplies and clocks. SNLS647I 7.6 and 8.3.11
 require at least 25 us assertion without debounce capacitors, at least 2 ms
 shared-SMI silence after actual reset release, and at least 50 ms after both
 supplies reach their final level. The latter readiness figures are MAX table
@@ -798,7 +806,7 @@ state and waits out an already active reset, then issues the selected whole-word
 command once: BMCR=0x8000 for PCS, PHYRCR=0x8000 for HARD or 0x4000 for RESTART.
 Never compose reset commands from sampled command bits or poll address 0x8000.
 After identity/readiness, DP83826 I/E and AI/AE write and verify
-VOD_CFG3=0x4A40 for every ResetKind. DP83825I skips this recipe. Unknown identity forbids configuration writes.
+VOD_CFG3=0x4A40 for every ResetKind. DP83825I and DP83822 skip this recipe. Unknown identity forbids configuration writes.
 The best reading permits hard reset to resample eligible straps, but software-reset
 wording remains arguable: retain `hard_reset_straps` and Q5, NOT RUN. ENHANCED
 Strap1/6 are not re-latched by reset; no POR-only BASIC restriction is inferred.
@@ -826,8 +834,8 @@ Shared procedures use this finite order, never recursive public starts:
    event enables. Verify stable owned state and required protocol completion.
 6. Publish initialized/restored evidence. Observe live link separately.
 
-startInitialize can succeed unplugged and replays valid existing desired settings
-as their owning features ship; it invents no default profile. NONE replays without
+`startInitialize` can succeed unplugged and replays valid desired settings
+without inventing a default profile. NONE replays without
 reset; PCS/HARD/RESTART select their primitives plus mandatory initialization and
 replay. startVerify requires initialized, checks identity/stable owned bits without
 semantic writes, and never clears an opaque-state cleanup barrier. Temporary
@@ -947,80 +955,18 @@ deliver the result; if cleanupOwed remains, separately admit restoration, or
 establish external disposition and abandon before end. Synthetic timing tests
 are software evidence and do not qualify ESP-IDF or physical timings.
 
-### Implemented negotiated operation and page contract (stage 17)
+## Feature contracts
 
-See [Negotiation and page exchange](negotiation.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
+See the [public API](../include/DP8382x/DP8382x.h) for individual call
+contracts. The guides below give admission conditions, effects, output
+validity, bounds and source restrictions for each procedure.
 
-### Complete coupled profiles (stage 18)
-
-See [Coupled AN and forced profiles](forced-settings.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-### Shipped loopback sessions (stage 23)
-
-See [Loopback sessions](loopback.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-### Shipped BIST sessions (stage 24)
-
-See [BIST sessions](bist.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-### Shipped manual cable capture (stage 25)
-
-See [Manual cable capture](cable.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-### Shipped cable autorun (stage 26)
-
-See [Cable autorun](cable.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Prompt 27 interrupt policy, stimulus and service
-
-See [Interrupt ownership and service](interrupts.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Stage 28 power ownership
-
-See [Power policy and observations](power.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Implemented EEE policy (stage 29)
-
-See [EEE initialization and status](eee.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Stage 30 shipped forced TX LPI
-
-See [Forced TX LPI](lpi.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Stage 31 shipped Wake-on-LAN
-
-See [Wake-on-LAN](wake-on-lan.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Stage 32 shipped LED/GPIO profiles
-
-See [LED/GPIO profiles](led-gpio.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Stage 33 shipped clock/interface profile
-
-See [Clock/interface profiles](interface-clock.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Quality and hardware link-loss ownership (stage 34)
-
-See [Quality and hardware link-loss controls](quality.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
-
-## Stage 35 electrical and compliance contracts
-
-See [Electrical/compliance/calibration procedures](electrical.md) and the shipped header Doxygen for the
-feature-specific admission, effects, output validity, bounds and source gates.
+- [Negotiation and page exchange](negotiation.md), [forced profiles](forced-settings.md)
+  and [fiber](#dp83822if-and-hf-optical-profiles)
+- [Loopback](loopback.md), [BIST](bist.md) and [manual cable capture and autorun](cable.md)
+- [Interrupts](interrupts.md), [LED/GPIO](led-gpio.md) and [interface clocks](interface-clock.md)
+- [Power](power.md), [EEE](eee.md), [forced TX LPI](lpi.md) and [Wake-on-LAN](wake-on-lan.md)
+- [Quality and link loss](quality.md) and [electrical controls](electrical.md)
 
 ### A-generation diagnostic effects
 

@@ -13,7 +13,7 @@ operation evidence and separately admitted restoration.
 
 A private part table binds the application declaration to its register map,
 reviewed model and revision set, interface mask and forced crossover policy.
-I and E use one transaction owner, register policy and initialization sequence.
+DP83826I and DP83826E use one transaction owner, register policy and initialization sequence.
 The shared model words preserve the board declaration. [Identity](identity.md)
 
 The A-generation profiles require revision 4 and preserve the declaration
@@ -61,8 +61,8 @@ miss count or bound stale UP in wall time. Event repair debt cannot withhold
 the native hardware-stop attempt. Core result delivery remains a separate
 obligation, including after a forbidden raw uninstall closes normal admission.
 
-The first board advertises 100 Mbit/s full duplex, but the reusable driver supports
-all source-qualified 10/100 modes. Configured policy, resolved link and application
+Both native examples initially advertise 100 Mbit/s full duplex. The driver
+supports other modes according to the selected part and medium. Configured policy, resolved link and application
 readiness are separate. The [link guide](link-observation.md#meaning-and-validity)
 specifies forced mode evidence per part and the raw optical observations.
 
@@ -108,13 +108,13 @@ application-established external disposition and never claims restoration.
 The native target is unmodified ESP-IDF v6.1.1 at
 `051e4c4eb20346e043cdd47bc388fde75ff8af63`. Use an owned esp_eth_phy_t wrapper
 without the generic IEEE base. Board reset/readiness precedes install, install
-callbacks are local, and typed core initialization follows MAC setup. SDK-called
-mutators complete one no-wait terminal batch or reject in favor of the typed route.
+callbacks are local, and typed core initialization follows MAC setup. Framework mode
+controls acknowledge verified settings, run a single AN restart batch or reject.
 Raw mediator hooks always reject; approved owner traffic calls actual MAC frames.
 
 The native public lifecycle route fences timer callbacks before final DOWN/MAC
-stop, coordinates STOP delivery/glue and RX ownership, and retains resources on
-unresolved failure until reboot. The SDK's remaining RX handoff race and hidden
+stop and coordinates STOP delivery. Even after successful stop, installed
+resources must be retained until system restart. The SDK's remaining RX handoff race and hidden
 HAL flush errors are documented limits. Source review, executing pinned-driver
 host tests, P4 and S31 link builds and physical concurrency evidence remain separate.
 
@@ -193,7 +193,7 @@ interpretation. Six bounded result rows preserve nondestructive per-word evidenc
 Autorun reuses the manual result reads. Shared initialization restores owned
 autorun policy after saved diagnostic settings. [Cable diagnostics](cable.md)
 
-## Interrupt ownership
+## Interrupts, power and other controls
 
 `src/DP8382xInterrupts.cpp` adds policy/test phases to the existing operation slot
 and one finite deferred service pass. All destructive reads still enter
@@ -208,30 +208,25 @@ same slot, transport and collector. One software power intent is shared
 by every BMCR writer; live pre-reset PLL preparation and final power replay
 extend initialization. There is no second power engine, scheduler or clock owner.
 
-`DP8382xEee.cpp` owns [EEE](eee.md). Its exact recipe is a once-only
-prefix to shared initialization; it never re-enters reset from a replay tail.
-The existing collector gains DEVAD-qualified EEE history, with no second event
-owner. Ordinary profile/VERIFY tails compare EEE stable controls without reset.
+`DP8382xEee.cpp` owns [EEE](eee.md). DP83826 uses a reset-bearing recipe
+before shared replay. DP83825I uses its functional mode and DP83822 has
+a separate copper procedure. The collector retains DEVAD-qualified EEE
+history. Ordinary verification compares stable controls without reset.
 
-
-Forced TX LPI extends the existing EEE source with two direct bounded calls.
-It uses the shared transaction executor and OP-9 temporary barrier while leaving
-the operation slot idle during application dwell; see [LPI ownership](lpi.md).
-No additional job engine, collector or MAC scheduling responsibility is added.
-
+[Forced TX LPI](lpi.md) on DP83826 and DP83825I uses bounded start and
+stop calls. The OP-9 barrier remains active through application dwell.
+On DP83822 the MAC supplies the request through TX_ER.
 
 [Wake-on-LAN](wake-on-lan.md) uses a cohesive source module within the same
 operation-kind/phase dispatch and collector. Its route/control restoration runs
 before IRQ attribution and final power policy. There is no second event owner or
 wake scheduler; physical MAC/application wake belongs to the application.
 
-
 [LED/GPIO profiles](led-gpio.md) use `DP8382xPins.cpp`: one fixed row/phase pass
 serves bounded direct configuration and the existing restoration operation.
 It prepares source/value, clock/mux and final force enable, preserving unowned
 fields. Pin dependencies precede WoL/IRQ replay and final power completion.
 There is no pin registry, independent collector, scheduler or per-pin object.
-
 
 `DP8382xInterface.cpp` owns one interface, clock and compatibility
 pass. The direct call and existing cooperative restoration share its rows; no

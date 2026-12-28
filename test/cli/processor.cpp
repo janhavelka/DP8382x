@@ -211,6 +211,9 @@ void grammar() {
   has(s.bytes, "LEDCR 0x18 or 31:0x18 allows bits 0x0692.");
   s.send("help registers\n");
   has(s.bytes, "Up to 32 policy-checked rows\r\n");
+  s.send("help connection\nhelp recovery\n");
+  has(s.bytes, "[continuous|stoppable]");
+  has(s.bytes, "[none|pcs|hard|restart|eee-pcs]");
 }
 
 void loss() {

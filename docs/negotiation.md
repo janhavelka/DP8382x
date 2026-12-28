@@ -46,9 +46,9 @@ and verifies stable owned fields. Command-clear is not AN-complete. Ordinary
 configuration never enables EEE, WoL or next pages.
 
 `settingsSnapshot()` is bus/clock silent and separates desired intent, complete
-observed settings, staleness, trust and the last verification status. At this
-stage verification covers ANAR, BMCR, CR1/PHYCR/CR3/CR2 and mandatory
-initialization VOD; these are the current owned profile fields.
+observed settings, staleness, trust and the last verification status. For DP83826 grades
+the negotiated profile checks ANAR, BMCR, CR1/PHYCR/CR3/CR2 and mandatory
+VOD. Additional owned settings extend the [verification pass](reconciliation.md).
 An earlier mismatch remains evidence even if a later readback fails. An interrupted
 verification returns that interruption's status and backend detail; CONFIG_MISMATCH
 is terminal only after the complete readback pass. Matching ordinary observations

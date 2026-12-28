@@ -1,4 +1,4 @@
-"""Prompt-4 source oracles and malformed-record coverage, not driver tests."""
+"""Diagnostic register source checks and malformed-record coverage."""
 
 import copy
 import json
@@ -21,7 +21,7 @@ class DiagnosticLedgerTests(LedgerCliCase):
         self.assert_cli(json.dumps(self.data), message, exit_code=1)
 
     def test_diagnostic_rows_cannot_revert_to_pending(self):
-        # Fixed scope independently transcribed from the prompt-4 inventory.
+        # Fixed scope independently transcribed from the diagnostic inventory.
         names = ('FLDS PHYSCR MISR1 MISR2 FCSCR RECR BISCR RCSR 10BTSCR '
                  'BICSR1 BICSR2 CDCR FLD_CFG1 FLD_CFG2 CDSCR CDSCR2 CDSCR3 '
                  'TDR_175 TDR_176 CDSCR4 TDR_178 CDLRR1 CDLRR2 CDLRR3 CDLRR4 '
@@ -242,7 +242,7 @@ class DiagnosticLedgerTests(LedgerCliCase):
     def test_diagnostic_procedures_own_changed_controls(self):
         # Original-table masks applied to the independently reviewed procedure
         # actions. Whole-word digital recipe changes more than the loop selector.
-        # Prompt 23's shared forced-profile override also owns CR2[5]/CR3[6:5];
+        # The shared forced-profile override also owns CR2[5]/CR3[6:5].
         # the common saved-field exit restores PHYSCR[9:8] after reset/replay.
         expected = {
             'configure_fast_drop': {('CR3', 0x040F), ('FLD_CFG1', 0xFFF0), ('FLD_CFG2', 0x003F)},

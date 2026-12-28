@@ -37,10 +37,9 @@ and IRQ functions cannot share one LED mux. An owned wake IRQ prevents later
 interrupt settings from disabling its delivery. EEE's clock recipe conflicts
 with direct LED1 wake routing; LED2 retains its own source-backed admission.
 The narrow route fields are restored in the same WoL procedure, including mux 4
-when the selected IRQ owner uses an LED. General pin/clock control remains a
-later stage. The selected route is the path this procedure verifies, not a promise
-that other pre-existing pin functions are disconnected; their disposition remains
-with the pin owner. Disabling detection retains the selected route requirement,
+when the selected IRQ owner uses an LED. The [pin](led-gpio.md) and [clock](interface-clock.md) owners
+manage other pin functions. Verifying the selected route does not establish
+whether other pin functions are disconnected. Disabling detection retains the selected route requirement,
 so conflicting IRQ or EEE requests still reject before changing desired intent.
 Select STATUS_ONLY explicitly to release that requirement; this does not rewrite
 the old pin mux. Shared WoL reset replay also restores a separately owned IRQ

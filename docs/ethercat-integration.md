@@ -1,8 +1,9 @@
 # Application ownership on ESP32-P4 and ESP32-S31
 
-The application requests autonegotiation advertising only 100BASE-TX full
-duplex. The framework timer collects link observations. An application task
-decides whether a session may use the port. Its admission decision runs under
+The [raw-frame owner](../examples/esp_idf/owner/README.md) advertises only
+100BASE-TX full duplex during autonegotiation. The framework timer collects
+link observations. An application task decides whether a session may use
+the port. Its admission decision runs under
 the native PHY gate through `withAdmissionEvidence`, which supplies the link
 sample, settings, health and MAC publication state from the same critical
 section. Keep that callback short and synchronous. Log or notify application
@@ -33,15 +34,18 @@ a detection deadline for this RMII application. Board power, straps, clock and
 link transitions need an identified fixture. Master scheduling, servo control
 and machine safety belong to the application.
 
-A cable disconnect withdraws the existing session. After reconnect, validate
-the required link profile and application recovery before admitting a new
-session on the same installed Ethernet driver. The EtherCAT master checks
+The owner withdraws the session when it observes a disconnect. The example
+sets a 1,000 ms PHY poll period and targets a 100 ms interval between owner
+checks of cached evidence. These intervals give no upper bound on physical
+disconnect detection. After reconnect, validate the required link profile
+and application recovery before admitting a new session on the same
+installed Ethernet driver. The EtherCAT master checks
 reply deadlines and expected working counters for each exchange, including
 when a drive stops replying with Ethernet link still up. PHY polling and a
 wired PHY interrupt provide separate physical-link evidence. For an application
 targeting a 1 ms master cycle, measure cable pull and drive nonresponse under
 the intended load, and report exchange detection and machine response times
-separately. The owner example's PHY polling period belongs to link supervision.
+separately.
 
 ## Frame ownership on the pinned EMAC driver
 

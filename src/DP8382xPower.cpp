@@ -236,8 +236,8 @@ Status DP8382x::_advancePower(Status status,bool called,const MdioBatch& batch) 
       _result.mutationPossible|=frame.completed || frame.effectPossible || frame.valueValid || _transport.violation!=TransportViolation::NONE;
     }
   }
-  uint16_t mask=0,expected=0;
   if (complete && batch.frames[last].kind==FrameKind::READ) {
+    uint16_t mask=0,expected=0;
     switch (_powerStep) {
       case PowerStep::VERIFY_EXIT_SPEED:
         mask=0x000CU; expected=_power.desired.deepExit==DeepExitSelection::MS_50 ? 8U : 0U; break;

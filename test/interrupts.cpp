@@ -496,8 +496,8 @@ void pins() {
     CHECK(driver.startConfigureInterrupts(denied,budget(),sentinel).is(Err::INVALID_CONFIG));
     CHECK(sentinel.value==999 && bus.calls==count && bus.clocks==clocks);
   }
-  // Stage 32's source-owned route mutation is one complete five-frame RMW,
-  // then four-frame readback; fail every new phase before/after acceptance.
+  // The LED2 route uses one five-frame RMW and a four-frame readback.
+  // Fail each phase before and after acceptance.
   Controller reference;Driver model;ready(model,reference);auto led=settings();led.pin=InterruptPin::LED2;
   reference.ext[0x305]=0xA5A8;const auto first=reference.frames;configured(model,reference,led);
   CHECK(reference.ext[0x305]==0xA5AC);
@@ -630,8 +630,8 @@ void replay() {
   }
 }
 
-// Fresh prompt 27/28 audit: a valid prefix and an observation between owner
-// turns can withdraw earlier proof; a later successful read cannot restore it.
+// A valid prefix or an observation between owner turns can withdraw earlier
+// proof. A later successful read alone cannot restore it.
 void auditRegressions() {
   for(bool stopping:{false,true}) {
     Controller b;Driver d;ready(d,b);configured(d,b);OperationToken t;

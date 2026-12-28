@@ -422,7 +422,7 @@ const Processor::Command Processor::COMMANDS[] = {
     {"link watch", "", 2, 3, WATCH, &Processor::run, "count duration-ms [allowed-modes]", "Sample cached owner link"},
     {"recovery reset", "", 1, 1, RESET, &Processor::lifecycle, "<pcs|hard|eee-pcs>", "Reset and verify owned replay"},
     {"recovery restart", "", 0, 0, RESTART, &Processor::lifecycle, "", "Restart PHY circuitry and verify replay"},
-    {"recovery reinitialize", "", 0, 1, REPLAY, &Processor::lifecycle, "[none|pcs|hard|restart]", "Explicit recovery with a new allowance"},
+    {"recovery reinitialize", "", 0, 1, REPLAY, &Processor::lifecycle, "[none|pcs|hard|restart|eee-pcs]", "Explicit recovery with a new allowance"},
     {"owner start", "", 1, 2, OWNER_START, &Processor::lifecycle, "initialize [reset-kind] | verify", "Admit a cooperative operation"},
     {"owner poll", "", 1, 1, OWNER_POLL, &Processor::owner, "<token>", "Advance and report one operation step"},
     {"owner status", "", 0, 0, unsigned(SnapshotKind::OPERATION), &Processor::cached, "", "Copy current owner slot"},
@@ -686,13 +686,13 @@ void Processor::help(const Command&, const Args& args, std::size_t count, Reply&
       human(line);
       continue;
     }
-    char usage[96]{};
+    const char* usage = command.usage;
+    char optionUsage[96]{};
     if (command.handler == &Processor::configure) {
       const auto& option = CONFIG[command.flags];
-      if (!option.enumValues.empty()) std::snprintf(usage, sizeof(usage), "[%s]", option.enumValues.data());
-      else std::snprintf(usage, sizeof(usage), "[%" PRIu32 "..%" PRIu32 " %s]", option.min, option.max, option.unit);
-    } else {
-      std::snprintf(usage, sizeof(usage), "%s", command.usage);
+      if (!option.enumValues.empty()) std::snprintf(optionUsage, sizeof(optionUsage), "[%s]", option.enumValues.data());
+      else std::snprintf(optionUsage, sizeof(optionUsage), "[%" PRIu32 "..%" PRIu32 " %s]", option.min, option.max, option.unit);
+      usage = optionUsage;
     }
 
     std::snprintf(line, sizeof(line), "  %-24s %-38s %-12s %s\r\n",

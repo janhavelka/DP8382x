@@ -58,11 +58,12 @@ application owns its networking, EtherCAT timing, and power delivery.
 
 ## Verification records
 
-Windows offline fixture reliability remains open. The December 27 simulated
-run covered the previously failing serial, campaign, feature, soak and
-interruption cases without reproducing the failures. The earlier runs lack
-the timing evidence needed to distinguish a device reply from a delayed
-worker, file publication, close or process timeout.
+Windows offline fixture reliability remains open. The
+[December 25–26 audit](https://github.com/janhavelka/DP8382x/blob/dd954a94a2ab2c4839b4f218b56a1c3fdddf3f8c/docs/functional-audit-2026-12-25.md)
+recorded intermittent failures in simulated sessions. Two suites had no
+verdict at the December 26 timeout. Later runs passed the affected cases,
+but the original traces cannot distinguish a late reply from delays in
+worker scheduling, file publication, close or process exit.
 
 For a [copied component](packaging.md#copying-the-native-component), check
 the exact archive against the intended driver commit. Require both the
@@ -76,13 +77,7 @@ for the hosted result on a particular revision. Use the [contributor workflow](.
 for local verification. Record host, portable/package, firmware link, CI and
 physical results separately and identify the tested revision and environment.
 
-The initial implementation began at `5e148fffde074b85fadc15d8ff66fe2c77111036`.
-Its last acceptance on `2b5dcdfa7e8040cfe96ebf763b4f9bedf6092eea` passed
-656 Release host tests and both clean archive consumers. Pinned ESP-IDF v6.1
-checkout and extracted firmware links are recorded for the unchanged build
-inputs at `3c1291d491eee7d2451d64d5c4c8d4c5d0805b73`. That evidence is tied to
-those revisions. The archived reports preserve exact toolchains, artifacts,
-earlier CI outcomes, and fixture decisions.
-[Initial acceptance](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/80-final-integration.md#phase-d-acceptance) ·
-[Implementation ledger](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/implementation-progress.md) ·
-[Original implementation prompts](https://github.com/janhavelka/DP8382x/tree/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/prompts)
+The [initial acceptance record](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/80-final-integration.md#phase-d-acceptance)
+and [implementation ledger](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/implementation-progress.md)
+preserve the earlier ESP-IDF v6.1 checkpoint. Its results apply only to the
+revisions recorded there.

@@ -44,9 +44,9 @@ Only stable, active owned fields participate. AN intent includes the IEEE
 selector, legal technologies/pause, prohibited local fault clear and persistent
 NP clear. Forced intent ignores inactive advertisement. Automatic crossover
 does not compare the preserved manual-routing bit. BMCR restart and unowned
-fields are excluded. On DP83826 grades VOD compares `FFC0` with `4A40`, or the explicitly owned stage 35 termination override; reserved low bits remain
-unknown/unowned. The ledger and [independent vectors](register-vectors.md) own
-the field catalogue; this guide does not create another register map.
+fields are excluded. On DP83826 grades, VERIFY compares VOD against `4A40` or the
+owned termination override under mask `FFC0`. Reserved low bits remain unowned.
+The ledger and [independent vectors](register-vectors.md) own the field catalogue; this guide does not create another register map.
 
 An observed active BMCR reset is a validity failure, not a stable-bit mismatch.
 It withdraws initialization and returns BUSY/OPERATION_ACTIVE without waiting.
@@ -57,8 +57,10 @@ INVALID_CONFIG/DEVICE_INVALIDATED; the fresh accepted identity remains visible.
 An actual declared-part/mode/revision mismatch retains DEVICE_MISMATCH instead.
 
 The shared initialization path also retains independently returned active
-BMCR/PHYRCR reset evidence before any release/timing error. PCS/HARD withdraw
-readiness and settings trust; RESTART retains them and interrupts link/history.
+BMCR/PHYRCR reset evidence before any release or timing error. PCS and HARD
+withdraw readiness and settings trust. RESTART interrupts link history on
+all parts and withdraws readiness on DP83825I and DP83822.
+See [reset evidence by device](initialization.md#reset-evidence-by-device).
 The original error and any earlier driver-issued effects remain separate.
 
 ## Current evidence and ownership
@@ -142,26 +144,24 @@ initialization/trust; it is not a claim that hardware was restored.
 verification and references the same initialization helper for restoration.
 The separately linked portable consumer executes partial observation, a failed
 restoration and an explicitly admitted retry with unchanged forced intent,
-retaining all three outcomes. Loopback temporary overrides and their separate stops are implemented in
-prompt 23; later diagnostics retain their own feature owners.
+retaining all three outcomes. Each diagnostic session retains its own stop owner.
 
 Sources: SNLS647I 8.3.11.1-.5 and tables 8-19/21/22/23/28/29/30/43/48/81.
 Reset strap ambiguity (Q5), forced observation/routing qualification (Q11),
 physical MDIO/restore traces and SDK integration remain separate open evidence.
 Host verification does not close those gates.
 
-Stage 23 now supplies the [loopback session owner](loopback.md). VERIFY rejects
-while temporary state may remain. An owning stop or explicit HARD uses the same
-initialization/profile restore plus saved ordinary-field verification; it does
+VERIFY rejects while a [loopback session](loopback.md) may still be active.
+An owning stop or explicit HARD uses the same initialization/profile restore plus saved ordinary-field verification; it does
 not replay prior diagnostic traffic or replace an earlier failed result.
 
-Explicitly owned cable autorun is part of stage-26 reconciliation. Verify reads
-its owned CR1 bit once and retains mismatch/partial readback without writes.
-Initialization replays it last after diagnostic restoration. Policy trust is
-separate in `cableAutorunSnapshot`; a raw capture does not verify policy or clear
+For an owned cable autorun policy, VERIFY reads
+the CR1 bit once and retains mismatch/partial readback without writes.
+Initialization replays it after diagnostic restoration and before interface settings.
+Policy trust is separate in `cableAutorunSnapshot`; a raw capture does not verify policy or clear
 cleanup. Disabled policy never supplies engine-quiescence evidence.
 
-Prompt 27 extends the same verification with owned IRQ policy and pin prerequisites.
+VERIFY also checks owned IRQ policy and pin prerequisites.
 It consumes MISR/RXFS evidence through the collector, reads without selector or
 control writes, and keeps crossing attribution unknown until a bounded drain.
 A contradictory RXFS word withdraws prior selector context even if release later

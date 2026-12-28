@@ -18,14 +18,16 @@ mixed-field methods. Consuming reads go through the collector.
 BMCR link maintenance retains its robust-crossover precondition.
 
 Initialization uses these same terminal batches under [OP-14](api-contracts.md#one-cooperative-operation-and-retained-result).
-All raw writes reject an occupied operation slot or cleanup barrier. Safe reads
-remain admitted between polls and with retained results, except reset WAIT.
+Raw writes reject an occupied operation slot or cleanup barrier. Safe reads
+can run between polls or while a result is pending, subject to reset waits
+and device readiness. DP83822 requires valid board evidence and initialization
+for raw reads. Use typed procedures for changes on that family. The identity,
+strap and medium probes have [separate admission](identity.md).
 Each operation poll executes at most one unsplit batch and releases before waits.
 See [initialization and the owner example](initialization.md).
 
-Prompts 11–12 ship `DP8382x::DP8382x` in
-[`DP8382x.h`](../include/DP8382x/DP8382x.h), backed by one compiled portable source.
-Link `DP8382x::DP8382x` through CMake. The
+Include [`DP8382x.h`](../include/DP8382x/DP8382x.h) for the portable
+`DP8382x::DP8382x` class. Link `DP8382x::DP8382x` through CMake. The
 [compiling direct-read example](../examples/portable/DirectRead.h) binds an
 application transport, checks Status before publishing a PHYIDR1 word and detaches
 locally. The [MMD example](../examples/portable/MmdAccess.h) reads raw straps and
@@ -33,18 +35,19 @@ modifies stable LEDCR fields on an already bound driver. The
 [separate consumer](../test/consumer/main.cpp) executes both using an
 explicit host simulation; it is not a physical MDIO backend.
 
-The owner declares the exact DP83826I, MAC interface, protocol PHY address 0..31,
+The owner declares the exact part, MAC interface, protocol PHY address 0..31,
 terminal batch callback, microsecond clock and conservative platform bounds.
 Null context is legal; missing callbacks or positive fixed/frame/clock-lag
-bounds are not. Protocol width is separate from the part's three address straps.
+bounds are not. Protocol width is separate from the [strap range](identity.md) of each part.
 `bind`, `end`, construction/destruction and copied snapshots make no bus or clock
 calls. Invalid replacement preserves the old binding and receipts. Drivers cannot
 be copied or moved. The owner serializes every access, including snapshots, and
 keeps the borrowed resources alive. Defensive reentry rejects live teardown with
 BUSY; it does not make concurrent unsynchronized calls safe.
 
-The read policy admits known nonconsuming words: BMCR, PHYIDR1/2, ANAR, ALNPAR,
-ANNPTR, ANLNPTR, CR1/2/3, PHYSCR, BISCR, LEDCR, PHYCR, BICSR1/2 and PHYRCR.
+On original DP83826I/E, the read policy admits nonconsuming words including
+BMCR, PHYIDR1/2, ANAR, ALNPAR, ANNPTR, ANLNPTR, CR1/2/3, PHYSCR, BISCR,
+LEDCR, PHYCR, BICSR1/2 and PHYRCR.
 See the [ledger](registers/dp83826i.json) for their numeric map and the original
 SNLS647I tables 8-19..48 for access semantics. Raw observations establish neither
 identity acceptance nor current diagnostic/link interpretation. PHYCR's address
@@ -55,8 +58,8 @@ drive-enable and drive-value fields; every reserved bit must be zero. This is an
 explicit pre-initialization maintenance exception, not managed configuration.
 The application establishes the physical part/address and safe LED0 wiring/pin
 use. No initialization, cached LED state, reset, link or diagnostic
-operation is implied. The [typed LED/mux API](led-gpio.md) shipped at stage 32;
-interrupt mux routing/restoration belongs to the [interrupt owner](interrupts.md).
+operation is implied. Use the [typed LED/mux API](led-gpio.md) for persistent settings.
+Interrupt mux routing/restoration belongs to the [interrupt owner](interrupts.md).
 
 On initialized DP83825I, `modifyMmd(31, 0x0305, 7, value, budget)` can change
 the pin 2 mux with current matching clock-role straps. A nonzero value on a
@@ -70,7 +73,7 @@ so a bare read is not an accepted standalone procedure. Selectors are private
 steps of the complete MMD operation. Explicit destructive acquisition and mixed maintenance use the
 [side-effect access guide](side-effect-access.md), preserving the same policy.
 
-Prompt 38 adds explicit `modifyBasicControl(mask,value,budget)` maintenance.
+Use `modifyBasicControl(mask,value,budget)` for BMCR maintenance.
 It requires initialized accepted silicon, an idle owner and awake normal control
 state. Only raw BMCR AN/speed/duplex bits 0x3100 may change. On DP83826I/E/AI/AE,
 the request can explicitly enable AN. Otherwise current verified readback must
@@ -143,9 +146,11 @@ counts. Bad timestamp metadata alone does not erase independent physical counts.
 ## Complete indirect transactions
 
 `readMmd` and `writeMmd` validate DEVAD and the sixteen-bit offset before any
-callback. Vendor DEVAD 31 uses the documented mapping. The source-implied EEE read tuples (3,0014), (7,003C), (7,003D) are also admitted
-under the recorded D2 decision and physical case Q1. Other DEVAD 3/7 offsets and
-all raw EEE writes reject with INVALID_PARAM/ACCESS_POLICY. Opaque recipe-only
+callback. Vendor DEVAD 31 uses the documented mapping. Raw reads admit
+(3,0014), (7,003C) and (7,003D). On DP83826 the source-implied mapping
+retains physical case Q1. DP83825I and DP83822 also admit (3,0000) for
+PCS control. Other DEVAD 3/7 offsets and all raw EEE writes reject with
+INVALID_PARAM/ACCESS_POLICY. Opaque recipe-only
 addresses also reject; their named recipes own exceptional access. Indirect REGCR/ADDAR accesses
 are explicitly unavailable in SNLS647I 8.3.11.1 and cannot establish a public
 selector session. Native Clause 45 is not implemented or implied.
@@ -158,7 +163,8 @@ configuration/MAC/password registers. The policy table in the
 [implementation](../src/DP8382x.cpp) corresponds to 38 detailed extended records;
 the [ledger](registers/dp83826i.json) owns their numeric map. All-reserved result
 banks, destructive RXFS, holes and procedure-only addresses remain inaccessible.
-RXFCFG1's W0C acknowledgement is harmless to read but excludes generic write/RMW.
+RXFCFG1 is safe to read. Its [part-specific acknowledgement](side-effect-access.md)
+excludes generic writes and RMW.
 Raw MSE is not SNR; raw TDR is not a fresh capture or calibrated fault distance;
 raw straps do not prove reset resampling. Field/recipe interpretation gates remain.
 
@@ -241,12 +247,12 @@ The [direct-access report](https://github.com/janhavelka/DP8382x/blob/fdf78f9794
 [MMD report](https://github.com/janhavelka/DP8382x/blob/fdf78f97948c3e97c116de21b2c7e84c44b68810/docs/reports/implementation/12-atomic-mmd.md) and
 [test guide](../test/README.md) record commands, scope and evidence.
 
-Prompt 16 applies the persistent HARD quiet floor to every frame, including raw
+The persistent HARD quiet floor applies to every frame, including raw
 reads, the collector and later operations. A timed call can sample the clock to
 reject or expire the floor before MDIO. Cached access remains clock-silent; the
 shared owner must also exclude other PHY addresses. See [initialization](initialization.md).
 
-Stage 29's [EEE owner](eee.md) executes the exact recipe and masked controls;
+The [EEE owner](eee.md) executes the exact recipe and masked controls;
 this does not broaden raw write permissions. Latched status and wake errors
 are named collector sources with DEVAD-qualified identity.
 
@@ -256,9 +262,11 @@ address probing remain gated. Raw/external writes invalidate owned quality
 proof; they do not establish a new persistent profile.
 
 Every valid direct or vendor-alias reset observation updates current evidence,
-including in IDLE and RESULT_PENDING. BMCR PCS or PHYRCR HARD invalidates
-identity, readiness and configuration; PHYRCR RESTART retains configuration
-but interrupts link/history continuity. Interleaved observation terminates a
+including in IDLE and RESULT_PENDING. BMCR PCS and PHYRCR HARD withdraw
+readiness and configuration proof. DP83822 retains identity after PCS.
+RESTART interrupts link history on every part and withdraws readiness on
+DP83825I and DP83822. See [reset effects](initialization.md#reset-evidence-by-device).
+Interleaved observation terminates a
 running operation before further dependent work. Its raw read may still succeed;
 the operation has a separate retained result. A later release/timing failure
 does not erase a valid reset sample, and a pending historical result never changes.
