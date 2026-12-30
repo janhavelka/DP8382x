@@ -402,13 +402,16 @@ struct FunctionalModeSnapshot {
 enum class PcsRxClock : uint8_t {
   RETAIN, ///< Preserve current ownership.
   CONTINUOUS, ///< RX clock may not stop during LPI.
-  STOPPABLE ///< Application permits RX clock to stop during LPI.
+  STOPPABLE ///< Allow RX clock to stop during LPI. RMII leaders also need Config::clockLossApproved.
 };
 /// @brief Copied initialization request; NONE still performs part-specific startup verification.
 struct InitializeOptions {
   ResetKind reset{ResetKind::PCS}; ///< Selected reset.
   FunctionalMode functionalMode{FunctionalMode::RETAIN}; ///< Explicit DP83825I selection requires HARD. EEE requires owned AN.
-  PcsRxClock rxClock{PcsRxClock::RETAIN}; ///< Explicit ownership of 3:0000[10]; leader STOPPABLE needs board clock-loss approval.
+  /// @brief Persistent MMD3:0000[10] policy. RETAIN resumes an interrupted request.
+  /// DP83822 checks STOPPABLE against the declared RMII role or current straps.
+  /// A rejected start changes nothing. A role refusal during polling restores the earlier policy.
+  PcsRxClock rxClock{PcsRxClock::RETAIN};
 };
 /// @brief SNLS647I 8.3.14 paths; the historical MII name also admits RMII.
 enum class LoopbackMode : uint8_t {
@@ -719,7 +722,10 @@ struct PowerSettings {
   bool activeSleep{false}; ///< PHYSCR 14:12=110; successful policy need not enter sleep.
   bool disablePll{false}; ///< PHYSCR 15, allowed only with IEEE_POWER_DOWN.
   bool maintenanceAdmitted{false}; ///< Application permits link/power disruption.
-  bool clockLossApproved{false}; ///< Application permits loss of PHY-generated clocks.
+  /// @brief Application permits loss of PHY-generated clocks.
+  /// DP83822 requires this for either sleep mode and IEEE power-down.
+  /// A declared or strap-detected RMII leader also needs Config::clockLossApproved.
+  bool clockLossApproved{false};
   bool managementClockAvailable{false}; ///< Board guarantees the reference/MDIO access needed through transition.
   bool recoveryAvailable{false}; ///< Board can recover the PHY and its reference if management access is lost.
   DeepExitSelection deepExit{DeepExitSelection::PRESERVE}; ///< DP83822 speed field ownership, independent of deep entry.
@@ -2704,6 +2710,8 @@ private:
     P22_READ_PTP_ROUTING, P22_READ_MUX, P22_READ_COL_CONTROL, P22_SET_PTP_PIN, P22_VERIFY_PTP_PIN, P22_SET_TX_ER, P22_VERIFY_TX_ER };
   FunctionalModeSnapshot _functionalMode{};
   bool _modeAppliedThisPass{false}, _pcsClockChecked{false}, _pcsResetChecked{false};
+  bool _stoppablePending{false};
+  PcsRxClock _priorRxClock{PcsRxClock::RETAIN};
   Status _admitFunctionalMode(const IoBudget& budget, uint64_t raw) const noexcept;
   Status _validateFunctionalMode(const InitializeOptions& options) const noexcept;
   bool _beginFunctionalModePass() noexcept;
@@ -2735,6 +2743,7 @@ private:
   bool _powerWorking{false}, _powerTailPending{false}, _powerVerifyOnly{false}, _powerPreparingReset{false}, _powerPreparationDone{false};
   void _resumeAfterPowerPreparation() noexcept;
   uint16_t _softwarePowerWord() const noexcept;
+  Status _dp83822PowerGrants(const PowerSettings& settings) const noexcept;
   Status _validatePower(const PowerSettings& settings) const noexcept;
   void _setPowerStep(PowerStep step) noexcept;
   MdioBatch _powerBatch() const noexcept;
@@ -2933,6 +2942,8 @@ private:
   void _invalidateLink() noexcept;
   Status _admitDp83822Observation() const noexcept;
   Medium _dp83822BootMedium() const noexcept;
+  bool _allowDp83822BootMedium() const noexcept;
+  RmiiClock _rmiiClockRole() const noexcept;
   Status _dp83822Ready() const noexcept;
   Status _dp83822BoardStatus(bool allowBoot = false) const noexcept;
   Status _dp83822CopperReady() const noexcept;

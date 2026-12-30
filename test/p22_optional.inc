@@ -1,6 +1,130 @@
 // SNLS505H tables 8-17/24/25/31/33/34/76/78/81/87. Use independent words.
+void p22PowerGrants(Variant grade, bool leader, bool declared, bool boardGrant, bool appGrant) {
+  for (unsigned mode=0; mode<3; ++mode) {
+    Bus b; Driver d;
+    auto board=b.board(grade,leader ? 1 : 2,false);
+    if (!declared) { board.rmiiClock=RmiiClock::UNSPECIFIED; }
+    board.clockLossApproved=boardGrant;
+    OperationToken t;
+    CHECK(d.bind(board).ok() && d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    CHECK(finish(d,b,t).status.ok());
+    PowerSettings power;
+    power.managementClockAvailable=power.maintenanceAdmitted=true;
+    // NORMAL needs neither grant. Its verified policy must survive refusal.
+    CHECK(d.startConfigurePower(power,budget(),t).inProgress());
+    CHECK(finish(d,b,t).status.ok() && b.words[0]==0x3100 && b.words[17]==0x0108);
+    power.clockLossApproved=appGrant;
+    power.passiveSleep=mode==0;
+    power.activeSleep=mode==1;
+    if (mode==2) { power.request=PowerRequest::IEEE_POWER_DOWN; }
+    b.trace.clear();
+    const auto calls=b.calls, clocks=b.clocks;
+    const auto start=d.startConfigurePower(power,budget(),t);
+    if (!appGrant || (leader && !boardGrant)) {
+      CHECK(start.is(Err::INVALID_CONFIG) && start.detail==static_cast<int32_t>(ConfigDetail::POWER_STATE));
+      const auto prior=d.powerSnapshot();
+      CHECK(b.calls==calls && b.clocks==clocks && b.trace.empty());
+      CHECK(prior.desiredValid && prior.trust==ConfigurationTrust::VERIFIED &&
+            prior.desired.request==PowerRequest::NORMAL && !prior.desired.clockLossApproved &&
+            !prior.desired.activeSleep && !prior.desired.passiveSleep);
+      continue;
+    }
+    CHECK(start.inProgress() && finish(d,b,t).status.ok());
+    const unsigned physcr=mode==0 ? 0x7108 : mode==1 ? 0x6108 : 0x0108;
+    const unsigned bmcr=mode==2 ? 0x3900 : 0x3100;
+    CHECK(b.words[17]==physcr && b.words[0]==bmcr);
+    for (unsigned reg : {17U,0U}) {
+      const unsigned expected=reg==17 ? physcr : bmcr;
+      auto write=std::find_if(b.trace.begin(),b.trace.end(),[&](auto f){return effect(f,reg,expected);});
+      CHECK(write!=b.trace.end() && ++write!=b.trace.end() &&
+            !write->write && write->reg==reg && write->value==expected);
+    }
+    if (!leader) {
+      // Replaying the admitted follower policy must check the new straps.
+      b.sor=0x0FE3; b.rcsr=0x0020;
+      CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+      CHECK(finish(d,b,t).status.is(Err::INVALID_CONFIG));
+      CHECK(b.words[17]==0x0108 && b.words[0]==0x3100);
+    }
+  }
+}
+
+// The link profile writes BMCR before the final power preflight
+// (SNLS505H table 8-1). Check the command on the wire, including AN restart.
+void p22PowerProfileReplay(Variant grade, bool leaderAfterHard, bool boardGrant) {
+  for (unsigned mode=0; mode<3; ++mode) {
+    Bus b; Driver d;
+    auto board=b.board(grade,2,false);
+    board.rmiiClock=RmiiClock::UNSPECIFIED;
+    board.clockLossApproved=boardGrant;
+    OperationToken t;
+    CHECK(b.sor==0x0FF3 && d.bind(board).ok());
+    CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    CHECK(finish(d,b,t).status.ok());
+    LinkSettings profile;
+    profile.advertisement.technologyMask=15;
+    CHECK(d.startConfigure(profile,budget(),t).inProgress());
+    CHECK(finish(d,b,t).status.ok() && d.settingsSnapshot().trust==ConfigurationTrust::VERIFIED);
+    PowerSettings power;
+    power.managementClockAvailable=power.maintenanceAdmitted=power.clockLossApproved=true;
+    power.passiveSleep=mode==0;
+    power.activeSleep=mode==1;
+    if (mode==2) { power.request=PowerRequest::IEEE_POWER_DOWN; }
+    CHECK(d.startConfigurePower(power,budget(),t).inProgress());
+    CHECK(finish(d,b,t).status.ok() && d.powerSnapshot().trust==ConfigurationTrust::VERIFIED);
+    const unsigned physcr=mode==0 ? 0x7108 : mode==1 ? 0x6108 : 0x0108;
+    const unsigned bmcr=mode==2 ? 0x1800 : 0x1000;
+    CHECK(b.words[17]==physcr && b.words[0]==bmcr);
+
+    if (leaderAfterHard) { b.sor=0x0FE3; b.rcsr=0x0020; }
+    const bool refused=leaderAfterHard && !boardGrant;
+    for (unsigned attempt=0; attempt<(refused ? 2U : 1U); ++attempt) {
+      b.trace.clear();
+      CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+      const auto result=finish(d,b,t);
+      CHECK(result.commandAccepted);
+      const auto hard=std::find_if(b.trace.begin(),b.trace.end(),[](auto f){return effect(f,31,0x8000);});
+      CHECK(hard!=b.trace.end());
+      if (!refused) {
+        CHECK(result.status.ok() && result.persistentRestored && !result.cleanupOwed);
+        const auto replay=std::find_if(hard,b.trace.end(),[](auto f){return f.write && f.reg==0;});
+        CHECK(replay!=b.trace.end() && replay->value==(mode==2 ? 0x1800U : 0x1200U));
+        CHECK(b.words[17]==physcr && b.words[0]==bmcr);
+        CHECK(d.powerSnapshot().trust==ConfigurationTrust::VERIFIED);
+        continue;
+      }
+      CHECK(result.status.is(Err::INVALID_CONFIG) && result.status.detail==static_cast<int32_t>(ConfigDetail::POWER_STATE));
+      CHECK(result.cleanupOwed && !result.persistentRestored && d.operationSnapshot().cleanupOwed);
+      unsigned writes=0;
+      for (auto it=hard; it!=b.trace.end(); ++it) {
+        if (!it->write || it->reg!=0) { continue; }
+        ++writes;
+        CHECK((it->value & 0x0800U)==0);
+        CHECK(it->value==0x1200);
+      }
+      CHECK(writes==1 && b.words[17]==0x0108);
+    }
+    if (refused) {
+      board.clockLossApproved=true;
+      CHECK(d.abandonCleanup().ok() && d.bind(board).ok());
+      CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+      const auto result=finish(d,b,t);
+      CHECK(result.status.ok() && result.commandAccepted && result.persistentRestored && !result.cleanupOwed);
+    }
+  }
+}
+
 void optional() {
   for (const auto grade : grades) {
+    for (bool declared : {false,true}) {
+      for (bool board : {false,true}) {
+        for (bool app : {false,true}) { p22PowerGrants(grade,true,declared,board,app); }
+      }
+    }
+    p22PowerGrants(grade,false,false,false,true);
+    p22PowerProfileReplay(grade,true,false);
+    p22PowerProfileReplay(grade,false,false);
+    p22PowerProfileReplay(grade,true,true);
     for (unsigned role=0; role<4; ++role) {
       Bus b; Driver d; ready(d,b,grade,role);
       PowerSettings power;

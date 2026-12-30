@@ -161,9 +161,338 @@ void p22EeeMedia(Variant part) {
     CHECK(bus.calls==calls && bus.clocks==clocks);
   }
 }
+// SNLS505H tables 7-13, 8-23, 8-84 and 8-137. Start with RX running.
+void p22RmiiClock(Driver& d, Controller& b, bool leader, bool declared, bool approved) {
+  b.p22RmiiSor=leader ? 0x0FE3 : 0x0FF3;
+  b.defaults();
+  auto board=b.config();
+  board.interface=MacInterface::RMII;
+  board.clockLossApproved=approved;
+  if (declared) { board.rmiiClock=leader ? RmiiClock::LEADER_25MHZ : RmiiClock::FOLLOWER_50MHZ; }
+  CHECK(d.bind(board).ok());
+}
+
+// Stop before SOR1, before HARD or just before the second CR2
+// read. The fake starts with 0140h to make the bit 10 update observable.
+void p22CutClock(Driver& d, Controller& b, unsigned cut) {
+  const auto first=b.frames, hard=b.hard;
+  const InitializeOptions stop{ResetKind::HARD,FunctionalMode::RETAIN,PcsRxClock::STOPPABLE};
+  OperationToken t;
+  if (cut==6) { b.failFrame=static_cast<int>(first+5); } // SOR1 data read.
+  CHECK(d.startInitialize(stop,cut==6 ? budget() : budget(cut),t).inProgress());
+  CHECK(d.eeeSnapshot().rxClock==PcsRxClock::STOPPABLE && b.frames==first);
+  const auto status=drain(d,b,t);
+  const auto result=take(d,t);
+  if (cut==6) {
+    CHECK(status.is(Err::MDIO_TIMEOUT) && status.detail==-29029 && b.trace[first+5].target==0x0467);
+  } else {
+    CHECK(status.is(Err::OPERATION_TIMEOUT) && status.detail==static_cast<int32_t>(TimeoutDetail::FRAME_BUDGET));
+  }
+  CHECK(b.frames==first+cut && b.hard==hard+(cut==29 ? 1U : 0U));
+  CHECK(result.commandAccepted==(cut==29) && result.cleanupOwed==(cut==29) && !result.persistentRestored);
+  CHECK(d.operationSnapshot().cleanupOwed==(cut==29));
+  CHECK(writes(b,first,3,0)==0 && b.mmd3[0]==0x0140);
+  CHECK(d.eeeSnapshot().rxClock==PcsRxClock::STOPPABLE);
+}
+
+void p22ClockRecovery() {
+  for (bool leader : {false,true}) for (bool continuous : {false,true}) {
+    for (unsigned cut : {17U,29U,6U}) {
+      std::array<Wire,29+26> reference{};
+      for (bool declared : {true,false}) {
+        Controller b; Driver d; p22RmiiClock(d,b,leader,declared,leader);
+        OperationToken t;
+        if (continuous) {
+          CHECK(d.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,PcsRxClock::CONTINUOUS},budget(),t).inProgress());
+          CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+        }
+        const auto first=b.frames;
+        p22CutClock(d,b,cut);
+        const auto resume=b.frames;
+        CHECK(d.startInitialize({ResetKind::NONE},budget(26),t).inProgress());
+        CHECK(drain(d,b,t).ok());
+        const auto result=take(d,t);
+        CHECK(result.persistentRestored && !result.cleanupOwed && !result.commandAccepted);
+        CHECK(b.frames==resume+26 && writes(b,resume,3,0)==1 && b.mmd3[0]==0x0540);
+        literalMmd(b,resume+17,3,0,FrameKind::READ);
+        const auto& write=b.trace[resume+21];
+        CHECK(write.kind==FrameKind::WRITE && write.reg==14 && write.devad==3 && write.target==0 && write.value==0x0540);
+        literalMmd(b,resume+22,3,0,FrameKind::READ);
+        const auto observed=d.eeeSnapshot();
+        CHECK(observed.rxClock==PcsRxClock::STOPPABLE && observed.pcsControlValid && observed.pcsControl==0x0540);
+        for (unsigned i=0; i<cut+26; ++i) {
+          const auto& f=b.trace[first+i];
+          if (declared) { reference[i]=f; }
+          else {
+            const auto& expected=reference[i];
+            CHECK(f.kind==expected.kind && f.reg==expected.reg && f.value==expected.value &&
+                  f.target==expected.target && f.devad==expected.devad);
+          }
+        }
+      }
+    }
+  }
+}
+
+void p22ClockRollback() {
+  for (auto prior : {PcsRxClock::RETAIN,PcsRxClock::CONTINUOUS}) for (unsigned cut : {2U,29U}) {
+    Controller b; Driver d; p22RmiiClock(d,b,false,false,false);
+    OperationToken t;
+    if (prior==PcsRxClock::CONTINUOUS) {
+      CHECK(d.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,prior},budget(),t).inProgress());
+      CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+    }
+    b.p22RmiiSor=0x0FE3;
+    if (cut==2) { b.defaults(); } // Otherwise only HARD relatches the leader.
+    p22CutClock(d,b,cut);
+    if (cut==2 && prior==PcsRxClock::CONTINUOUS) {
+      p22CutClock(d,b,cut); // A repeated request must keep the original rollback policy.
+    }
+    const auto first=b.frames, mutations=b.mutations;
+    CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+    const auto status=drain(d,b,t);
+    CHECK(status.is(Err::INVALID_CONFIG) && status.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+    const auto refused=take(d,t);
+    CHECK(!refused.commandAccepted && !refused.mutationAttempted && refused.cleanupOwed==(cut==29));
+    CHECK(b.frames==first+11 && b.mutations==mutations && writes(b,first,3,0)==0);
+    CHECK(d.eeeSnapshot().rxClock==prior && b.mmd3[0]==0x0140);
+    CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+    CHECK(d.eeeSnapshot().rxClock==prior && b.mmd3[0]==0x0140);
+  }
+  for (bool rebind : {false,true}) {
+    Controller b; Driver d; p22RmiiClock(d,b,true,false,false);
+    p22CutClock(d,b,2);
+    if (rebind) { p22RmiiClock(d,b,true,false,false); }
+    const auto policy=rebind ? PcsRxClock::RETAIN : PcsRxClock::CONTINUOUS;
+    OperationToken t;
+    CHECK(d.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,policy},budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+    CHECK(d.eeeSnapshot().rxClock==policy && b.mmd3[0]==0x0140 && writes(b,0,3,0)==(rebind ? 0U : 1U));
+  }
+}
+
+void p22ClockRetryLeader() {
+  for (auto prior : {PcsRxClock::RETAIN,PcsRxClock::CONTINUOUS}) for (unsigned cut : {6U,17U,29U}) {
+    Controller b; Driver d; p22RmiiClock(d,b,false,false,false);
+    OperationToken t;
+    if (prior==PcsRxClock::CONTINUOUS) {
+      CHECK(d.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,prior},budget(),t).inProgress());
+      CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+    }
+    p22CutClock(d,b,cut);
+    const auto first=b.frames, hard=b.hard;
+    b.p22RmiiSor=0x0FE3; // Only the retry HARD reveals the unapproved leader.
+    CHECK(b.ext[0x0467]==0x0FF3);
+    CHECK(d.startInitialize({ResetKind::HARD,FunctionalMode::RETAIN,PcsRxClock::RETAIN},budget(),t).inProgress());
+    CHECK(drain(d,b,t).is(Err::INVALID_CONFIG));
+    const auto refused=take(d,t);
+    CHECK(refused.commandAccepted && b.hard==hard+1 && b.ext[0x0467]==0x0FE3);
+    CHECK(refused.status.is(Err::INVALID_CONFIG) && refused.status.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+    CHECK(refused.cleanupOwed && !refused.persistentRestored && d.operationSnapshot().cleanupOwed);
+    CHECK(d.eeeSnapshot().rxClock==prior);
+    CHECK(writes(b,first,3,0)==0 && b.mmd3[0]==0x0140);
+  }
+}
+
+void p22ComplianceUncheckedClock() {
+  for (auto prior : {PcsRxClock::RETAIN,PcsRxClock::CONTINUOUS}) for (bool approved : {false,true}) {
+    Controller b; Driver d; p22RmiiClock(d,b,false,false,approved);
+    OperationToken t;
+    CHECK(d.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,prior},budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+    ComplianceOptions tx;
+    tx.mode=ComplianceMode::TX100;
+    tx.maintenanceAdmitted=tx.macStopped=tx.fixtureAdmitted=tx.hardResetAdmitted=true;
+    CHECK(d.startCompliance(tx,budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok() && take(d,t).temporaryMayBeActive);
+    CHECK(b.ext[0x0467]==0x0FF3 && b.hard==1);
+    b.p22RmiiSor=0x0FE3;
+    p22CutClock(d,b,29);
+    CHECK(b.ext[0x0467]==0x0FE3 && d.operationSnapshot().temporaryMayBeActive);
+
+    const auto first=b.frames, hard=b.hard;
+    CHECK(d.stopCompliance(budget(21),t).inProgress());
+    CHECK(drain(d,b,t).ok());
+    const auto stopped=take(d,t);
+    CHECK(stopped.commandAccepted && stopped.protocolComplete && !stopped.persistentRestored);
+    CHECK(!stopped.temporaryMayBeActive && stopped.cleanupOwed);
+    CHECK(!d.operationSnapshot().temporaryMayBeActive && d.operationSnapshot().cleanupOwed);
+    CHECK(b.frames==first+21 && b.hard==hard+1);
+    const auto& reset=b.trace[first+17];
+    CHECK(reset.kind==FrameKind::WRITE && reset.reg==0x1F && reset.value==0x8000);
+    CHECK(writes(b,first,3,0)==0 && d.eeeSnapshot().rxClock==PcsRxClock::STOPPABLE);
+
+    const auto resume=b.frames;
+    CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+    const auto status=drain(d,b,t);
+    const auto result=take(d,t);
+    if (approved) {
+      CHECK(status.ok() && result.persistentRestored && !result.cleanupOwed);
+      CHECK(writes(b,resume,3,0)==1 && b.mmd3[0]==0x0540);
+      const auto write=findWrite(b,resume,3,0,0x0540);
+      literalMmd(b,write+1,3,0,FrameKind::READ);
+      const auto observed=d.eeeSnapshot();
+      CHECK(observed.rxClock==PcsRxClock::STOPPABLE && observed.pcsControlValid && observed.pcsControl==0x0540);
+    } else {
+      CHECK(status.is(Err::INVALID_CONFIG) && status.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+      CHECK(!result.mutationAttempted && result.cleanupOwed && writes(b,resume,3,0)==0);
+      CHECK(d.eeeSnapshot().rxClock==prior);
+      CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+      CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+      CHECK(d.eeeSnapshot().rxClock==prior && b.mmd3[0]==0x0140);
+    }
+  }
+}
+
+void p22VerifyUncheckedClock() {
+  for (auto prior : {PcsRxClock::RETAIN,PcsRxClock::CONTINUOUS}) for (bool explicitStop : {false,true}) {
+    Controller b; Driver d; p22RmiiClock(d,b,false,false,false);
+    OperationToken t;
+    CHECK(d.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,prior},budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+    const auto mutations=b.mutations;
+    p22CutClock(d,b,17);
+    b.ext[0x0467]=0x0FE3;
+    b.words[0x17]=0x0061;
+    // VERIFY compares the requested bit without deciding the grant.
+    CHECK(d.startVerify(budget(),t).inProgress());
+    CHECK(drain(d,b,t).is(Err::CONFIG_MISMATCH));
+    const auto mismatch=take(d,t).mismatch;
+    CHECK(mismatch.valid && mismatch.mmd && mismatch.devad==3 && mismatch.registerAddress==0 &&
+          mismatch.mask==0x8400 && mismatch.expected==0x0400 && mismatch.observed==0x0140);
+    CHECK(d.eeeSnapshot().rxClock==PcsRxClock::STOPPABLE && b.mutations==mutations);
+    if (explicitStop) {
+      const auto calls=b.calls, clocks=b.clocks;
+      const auto before=d.operationSnapshot();
+      OperationToken sentinel{999};
+      for (unsigned attempt=0; attempt<2; ++attempt) {
+        const auto start=d.startInitialize({ResetKind::NONE,FunctionalMode::RETAIN,PcsRxClock::STOPPABLE},budget(),sentinel);
+        CHECK(start.is(Err::INVALID_CONFIG) && start.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+        CHECK(sentinel.value==999 && b.calls==calls && b.clocks==clocks);
+        const auto slot=d.operationSnapshot();
+        CHECK(slot.state==OperationState::IDLE && slot.token.value==before.token.value && slot.cleanupOwed==before.cleanupOwed);
+        CHECK(d.eeeSnapshot().rxClock==PcsRxClock::STOPPABLE);
+      }
+    }
+    CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    const auto status=drain(d,b,t);
+    CHECK(status.is(Err::INVALID_CONFIG) && status.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+    CHECK(!take(d,t).mutationAttempted && b.mutations==mutations);
+    CHECK(d.eeeSnapshot().rxClock==prior);
+    CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+    CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+    CHECK(d.eeeSnapshot().rxClock==prior && b.mmd3[0]==0x0140);
+  }
+}
+
+void p22ClockGrants() {
+  for (auto reset : {ResetKind::NONE,ResetKind::HARD}) {
+    const InitializeOptions stop{reset,FunctionalMode::RETAIN,PcsRxClock::STOPPABLE};
+    for (bool declared : {true,false}) {
+      Controller b; Driver d; p22RmiiClock(d,b,true,declared,false);
+      OperationToken t{999};
+      const auto start=d.startInitialize(stop,budget(),t);
+      CHECK(!b.calls && !b.clocks);
+      if (declared) {
+        CHECK(start.is(Err::INVALID_CONFIG) && start.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+        CHECK(t.value==999);
+      } else {
+        CHECK(start.inProgress());
+        const auto status=drain(d,b,t);
+        CHECK(status.is(Err::INVALID_CONFIG) && status.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+        const auto result=take(d,t);
+        CHECK(!result.commandAccepted && !result.mutationAttempted && !result.cleanupOwed);
+        CHECK(b.frames==11 && b.trace[10].kind==FrameKind::READ && b.trace[10].reg==10);
+      }
+      CHECK(!b.hard && !b.mutations && b.mmd3[0]==0x0140 && d.eeeSnapshot().rxClock==PcsRxClock::RETAIN);
+      for (auto prior : {PcsRxClock::RETAIN,PcsRxClock::CONTINUOUS}) {
+        const InitializeOptions policy{ResetKind::NONE,FunctionalMode::RETAIN,prior};
+        CHECK(d.startInitialize(policy,budget(),t).inProgress());
+        CHECK(drain(d,b,t).ok()); take(d,t);
+        CHECK(d.isInitialized() && d.eeeSnapshot().rxClock==prior && b.mmd3[0]==0x0140);
+        const auto calls=b.calls, clocks=b.clocks, frames=b.frames;
+        const auto refused=d.startInitialize(stop,budget(),t);
+        CHECK(refused.is(Err::INVALID_CONFIG) && refused.detail==static_cast<int32_t>(ConfigDetail::SOURCE_GATE));
+        CHECK(d.isInitialized() && d.eeeSnapshot().rxClock==prior && b.calls==calls && b.clocks==clocks);
+        if (refused.inProgress()) { CHECK(d.cancel(t).ok()); take(d,t); }
+        CHECK(d.startInitialize({ResetKind::NONE},budget(),t).inProgress());
+        CHECK(drain(d,b,t).ok()); take(d,t);
+        CHECK(d.eeeSnapshot().rxClock==prior && b.mmd3[0]==0x0140);
+        CHECK(writes(b,frames,3,0)==(prior==PcsRxClock::RETAIN ? 0U : 1U));
+      }
+    }
+    for (bool leader : {true,false}) {
+      // The observed role must cost no extra MDIO frames.
+      std::array<Wire,39> reference{};
+      for (bool declared : {true,false}) {
+        Controller b; Driver d; p22RmiiClock(d,b,leader,declared,leader);
+        OperationToken t;
+        CHECK(d.startInitialize(stop,budget(),t).inProgress());
+        CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+        CHECK(b.hard==(reset==ResetKind::HARD ? 1U : 0U) && b.frames==(b.hard ? 39U : 26U));
+        CHECK(b.mmd3[0]==0x0540 && writes(b,0,3,0)==1);
+        const auto write=findWrite(b,0,3,0,0x0540);
+        CHECK(write>=4 && write+5==b.frames);
+        literalMmd(b,write-4,3,0,FrameKind::READ);
+        literalMmd(b,write+1,3,0,FrameKind::READ);
+        const auto observed=d.eeeSnapshot();
+        CHECK(observed.rxClock==PcsRxClock::STOPPABLE && observed.pcsControlValid && observed.pcsControl==0x0540);
+        for (unsigned i=0; i<b.frames && i<reference.size(); ++i) {
+          const auto& f=b.trace[i];
+          if (declared) { reference[i]=f; }
+          else {
+            const auto& expected=reference[i];
+            CHECK(f.kind==expected.kind && f.reg==expected.reg && f.value==expected.value &&
+                  f.target==expected.target && f.devad==expected.devad);
+          }
+        }
+      }
+    }
+  }
+  for (unsigned fault=0; fault<5; ++fault) {
+    Controller b; Driver d; p22RmiiClock(d,b,false,false,false);
+    OperationToken t;
+    InitializeOptions request{ResetKind::HARD,FunctionalMode::RETAIN,PcsRxClock::STOPPABLE};
+    if (fault==0) { b.failFrame=5; } // First SOR1 data read after identity.
+    if (fault==1) { b.ext[0x0467]=0x0DF3; } // Reserved RGMII with XI_50.
+    if (fault==2) { b.mmd3[0]=0x8140; } // Active PCS reset cannot be overwritten.
+    if (fault==4) { b.ext[0x0467]=0x0FC3; } // Valid MII straps on an RMII board.
+    if (fault==3) {
+      request.rxClock=PcsRxClock::CONTINUOUS;
+      request.reset=ResetKind::NONE;
+      CHECK(d.startInitialize(request,budget(),t).inProgress() && drain(d,b,t).ok()); take(d,t);
+      b.p22RmiiSor=0x0FE3; // A follower before HARD, a leader afterwards.
+      request={ResetKind::HARD,FunctionalMode::RETAIN,PcsRxClock::STOPPABLE};
+    }
+    const auto first=b.frames;
+    CHECK(d.startInitialize(request,budget(64),t).inProgress());
+    const auto status=drain(d,b,t);
+    const auto result=take(d,t);
+    CHECK(writes(b,first,3,0)==0 && b.hard==(fault==3 ? 1U : 0U));
+    if (fault==0) { CHECK(status.is(Err::MDIO_TIMEOUT) && b.trace[5].target==0x0467); }
+    if (fault==1 || fault==4) { CHECK(status.is(Err::CONFIG_MISMATCH)); }
+    if (fault==2) { CHECK(status.is(Err::OPERATION_TIMEOUT) && b.mmd3[0]==0x8140); }
+    if (fault!=3) { CHECK(d.eeeSnapshot().rxClock==PcsRxClock::STOPPABLE); }
+    if (fault==3) {
+      CHECK(status.is(Err::INVALID_CONFIG) && result.commandAccepted && result.cleanupOwed);
+      CHECK(d.eeeSnapshot().rxClock==PcsRxClock::CONTINUOUS && b.mmd3[0]==0x0140);
+      CHECK(d.startInitialize({ResetKind::HARD},budget(),t).inProgress());
+      CHECK(drain(d,b,t).ok() && take(d,t).persistentRestored);
+      CHECK(d.eeeSnapshot().rxClock==PcsRxClock::CONTINUOUS && b.mmd3[0]==0x0140);
+    }
+  }
+}
+
 void p22Eee() {
   for (const auto part : {Variant::DP83822I, Variant::DP83822H, Variant::DP83822IF, Variant::DP83822HF}) {
     test::declaredVariant=part;
+    p22ClockGrants();
+    p22ClockRecovery();
+    p22ClockRollback();
+    p22ClockRetryLeader();
+    p22ComplianceUncheckedClock();
+    p22VerifyUncheckedClock();
     p22EeeMedia(part);
     Controller bus;
     Driver driver;

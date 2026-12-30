@@ -28,6 +28,7 @@ struct Controller {
   int failFrame{-1},releaseCall{-1},corruptFrame{-1},lateCall{-1},regressCall{-1},invalidCall{-1},badReceiptCall{-1};
   uint16_t corruptMask{1};
   bool acceptedFailure{true},locked{false},powerPin{false},stickyRestart{false},fiberBoot{false};
+  uint16_t p22RmiiSor{0};
   int poisonBmcrFrame{-1},changeBmcrFrame{-1}; uint16_t bmcrChange{0};
   uint64_t frameTime{2};
   Driver* competitor{nullptr}; unsigned excluded{0};
@@ -40,6 +41,11 @@ struct Controller {
     if (id2==0xA240) {
       words[0x17]=0x0041; ext[0x0467]=fiberBoot ? 0x0BC3 : 0x0FC3; ext[0x04A1]=0;
       if (fiberBoot) words[10]=0x4000;
+      if (p22RmiiSor) {
+        ext[0x0467]=p22RmiiSor;
+        words[0x17]=p22RmiiSor==0x0FE3 ? 0x0061 : 0x00E1;
+        mmd3[0]=0x0140;
+      }
       ext[0x04D1]=0x9E0B; ext[0x003F]=0xB4F0; ext[0x04D0]=0x0F8F;
     }
   }
@@ -102,6 +108,10 @@ struct Controller {
       if(q.readIndex!=NO_READ_INDEX) { CHECK(q.readIndex<i && r.frames[q.readIndex].valueValid);value=static_cast<uint16_t>((r.frames[q.readIndex].value&q.preserveMask)|q.value); }
       const uint16_t target=q.registerAddress==14 && (b.selector&0x4000U)!=0U?b.address:uint16_t{q.registerAddress};
       const uint16_t devad=q.registerAddress==14 && (b.selector&0x4000U)!=0U?static_cast<uint16_t>(b.selector&31U):uint16_t{31};
+      if (b.p22RmiiSor && q.kind==FrameKind::WRITE && devad==3 && target==0) {
+        CHECK(i==4 && q.readIndex==3 && q.preserveMask==0x7BFF);
+        CHECK(q.acceptsRead(0x0140) && !q.acceptsRead(0x8140));
+      }
       CHECK(b.frames<b.trace.size());const auto frame=b.frames++;b.trace[frame]={q.kind,q.registerAddress,value,target,devad,b.now};
       if(static_cast<int>(frame)==b.changeBmcrFrame)b.words[0]^=b.bmcrChange;
       f.attempted=true;const bool failed=static_cast<int>(frame)==b.failFrame;

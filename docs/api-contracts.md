@@ -1035,8 +1035,11 @@ agree with the declaration. On a software-selected board, declare the boot
 medium explicitly. Initialization observes the straps and CR2, changes bit
 14 by guarded read/modify/write and verifies the complete word. If the MAC
 interface also changes, admission reserves its frames, callbacks and restart
-wait before the medium write. HARD
-rediscovers the latched boot medium before replay. Capabilities report
+wait before the medium write. HARD checks the relatched boot medium before
+replay. On a fiber-boot board, the HARD reset in `stopCableTest` also
+reselects copper and verifies CR2 before restoring the link profile and
+saved TDR fields. If a transfer fails, retry the stop with a fresh budget
+after taking the result. Capabilities report
 the physical grade's copper and fiber masks and the selected medium's mask.
 
 Initialization owns a forced 100/full profile on FX. Use

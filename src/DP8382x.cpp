@@ -664,6 +664,8 @@ Status DP8382x::bind(const Config& config) noexcept {
   _power = {};
   _powerWorking = _powerTailPending = _powerVerifyOnly = _powerPreparingReset = _powerPreparationDone = false;
   _eee = {};
+  _stoppablePending = false;
+  _priorRxClock = PcsRxClock::RETAIN;
   _sfd = {}; _sfdWorking = _sfdPending = _sfdOwnsWake = false; _sfdMuxOwned = 0;
   _wake = {}; _p22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
@@ -726,6 +728,8 @@ Status DP8382x::end() noexcept {
   _power = {};
   _powerWorking = _powerTailPending = _powerVerifyOnly = _powerPreparingReset = _powerPreparationDone = false;
   _eee = {};
+  _stoppablePending = false;
+  _priorRxClock = PcsRxClock::RETAIN;
   _sfd = {}; _sfdWorking = _sfdPending = _sfdOwnsWake = false; _sfdMuxOwned = 0;
   _wake = {}; _p22Wake = {}; _wakeWorking = _wakeTailPending = _wakeVerifyOnly = false;
   _pins = {}; _pinResult = {}; _pinsWorking = _pinsDirect = _pinsTailPending = false;
@@ -951,6 +955,19 @@ Status DP8382x::readDp83822Interface(MacInterface& output, const IoBudget& budge
 Medium DP8382x::_dp83822BootMedium() const noexcept {
   if (_config.dp83822BootMedium == Dp83822BootMedium::AS_WIRED) { return _config.medium; }
   return _config.dp83822BootMedium == Dp83822BootMedium::FIBER ? Medium::FIBER : Medium::COPPER;
+}
+
+bool DP8382x::_allowDp83822BootMedium() const noexcept {
+  // Cable stop uses HARD, which can relatch fiber before copper is reselected.
+  return _operation.kind == OperationKind::INITIALIZE || _operation.kind == OperationKind::CABLE_STOP;
+}
+
+RmiiClock DP8382x::_rmiiClockRole() const noexcept {
+  if (_config.rmiiClock != RmiiClock::UNSPECIFIED) { return _config.rmiiClock; }
+  Dp83822Straps pins;
+  if (isDp83822(_config.variant) && _config.interface == MacInterface::RMII &&
+      decodeDp83822Straps(_straps, pins)) { return pins.rmiiClock; }
+  return RmiiClock::UNSPECIFIED;
 }
 
 Status DP8382x::_dp83822BoardStatus(bool allowBoot) const noexcept {
@@ -2163,7 +2180,7 @@ Status DP8382x::_execute(MdioBatch batch, const IoBudget& budget, bool* called,
       }
       _dp83822Medium.softwareSelected = !_dp83822Medium.stale && _dp83822Medium.medium() == _config.medium &&
           (selected || (selecting && i == 2U));
-      const bool bootCheck = operation && _operation.kind == OperationKind::INITIALIZE && !_configuring &&
+      const bool bootCheck = operation && _allowDp83822BootMedium() && !_configuring &&
           !_featureProcedureActive() && (_initStep == InitStep::COPPER_MEDIUM || _initStep == InitStep::RECHECK_MEDIUM ||
           (selecting && i == 0U));
       if (_dp83822Medium.stale || (_dp83822Medium.medium() != _config.medium &&
@@ -2212,7 +2229,13 @@ Status DP8382x::startInitialize(const InitializeOptions& options, const Operatio
   if (budget.io.maxFrames == 0U) { return timeout(TimeoutDetail::FRAME_BUDGET); }
   if (budget.io.deadlineUs == 0U) { return timeout(TimeoutDetail::DEADLINE); }
   _beginOperation(OperationKind::INITIALIZE, budget);
-  if (options.rxClock != PcsRxClock::RETAIN) { _eee.rxClock = options.rxClock; }
+  if (options.rxClock != PcsRxClock::RETAIN) {
+    // Keep intent across interrupted checks. Only a role refusal while polling rolls it back.
+    if (!_stoppablePending) { _priorRxClock = _eee.rxClock; }
+    _stoppablePending = options.rxClock == PcsRxClock::STOPPABLE && isDp83822(_config.variant) &&
+        _config.interface == MacInterface::RMII && _config.rmiiClock == RmiiClock::UNSPECIFIED;
+    _eee.rxClock = options.rxClock;
+  }
   if (options.functionalMode != FunctionalMode::RETAIN) {
     _functionalMode.desired = options.functionalMode;
     if (options.functionalMode == FunctionalMode::EXTENDED_REACH_EEE || _eee.desiredValid) {
@@ -2663,6 +2686,7 @@ Status DP8382x::_finishOperation(Status status, bool freshObservation) noexcept 
 }
 
 void DP8382x::_setInitStep(InitStep step) noexcept {
+  if (step == InitStep::APPLY) { _stoppablePending = false; }
   if (step == InitStep::SOR1 || step == InitStep::RESOR1) {
     // Start a fresh live capture. The operation retains each historical word
     // until a completed read replaces it, even if recapture is interrupted.
@@ -3159,7 +3183,7 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
     if (!_configuring && !_featureProcedureActive() &&
         (_initStep == InitStep::COPPER_MEDIUM || _initStep == InitStep::RECHECK_MEDIUM) &&
         _dp83822Medium.valid && _dp83822Medium.medium() != _config.medium &&
-        (_operation.kind != OperationKind::INITIALIZE || _dp83822Medium.medium() != _dp83822BootMedium())) {
+        (!_allowDp83822BootMedium() || _dp83822Medium.medium() != _dp83822BootMedium())) {
       _result.mismatch = {true, false, 0, cmd::REG_CR2, 0x4000, static_cast<uint16_t>(_config.medium == Medium::FIBER ? 0x4000 : 0), _dp83822Medium.cr2};
     }
     if (_configuring || (!_featureProcedureActive() && _initStep == InitStep::SELECT_MEDIUM)) {
@@ -3337,6 +3361,18 @@ Status DP8382x::pollOperation(OperationToken token, uint32_t maxFrames) noexcept
       }
       const auto board = _dp83822BoardStatus(initialize);
       if (!board.ok()) { _invalidateDp83822Board(); return _finishOperation(board); }
+      // VERIFY only compares. Both electrical resets finish before PCS replay.
+      if (_stoppablePending && _operation.kind != OperationKind::VERIFY &&
+          _operation.kind != OperationKind::COMPLIANCE_STOP && _operation.kind != OperationKind::CALIBRATION_RECOVERY) {
+        const auto role = _rmiiClockRole();
+        if (role == RmiiClock::UNSPECIFIED || (role == RmiiClock::LEADER_25MHZ && !_config.clockLossApproved)) {
+          _eee.rxClock = _priorRxClock;
+          _stoppablePending = false;
+          return _finishOperation(Status::Error(Err::INVALID_CONFIG,
+              "Stoppable RX requires a known RMII role and board approval on a leader",
+              static_cast<int32_t>(ConfigDetail::SOURCE_GATE)));
+        }
+      }
       if (_initStep == InitStep::COPPER_MEDIUM) { _setInitStep(InitStep::CHECK_RESET); }
       else { _setInitStep(_result.commandRequired && !_result.commandAccepted ? InitStep::COMMAND : InitStep::APPLY); }
       break;

@@ -105,8 +105,8 @@ Every semantic BMCR writer composes bit 11 from owned software intent, including
 profile application and diagnostic restoration. Without explicit power ownership,
 the earlier active-profile preflight still requires observed power-down zero.
 Pin assertion between that preflight and the atomic read cannot become software
-power-down. Owned IEEE power-down is retained across profile application; AN
-restart/wait/page exchange is not requested while software power-down is owned.
+power-down. While the required grants hold, profile application preserves
+owned IEEE power-down and skips AN restart, wait and page exchange.
 Loopback requires awake intent. Reset commands retain their exact literal words.
 
 Initialization restores persistent power last, after VOD, link, diagnostic,
@@ -143,6 +143,32 @@ clock lock, actual power, link timing and DPD exit are not proved by fake readba
 
 ## DP83822 power and sleep
 
-For I/H/IF/HF, configure active or passive sleep with PHYSCR[14:12] codes 6 or 7. IEEE power-down uses BMCR[11]. Disable the PLL only after confirming IEEE down. The board grants continued MDIO access and any generated-clock interruption. Read BMCR, PHYSCR, DPDWN and collector-owned BISCR to distinguish software intent, a pin holding the device down and actual sleep indication. A BISCR sample also consumes the BIST loss latch.
+On I/H/IF/HF, PHYSCR[14:12] selects active sleep (6) or passive sleep (7).
+IEEE power-down uses BMCR[11]. All three requests need the application grant
+`PowerSettings::clockLossApproved`. An RMII leader also needs the board grant
+`Config::clockLossApproved`. The driver uses the declared role or reads the
+role from the cached strap pair. Without approval, `startConfigurePower`
+returns `INVALID_CONFIG` before bus access and leaves the desired policy
+unchanged. The power preflight repeats the check. `NORMAL` without sleep
+needs neither grant.
+
+With no declared RMII role, HARD can relatch a follower as a leader.
+Without board approval, the driver replays the link profile with BMCR[11]
+clear. The power preflight then refuses sleep or IEEE power-down with
+`INVALID_CONFIG` and `POWER_STATE`. Cleanup remains due.
+Take the result and correct the board grant or wiring.
+Stop accepting new requests and let callbacks finish without holding locks
+across SDK calls. Reset, isolate or power off the PHY, or transfer
+responsibility to another owner as required by
+[OP-10](api-contracts.md#one-cooperative-operation-and-retained-result).
+Only then call `abandonCleanup()`, followed by `bind()`. Preserve any
+controller quarantine and shared-bus quiet period. Binding clears the
+previous settings. Once safe to resume, initialize again and reapply the
+required policies.
+
+Keep MDIO available. Disable the PLL only after confirming IEEE down.
+Read BMCR, PHYSCR, DPDWN and collector-owned BISCR to distinguish software
+intent, a pin holding the device down and actual sleep indication.
+A BISCR sample also consumes the BIST loss latch.
 
 DPDWN[3] selects the documented nominal 100 or 50 ms exit interval. The masked update preserves compliance bits [5:4] and refuses an active deep state. Software deep entry remains OPEN until an identified board or exact-part clarification establishes the wake mechanism, reference-clock availability and management recovery. A duration selection alone supplies no readiness evidence. [SNLS505H tables 8-1/17/22/76](reference/source/TI-DP83822-SNLS505H.pdf)

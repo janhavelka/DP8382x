@@ -415,7 +415,12 @@ struct Config {
   Transport transport{};            ///< Borrowed owner callback and bounds.
   uint32_t offlineThreshold{3};     ///< Passive count threshold; legal 1..UINT32_MAX.
   RmiiClock rmiiClock{RmiiClock::UNSPECIFIED}; ///< DP83825I and programmable DP83822 RMII board role. Check against observed wiring.
-  bool clockLossApproved{false}; ///< DP83825I leader owner permits an explicitly requested clock interruption.
+  /// @brief Board permits clock interruption on a DP83825I or DP83822 RMII leader.
+  /// DP83822 uses the declared role or the current straps if the role is omitted.
+  /// Leaders need this grant for STOPPABLE PCS RX, active sleep and IEEE power-down.
+  /// It also covers DP83822 passive sleep and DP83825I deep power-down,
+  /// clock routing, isolation, EEE_PCS reset and HARD for functional mode selection.
+  bool clockLossApproved{false};
   Medium medium{Medium::COPPER}; ///< Application-declared medium, validated before callbacks.
   uint32_t mdcHz{0}; ///< Controller rate in Hz. DP83825I accepts up to 20 MHz and DP83822 up to 25 MHz. At zero the board supplies the idle MDC cycle.
   uint8_t dp83822Led1Mode{0}; ///< Board-attested LED_1 strap level 1..4. Zero allows observation only.

@@ -12,6 +12,12 @@ an RMII target. This binding assumes a fixed XI reference. Only the follower
 row uses a 50 MHz CMOS input. A boot row and target that need different input
 frequencies fail at bind before any clock or MDIO callback.
 
+With `AS_WIRED` on copper RMII, you can leave `rmiiClock` unspecified.
+The driver then uses the current SOR1/SOR2 pair to check clock-loss approval.
+A leader needs `Config::clockLossApproved` for [stoppable PCS RX](lpi.md#dp83822-external-mac-request),
+[either sleep mode or IEEE power-down](power.md#dp83822-power-and-sleep).
+These checks add no MDIO reads. [SNLS505H tables 7-13 and 8-84](reference/source/TI-DP83822-SNLS505H.pdf)
+
 Startup checks the observed strap row, address, medium and LED modes before
 issuing a software reset. An unexpected row returns `CONFIG_MISMATCH`.
 When the observed row is correct but the target requires programming, set

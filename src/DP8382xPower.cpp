@@ -22,7 +22,20 @@ MdioBatch powerUpdate(uint8_t address,uint16_t preserve,uint16_t value) noexcept
 }
 
 uint16_t DP8382x::_softwarePowerWord() const noexcept {
-  return _power.desiredValid && _power.requestedPowerDown ? uint16_t{0x0800} : uint16_t{0};
+  if (!_power.desiredValid || !_power.requestedPowerDown) { return 0; }
+  // HARD can change the RMII role before profile replay reaches the power preflight.
+  if (isDp83822(_config.variant) && !_dp83822PowerGrants(_power.desired).ok()) { return 0; }
+  return 0x0800;
+}
+Status DP8382x::_dp83822PowerGrants(const PowerSettings& s) const noexcept {
+  const auto role = _rmiiClockRole();
+  if (_config.interface == MacInterface::RMII && role == RmiiClock::UNSPECIFIED) {
+    return powerError("DP83822 sleep or power-down needs a known RMII clock role");
+  }
+  if (!s.clockLossApproved || (role == RmiiClock::LEADER_25MHZ && !_config.clockLossApproved)) {
+    return powerError("Board and power owner must release the affected clock");
+  }
+  return Status::Ok();
 }
 Status DP8382x::_validatePower(const PowerSettings& s) const noexcept {
   const bool p22 = isDp83822(_config.variant);
@@ -40,9 +53,9 @@ Status DP8382x::_validatePower(const PowerSettings& s) const noexcept {
       return powerError("Select one sleep or power-down policy");
     }
     const bool mayStopClock = s.request != PowerRequest::NORMAL || s.activeSleep || s.passiveSleep;
-    if (mayStopClock && (!s.clockLossApproved ||
-        (_config.rmiiClock == RmiiClock::LEADER_25MHZ && !_config.clockLossApproved))) {
-      return powerError("Board and power owner must release the affected clock");
+    if (mayStopClock) {
+      const auto grants = _dp83822PowerGrants(s);
+      if (!grants.ok()) { return grants; }
     }
   }
   if (s.request>PowerRequest::DEEP_POWER_DOWN) {

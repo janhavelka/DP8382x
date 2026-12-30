@@ -148,9 +148,23 @@ the MAC drives the LPI request. The MAC owns drain, signalling and traffic
 restart. `startLpi` and `stopLpi` cannot drive that external pin and return
 UNSUPPORTED on DP83822. Bit 12 of 04D1 remains reserved.
 
-`InitializeOptions::rxClock` selects continuously running or stoppable RX
-clock through MMD3/0000[10]. The update preserves its other fields and rejects
-an active PCS reset. Leader-clock loss requires board approval. The TX clock
-capability and the current/received PCS LPI indications come from MMD3/0001.
+`InitializeOptions::rxClock` controls MMD3/0000[10]. Use `CONTINUOUS` to
+keep RX running during LPI. `RETAIN` keeps the previous policy. The update
+preserves the other fields and rejects an active PCS reset.
+
+An RMII leader needs `Config::clockLossApproved` for `STOPPABLE`.
+If the declaration or current straps already identify a leader without
+approval, `startInitialize` returns `INVALID_CONFIG` without bus access.
+A rejected start changes nothing.
+With an unknown role, polling checks the straps and CR2 before any reset
+command or configuration write. It checks the role again after reset.
+An interrupted initialization keeps the requested RX policy. Initialize
+again with `RETAIN` to finish the checks and apply it. If polling refuses
+`STOPPABLE` for the RMII role, the driver restores the earlier policy.
+This setting alone does not establish whether the separate RMII reference
+output stops.
+
+MMD3/0001 reports TX clock capability and the current and received PCS
+LPI indications.
 Pin timing, partner behavior and stoppable clocks need an identified MAC/PHY
 fixture on each declared interface. [SNLS505H tables 8-34/132/137/138](reference/source/TI-DP83822-SNLS505H.pdf)

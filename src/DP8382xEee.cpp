@@ -113,8 +113,9 @@ Status DP8382x::_validateFunctionalMode(const InitializeOptions& options) const 
   }
   if (options.rxClock!=PcsRxClock::RETAIN || (options.reset==ResetKind::EEE_PCS && !isDp83822(_config.variant))) {
     if (_config.variant!=Variant::DP83825I && !isDp83822(_config.variant)) { return _unsupportedFeature(); }
-    if (_config.rmiiClock==RmiiClock::LEADER_25MHZ && !_config.clockLossApproved &&
-        (options.rxClock==PcsRxClock::STOPPABLE || options.reset==ResetKind::EEE_PCS)) {
+    if (!_config.clockLossApproved &&
+        ((options.rxClock==PcsRxClock::STOPPABLE && _rmiiClockRole()==RmiiClock::LEADER_25MHZ) ||
+         (options.reset==ResetKind::EEE_PCS && _config.rmiiClock==RmiiClock::LEADER_25MHZ))) {
       return eeeConfig("PCS reset or stoppable leader clock needs board clock-loss approval");
     }
   }

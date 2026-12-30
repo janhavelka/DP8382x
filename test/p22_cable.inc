@@ -1,11 +1,14 @@
 // SNLS505H/253 literal vectors. The shared fake executes every indirect
 // selector and target frame, and records each attempted data write.
-bool p22Ready(Driver& d, Controller& b, Variant grade, unsigned role) {
+bool p22Ready(Driver& d, Controller& b, Variant grade, unsigned role, bool fiberBoot=false) {
   b.p22=true; b.id2=0xA240;
   const uint16_t straps[]={0x0FC3,0x0FE3,0x0FF3,0x0DC3};
   const uint16_t interfaces[]={0x0041,0x0061,0x00E1,0x0241};
-  b.p22Sor=straps[role]; b.p22Rcsr=interfaces[role]; b.defaults();
+  b.p22Sor=fiberBoot ? 0x0BC3 : straps[role]; b.p22Rcsr=interfaces[role];
+  if (fiberBoot) { b.p22BootCr2=0x4082; }
+  b.defaults();
   auto c=b.config(); c.variant=grade; c.dp83822Led1Mode=1;
+  if (fiberBoot) { c.dp83822BootMedium=Dp83822BootMedium::FIBER; }
   c.interface=role==0?MacInterface::MII:role==3?MacInterface::RGMII:MacInterface::RMII;
   c.rmiiClock=role==1?RmiiClock::LEADER_25MHZ:role==2?RmiiClock::FOLLOWER_50MHZ:RmiiClock::UNSPECIFIED;
   CHECK(d.bind(c).ok());
@@ -67,7 +70,102 @@ void p22TransferFailures(bool alcd, bool automatic) {
   }
 }
 
+// SNLS505H tables 8-11/30. Every HARD relatches FX, including a retry
+// after the previous stop lost a frame before returning to copper.
+void p22FiberBootStop(Variant grade) {
+  const auto measure=[grade](Driver& d, Controller& b) {
+    if (!p22Ready(d,b,grade,0,true)) { return false; }
+    OperationToken t;
+    CHECK(b.words[10]==0x00C2); // Robust crossover also sets fast parallel detection.
+    CHECK(d.startDp83822Tdr(tdrOptions(),allowance(),t).inProgress());
+    CHECK(drain(d,b,t).ok());
+    const auto result=take(d,t);
+    CHECK(result.cable.complete && result.cleanupOwed && d.dp83822CableSnapshot().fresh);
+    return result.status.ok();
+  };
+  const auto restore=[](Driver& d, Controller& b, unsigned& hard, unsigned& readback) {
+    const auto first=b.frames, resets=b.hardResets;
+    const auto t=stop(d,b);
+    const auto status=drain(d,b,t);
+    const auto result=take(d,t);
+    if (!status.ok()) { std::fprintf(stderr,"FX boot TDR stop: %s (%d)\n",status.msg,status.detail); }
+    CHECK(status.ok() && result.persistentRestored && !result.cleanupOwed && !result.mismatch.valid);
+    CHECK(d.isInitialized() && !d.operationSnapshot().cleanupOwed && b.hardResets==resets+1);
+    unsigned selections=0;
+    hard=readback=b.frames;
+    for (unsigned i=first; i<b.frames; ++i) {
+      const auto& f=b.trace[i];
+      if (f.kind!=FrameKind::WRITE) { continue; }
+      if (f.reg==31 && f.value==0x8000) { hard=i; }
+      if (f.reg!=10 || f.value!=0x0082) { continue; }
+      ++selections;
+      CHECK(i>hard && i+1<b.frames);
+      if (i<=hard || i+1>=b.frames) { return; }
+      const auto& before=b.trace[i-1];
+      const auto& after=b.trace[i+1];
+      CHECK(before.kind==FrameKind::READ && before.reg==10 && before.value==0x4082);
+      CHECK(after.kind==FrameKind::READ && after.reg==10 && after.value==0x0082);
+      readback=i+1;
+    }
+    CHECK(selections==1);
+    if (!status.ok() || selections!=1) { return; }
+    // The HARD defaults differ from all six restored words. Check actual
+    // writes and subsequent reads, excluding the RMW prerequisite reads.
+    const uint16_t targets[]={4,0,0x0170,0x0171,0x0173,0x0177};
+    const uint16_t values[]={0x0101,0x1000,0x0200,0x0001,0xAB00,0x0100};
+    for (unsigned field=0; field<6; ++field) {
+      bool written=false, verified=false;
+      for (unsigned i=readback+1; i<b.frames; ++i) {
+        const auto& f=b.trace[i];
+        if (f.target!=targets[field]) { continue; }
+        if (f.kind==FrameKind::WRITE) {
+          written=f.value==(field==1 ? 0x1200 : values[field]);
+          verified=false;
+        } else if (written) { verified=f.value==values[field]; }
+      }
+      CHECK(written && verified);
+    }
+    CHECK(b.words[10]==0x00C2 && d.settingsSnapshot().trust==ConfigurationTrust::VERIFIED);
+    OperationToken next;
+    CHECK(d.startConfigure(d.settingsSnapshot().desired,allowance(),next).inProgress());
+    CHECK(drain(d,b,next).ok()); take(d,next);
+    hard-=first; readback-=first;
+  };
+  unsigned hard=0, readback=0;
+  {
+    Controller b; Driver d;
+    if (!measure(d,b)) { return; }
+    restore(d,b,hard,readback);
+    if (!d.isInitialized() || readback<=hard) { return; }
+  }
+  for (unsigned cut=hard; cut<=readback; ++cut) {
+    Controller b; Driver d;
+    if (!measure(d,b)) { return; }
+    b.failFrame=static_cast<int>(b.frames+cut);
+    const auto t=stop(d,b);
+    CHECK(drain(d,b,t).is(Err::MDIO_TIMEOUT));
+    const auto failed=take(d,t);
+    CHECK(failed.cleanupOwed && !failed.persistentRestored);
+    if (cut<readback-1) { CHECK(b.words[10]==0x4082); }
+    unsigned retryHard, retryReadback;
+    restore(d,b,retryHard,retryReadback);
+  }
+  for (unsigned fault=0; fault<3; ++fault) {
+    Controller b; Driver d;
+    if (!measure(d,b)) { return; }
+    if (fault==0) { b.p22BootCr2=0x0082; }
+    if (fault==1) { b.corruptFrame=static_cast<int>(b.frames+readback); b.corruptMask=0x4000; }
+    if (fault==2) { b.p22Sor=0x0FC3; }
+    const auto t=stop(d,b);
+    CHECK(drain(d,b,t).is(Err::CONFIG_MISMATCH));
+    const auto result=take(d,t);
+    CHECK(result.cleanupOwed && !result.persistentRestored && b.hardResets==1);
+    if (fault==1) { CHECK(result.mismatch.valid && result.mismatch.registerAddress==10); }
+  }
+}
+
 void p22Cable() {
+  for (auto grade : {Variant::DP83822IF,Variant::DP83822HF}) { p22FiberBootStop(grade); }
   for (auto grade : {Variant::DP83822I,Variant::DP83822H,Variant::DP83822IF,Variant::DP83822HF}) {
     for (unsigned role=0;role<4;++role) {
       Controller b; Driver d; if (!p22Ready(d,b,grade,role)) { return; }

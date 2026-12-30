@@ -27,7 +27,7 @@ struct Controller {
   bool failAfterEffect{true}, locked{false}, staleDone{false}, neverDone{false}, cableFail{false}, noDone{false};
   bool changeAfterPeak{false};
   bool p22{false}, alcdActive{false}, missBusy{false}, loseLink{false}, transientLoss{false}, lowLatch{false};
-  uint16_t p22Sor{0x0FC3}, p22Rcsr{0x0041};
+  uint16_t p22Sor{0x0FC3}, p22Rcsr{0x0041}, p22BootCr2{0};
   unsigned alcdReads{0}, armedLinkReads{0};
   Driver* competitor{nullptr}; unsigned exclusions{0};
   Controller() { defaults(); }
@@ -38,6 +38,7 @@ struct Controller {
     ext[0x030E]=0x8400; ext[0x0456]=0x0008;
     ext[0x0467]=0x1234; ext[0x0468]=0x5678;
     if (p22) {
+      words[10]=p22BootCr2;
       words[23]=p22Rcsr; ext[0x0467]=p22Sor; ext[0x0468]=0; words[30]=2;
       ext[0x0155]=0x0FE9; alcdActive=false; alcdReads=armedLinkReads=0;
       words[0]=0x2100;
@@ -133,6 +134,7 @@ struct Controller {
         if(q.kind==FrameKind::WRITE) b.write(q.registerAddress,value); else {
           f.value=b.read(q.registerAddress);
           if(static_cast<int>(frame)==b.corruptFrame) f.value^=b.corruptMask;
+          b.trace[frame].value=f.value;
         }
       }
       b.now+=b.frameTime;

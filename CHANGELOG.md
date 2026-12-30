@@ -69,6 +69,13 @@ No release has been published.
 
 ### Fixed
 
+- On DP83822IF/HF boards that boot in fiber mode, `stopCableTest` now
+  reselects copper after HARD and restores the profile and saved TDR fields.
+- DP83822 RMII leaders now need board approval even when the straps supply
+  the role. No new declaration is required. Set `Config::clockLossApproved`
+  if the board permits stoppable PCS RX, sleep or IEEE power-down. Otherwise
+  keep RX running with `CONTINUOUS` and use `NORMAL` without sleep.
+  Sleep and IEEE power-down still need `PowerSettings::clockLossApproved`.
 - CLI help now shows the full receive-clock option for `connection initialize`
   and lists `eee-pcs` for `recovery reinitialize`.
 - DP83825I functional mode no longer reserves extra HARD reset budget
